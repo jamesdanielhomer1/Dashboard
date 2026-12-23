@@ -1,0 +1,38 @@
+name: test-quality
+# Checks that the tests themselves are strong. Pull requests: only the changed code (blocks merging).
+# Mondays: the whole project, so slow drift shows up as a red cross on the Actions tab.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+jobs:
+  test-guard:
+    # A person adds the "tests-approved" label when a flagged test change is genuinely right
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'tests-approved')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: bash scripts/test-guard.sh "origin/${{ github.base_ref }}"
+  mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpam0g-dev
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: Mutation test, changed code
+        if: github.event_name == 'pull_request'
+        run: bash scripts/mutation.sh "origin/${{ github.base_ref }}"
+      - name: Mutation test, whole project
+        if: github.event_name != 'pull_request'
+        run: bash scripts/mutation.sh --all

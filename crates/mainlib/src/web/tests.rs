@@ -1,0 +1,503 @@
+//! The web service as a browser sees it, with a stand-in for the root helper.
+
+use std::{fs, path::Path};
+
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, response::Parts},
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::UnixListener,
+};
+use tower::ServiceExt;
+
+use super::*;
+use crate::testing::temp_dir;
+
+const HOST: &str = "192.0.2.10:8443";
+const SETTINGS: &str = "version: 1\nlisten: ['127.0.0.1:8443']\nallowed_users: [alex, sam]\n";
+
+/// Answers like the real helper: the right password is "right".
+fn start_helper(socket: &Path) {
+    let listener = UnixListener::bind(socket).unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut line = String::new();
+            BufReader::new(&mut stream)
+                .read_line(&mut line)
+                .await
+                .unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let answer = if request["password"] == "right" {
+                json!({ "answer": "signed_in", "user": request["user"] })
+            } else {
+                json!({ "answer": "refused", "reason": "wrong name or password" })
+            };
+            stream
+                .write_all(answer.to_string().as_bytes())
+                .await
+                .unwrap();
+        }
+    });
+}
+
+struct Site {
+    app: Arc<App>,
+    dir: PathBuf,
+}
+
+impl Site {
+    fn without_helper() -> Self {
+        let dir = temp_dir();
+        fs::write(dir.join("config.yaml"), SETTINGS).unwrap();
+        let app = App::new(
+            LiveConfig::load(&dir.join("config.yaml"), &dir).unwrap(),
+            Store::new(&dir),
+            Hub::start(vec![]),
+            dir.join("helper.sock"),
+            System {
+                hostname: "box".into(),
+                ..System::default()
+            },
+        );
+        Self { app, dir }
+    }
+
+    fn new() -> Self {
+        let site = Self::without_helper();
+        start_helper(&site.dir.join("helper.sock"));
+        site
+    }
+
+    async fn send(&self, request: Request<Body>) -> (Parts, Value) {
+        let response = router(self.app.clone()).oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let bytes = to_bytes(body, 1 << 20).await.unwrap();
+        (parts, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn login(&self, user: &str, password: &str) -> (Parts, Value) {
+        let body = json!({ "user": user, "password": password }).to_string();
+        self.send(request("POST", "/api/login", "", &body)).await
+    }
+
+    /// Signs in and returns the cookie to send from then on.
+    async fn cookie(&self, user: &str) -> String {
+        let (parts, _) = self.login(user, "right").await;
+        assert_eq!(parts.status, StatusCode::OK);
+        let cookie = parts.headers[header::SET_COOKIE].to_str().unwrap();
+        cookie.split(';').next().unwrap().to_string()
+    }
+
+    async fn status(&self, method: &str, path: &str, cookie: &str) -> StatusCode {
+        self.send(request(method, path, cookie, "")).await.0.status
+    }
+}
+
+/// A request the way our own page sends it.
+fn request(method: &str, path: &str, cookie: &str, body: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, HOST)
+        .header(header::ORIGIN, format!("https://{HOST}"))
+        .header(header::COOKIE, format!("other=1; {cookie}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .extension(ConnectInfo(SocketAddr::from(([192, 0, 2, 50], 40000))))
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn with_header(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Request<Body> {
+    request.headers_mut().insert(name, value.parse().unwrap());
+    request
+}
+
+#[tokio::test]
+async fn signing_in_gives_a_safe_cookie_that_works_until_signing_out() {
+    let site = Site::new();
+    assert_eq!(
+        site.status("GET", "/api/capabilities", "").await,
+        StatusCode::UNAUTHORIZED
+    );
+    let (parts, body) = site.login("alex", "right").await;
+    assert_eq!(body["user"], "alex");
+    let cookie = parts.headers[header::SET_COOKIE].to_str().unwrap();
+    for part in [
+        "__Host-mainlib=",
+        "Secure",
+        "HttpOnly",
+        "SameSite=Strict",
+        "Path=/",
+    ] {
+        assert!(cookie.contains(part), "{cookie}");
+    }
+    let cookie = site.cookie("alex").await;
+    let (parts, body) = site
+        .send(request("GET", "/api/capabilities", &cookie, ""))
+        .await;
+    assert_eq!(parts.status, StatusCode::OK);
+    assert_eq!(body["user"], "alex");
+    assert_eq!(body["system"]["hostname"], "box");
+    assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
+
+    assert_eq!(
+        site.status("POST", "/api/logout", &cookie).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        site.status("GET", "/api/capabilities", &cookie).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn nothing_but_the_page_itself_is_open_without_signing_in() {
+    let site = Site::new();
+    for (method, path) in [
+        ("GET", "/api/capabilities"),
+        ("GET", "/api/sessions"),
+        ("GET", "/api/log"),
+        ("GET", "/api/metrics?name=cpu&from=0&to=1"),
+        ("POST", "/api/active"),
+        ("POST", "/api/logout-all"),
+        ("DELETE", "/api/sessions/x"),
+    ] {
+        let status = site.status(method, path, "__Host-mainlib=guess").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+    }
+    let (parts, _) = site.send(request("GET", "/", "", "")).await;
+    assert_eq!(parts.status, StatusCode::OK);
+    let policy = parts.headers[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(policy.contains("default-src 'none'"));
+    assert!(!policy.contains("unsafe"));
+    assert_eq!(
+        site.status("GET", "/config.yaml", "").await,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn other_websites_are_refused() {
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    let change = || request("POST", "/api/active", &cookie, "");
+    let status = async |r| site.send(r).await.0.status;
+    assert_eq!(status(change()).await, StatusCode::OK);
+    let evil = with_header(change(), header::ORIGIN, "https://evil.example");
+    assert_eq!(status(evil).await, StatusCode::FORBIDDEN);
+    let mut missing = change();
+    missing.headers_mut().remove(header::ORIGIN);
+    assert_eq!(status(missing).await, StatusCode::FORBIDDEN);
+    let live = with_header(
+        request("GET", "/api/events", &cookie, ""),
+        header::UPGRADE,
+        "websocket",
+    );
+    let live = with_header(live, header::ORIGIN, "https://evil.example");
+    assert_eq!(status(live).await, StatusCode::FORBIDDEN);
+    // A website that points its own name at this server.
+    let renamed = with_header(change(), header::HOST, "evil.example");
+    let renamed = with_header(renamed, header::ORIGIN, "https://evil.example");
+    assert_eq!(status(renamed).await, StatusCode::MISDIRECTED_REQUEST);
+}
+
+#[tokio::test]
+async fn five_wrong_passwords_lock_that_name_and_address() {
+    let site = Site::new();
+    for _ in 0..5 {
+        let (parts, body) = site.login("alex", "wrong").await;
+        assert_eq!(parts.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"], "Wrong name or password.");
+    }
+    let (parts, body) = site.login("alex", "right").await;
+    assert_eq!(parts.status, StatusCode::TOO_MANY_REQUESTS);
+    let wait = body["wait"].as_u64().unwrap();
+    assert!((29..=30).contains(&wait), "{wait}");
+    site.cookie("sam").await;
+}
+
+#[tokio::test]
+async fn many_names_from_one_address_lock_the_address() {
+    let site = Site::new();
+    for i in 0..20 {
+        let (parts, _) = site.login(&format!("name{i}"), "wrong").await;
+        assert_eq!(parts.status, StatusCode::UNAUTHORIZED);
+    }
+    let (parts, _) = site.login("sam", "right").await;
+    assert_eq!(parts.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_broken_helper_is_not_a_wrong_password() {
+    let site = Site::without_helper();
+    for _ in 0..8 {
+        let (parts, body) = site.login("alex", "right").await;
+        assert_eq!(parts.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body["hint"].as_str().unwrap().contains("journalctl"));
+    }
+    start_helper(&site.dir.join("helper.sock"));
+    site.cookie("alex").await;
+}
+
+#[tokio::test]
+async fn the_action_log_shows_your_own_lines_and_never_a_mistyped_name() {
+    let site = Site::new();
+    site.login("my-secret-password", "wrong").await;
+    site.login("alex", "wrong").await;
+    let sam = site.cookie("sam").await;
+    let alex = site.cookie("alex").await;
+    let (_, body) = site.send(request("GET", "/api/log", &alex, "")).await;
+    let lines = body["lines"].as_array().unwrap();
+    let results: Vec<_> = lines
+        .iter()
+        .map(|l| l["result"].as_str().unwrap())
+        .collect();
+    assert_eq!(results, ["ok", "refused: wrong name or password"]);
+    assert_eq!(lines[0]["address"], "192.0.2.50");
+    let everything = site.app.store.log_for("root", 100).await.unwrap();
+    assert_eq!(everything.len(), 4);
+    assert!(everything.iter().all(|l| l.user != "my-secret-password"));
+    let (_, body) = site.send(request("GET", "/api/log", &sam, "")).await;
+    assert_eq!(body["lines"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn sessions_can_be_ended_one_by_one_or_all_at_once() {
+    let site = Site::new();
+    let first = site.cookie("alex").await;
+    let second = site.cookie("alex").await;
+    let sam = site.cookie("sam").await;
+    let (_, body) = site
+        .send(request("GET", "/api/sessions", &second, ""))
+        .await;
+    let list = body["sessions"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    let token = second.split('=').nth(1).unwrap();
+    assert!(
+        !body.to_string().contains(token),
+        "the list gives away the cookie"
+    );
+    let other = list.iter().find(|s| s["id"] != body["this"]).unwrap();
+    let path = format!("/api/sessions/{}", other["id"].as_str().unwrap());
+    assert_eq!(
+        site.status("DELETE", &path, &sam).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(site.status("DELETE", &path, &second).await, StatusCode::OK);
+    assert_eq!(
+        site.status("GET", "/api/log", &first).await,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let ended = site.app.store.log_for("alex", 1).await.unwrap();
+    assert_eq!((&*ended[0].user, &*ended[0].result), ("alex", "ok"));
+    assert_ne!(ended[0].action, "sign in");
+
+    let third = site.cookie("alex").await;
+    assert_eq!(
+        site.status("POST", "/api/logout-all", &second).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        site.status("GET", "/api/log", &third).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(site.status("GET", "/api/log", &sam).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn history_joins_saved_minutes_and_recent_readings() {
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    let mut old = crate::hub::Values::default();
+    old[0] = Some(5.0);
+    site.app.store.add_minute(60_000, old).await.unwrap();
+    site.app.store.add_minute(180_000, old).await.unwrap();
+    site.app.hub.collect(150_000);
+    site.app.hub.collect(152_000);
+    let path = "/api/metrics?name=cpu&from=0&to=152000";
+    let (_, body) = site.send(request("GET", path, &cookie, "")).await;
+    assert_eq!(body["points"], json!([[60_000, 5.0], [150_000, null]]));
+    let path = "/api/metrics?name=nope&from=0&to=1";
+    let (parts, body) = site.send(request("GET", path, &cookie, "")).await;
+    assert_eq!(parts.status, StatusCode::NOT_FOUND);
+    assert_eq!(body["field"], "name");
+}
+
+#[tokio::test]
+async fn sign_in_and_live_readings_work_without_the_database() {
+    let site = Site::new();
+    fs::create_dir(site.dir.join("mainlib.db")).unwrap();
+    let cookie = site.cookie("alex").await;
+    assert_eq!(
+        site.status("GET", "/api/capabilities", &cookie).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        site.status("GET", "/api/log", &cookie).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let notices = site.app.notices();
+    assert_eq!(notices.len(), 1);
+    assert!(
+        notices[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("not being saved")
+    );
+}
+
+#[tokio::test]
+async fn notices_name_the_line_of_a_mistake_in_the_settings() {
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    assert!(site.app.notices().is_empty());
+    fs::write(site.dir.join("config.yaml"), format!("{SETTINGS}oops: 1\n")).unwrap();
+    site.app.config.refresh();
+    assert!(
+        site.app.notices()[0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("ine 4")
+    );
+    assert_eq!(
+        site.status("GET", "/api/log", &cookie).await,
+        StatusCode::OK
+    );
+
+    // Taking someone off the list signs them out at once.
+    fs::write(site.dir.join("config.yaml"), SETTINGS.replace("alex, ", "")).unwrap();
+    site.app.config.refresh();
+    assert_eq!(
+        site.status("GET", "/api/log", &cookie).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn forms_with_the_wrong_shape_are_refused() {
+    let site = Site::new();
+    for body in [
+        "",
+        "{}",
+        r#"{"user":"alex"}"#,
+        r#"{"user":"a","password":"b","root":true}"#,
+    ] {
+        let (parts, _) = site.send(request("POST", "/api/login", "", body)).await;
+        assert_eq!(parts.status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (parts, _) = site.login("alex", &"x".repeat(20_000)).await;
+    assert_eq!(parts.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn every_minute_is_averaged_once_even_after_the_clock_is_set_back() {
+    let site = Site::new();
+    let source = |site: &Site, at, saved_to| {
+        let app = site.app.clone();
+        async move { save_minute(&app, saved_to, at).await }
+    };
+    assert_eq!(minute(179_999), 120_000);
+    site.app.hub.collect(121_000);
+    assert_eq!(source(&site, 179_000, 120_000).await, 120_000);
+    let mut five = crate::hub::Values::default();
+    five[0] = Some(5.0);
+    site.app.store.add_minute(120_000, five).await.unwrap();
+    // Nothing was measured, so the saved value stays.
+    assert_eq!(source(&site, 180_500, 120_000).await, 180_000);
+    let saved = site.app.store.history("cpu", 0, 999_999).await.unwrap();
+    assert_eq!(saved, [(120_000, 5.0)]);
+    assert_eq!(source(&site, 61_000, 180_000).await, 60_000);
+}
+
+/// Opens the event stream over a real connection, without HTTPS.
+async fn stream(site: &Site, cookie: &str, since: u64) -> tokio::net::TcpStream {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let service = router(site.app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, service).await });
+    let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+    let request = format!(
+        "GET /api/events?since={since} HTTP/1.1\r\nHost: {HOST}\r\nOrigin: https://{HOST}\r\n\
+         Cookie: {cookie}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    );
+    socket.write_all(request.as_bytes()).await.unwrap();
+    socket
+}
+
+/// Reads until `text` arrives, and returns everything read. Fails after five seconds.
+async fn read_until(socket: &mut tokio::net::TcpStream, text: &str) -> String {
+    use tokio::io::AsyncReadExt;
+    let mut all = Vec::new();
+    let reading = async {
+        while !String::from_utf8_lossy(&all).contains(text) {
+            assert_ne!(socket.read_buf(&mut all).await.unwrap(), 0, "closed early");
+        }
+    };
+    let done = tokio::time::timeout(Duration::from_secs(5), reading).await;
+    let all = String::from_utf8_lossy(&all).into_owned();
+    assert!(done.is_ok(), "no {text} in {all}");
+    all
+}
+
+#[tokio::test]
+async fn the_event_stream_sends_readings_until_the_session_ends() {
+    let site = Site::new();
+    let refused = read_until(&mut stream(&site, "", 0).await, "\r\n\r\n").await;
+    assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
+
+    let cookie = site.cookie("alex").await;
+    site.app.hub.collect(1_000);
+    site.app.hub.collect(3_000);
+    let mut socket = stream(&site, &cookie, 1_000).await;
+    let first = read_until(&mut socket, r#""type":"state""#).await;
+    assert!(first.contains(r#""at":[3000]"#), "{first}");
+    assert_eq!(first.matches(r#""type":"state""#).count(), 1);
+
+    site.app.hub.collect(5_000);
+    let live = read_until(&mut socket, r#""seq":5000"#).await;
+    assert!(live.contains(r#""type":"reading""#), "{live}");
+    assert!(
+        !live.contains(r#""type":"state""#),
+        "nothing changed: {live}"
+    );
+
+    // The server's clock is set back.
+    site.app.hub.collect(2_000);
+    let again = read_until(&mut socket, r#""seq":2000"#).await;
+    assert!(again.contains(r#""again":true"#), "{again}");
+    site.app.hub.collect(4_000);
+    read_until(&mut socket, r#""seq":4000"#).await;
+
+    site.status("POST", "/api/logout", &cookie).await;
+    site.app.hub.collect(6_000);
+    read_until(&mut socket, r#""type":"ended""#).await;
+}
+
+#[tokio::test]
+async fn the_helper_hears_about_settings_that_work() {
+    let site = Site::without_helper();
+    let listener = UnixListener::bind(site.dir.join("helper.sock")).unwrap();
+    tokio::spawn(share_settings(site.app.clone()));
+    let asked = tokio::time::timeout(Duration::from_secs(5), async {
+        for time in 0..2 {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut line = String::new();
+            let mut reader = BufReader::new(&mut stream);
+            reader.read_line(&mut line).await.unwrap();
+            assert_eq!(line.trim(), r#"{"request":"keep_settings"}"#);
+            stream.write_all(br#"{"answer":"kept"}"#).await.unwrap();
+            if time == 0 {
+                let changed = SETTINGS.replace("sam", "samantha");
+                fs::write(site.dir.join("config.yaml"), changed).unwrap();
+                site.app.config.refresh();
+            }
+        }
+    });
+    asked.await.unwrap();
+}

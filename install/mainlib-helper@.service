@@ -1,0 +1,24 @@
+# The root helper. One runs for each request, answers it and ends. It has to be root to check
+# passwords, and it never touches the network itself.
+[Unit]
+Description=Dashboard root helper
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/bin/mainlib helper
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+StateDirectory=mainlib-helper
+StateDirectoryMode=0700
+RuntimeMaxSec=30
+UMask=0077
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native

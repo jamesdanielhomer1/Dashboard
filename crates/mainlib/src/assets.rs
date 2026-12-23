@@ -1,0 +1,122 @@
+//! The web files, built into the program.
+
+/// Path, content type and content of every file. Add new files here.
+const FILES: &[(&str, &str, &[u8])] = &[
+    ("/", HTML, include_bytes!("../../../web/index.html")),
+    ("/style.css", CSS, include_bytes!("../../../web/style.css")),
+    (
+        "/icon.svg",
+        "image/svg+xml",
+        include_bytes!("../../../web/icon.svg"),
+    ),
+    (
+        "/fonts/hanken-grotesk.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/hanken-grotesk.woff2"),
+    ),
+    ("/app.js", JS, include_bytes!("../../../web/app.js")),
+    ("/api.js", JS, include_bytes!("../../../web/api.js")),
+    ("/account.js", JS, include_bytes!("../../../web/account.js")),
+    ("/dom.js", JS, include_bytes!("../../../web/dom.js")),
+    ("/format.js", JS, include_bytes!("../../../web/format.js")),
+    ("/live.js", JS, include_bytes!("../../../web/live.js")),
+    ("/plot.js", JS, include_bytes!("../../../web/plot.js")),
+    (
+        "/settings.js",
+        JS,
+        include_bytes!("../../../web/settings.js"),
+    ),
+    (
+        "/tiles/index.js",
+        JS,
+        include_bytes!("../../../web/tiles/index.js"),
+    ),
+    (
+        "/tiles/audit/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/audit/tile.js"),
+    ),
+    (
+        "/tiles/chart/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/chart/tile.js"),
+    ),
+    (
+        "/tiles/filesystems/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/filesystems/tile.js"),
+    ),
+    (
+        "/tiles/stat/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/stat/tile.js"),
+    ),
+    (
+        "/tiles/system/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/system/tile.js"),
+    ),
+];
+
+const HTML: &str = "text/html; charset=utf-8";
+const CSS: &str = "text/css; charset=utf-8";
+const JS: &str = "text/javascript; charset=utf-8";
+
+/// Content type and content for a path.
+pub fn find(path: &str) -> Option<(&'static str, &'static [u8])> {
+    FILES
+        .iter()
+        .find(|(name, _, _)| *name == path)
+        .map(|(_, kind, content)| (*kind, *content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::BTreeSet, fs, path::Path};
+
+    fn walk(folder: &Path, root: &Path, found: &mut BTreeSet<String>) {
+        for entry in fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_string();
+            if path.is_dir() {
+                walk(&path, root, found);
+            } else if !name.ends_with(".test.js") && !name.ends_with(".txt") {
+                let is_page = name == "index.html";
+                found.insert(if is_page {
+                    "/".into()
+                } else {
+                    format!("/{name}")
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn every_web_file_is_built_in() {
+        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web"));
+        let mut on_disk = BTreeSet::new();
+        walk(root, root, &mut on_disk);
+        let built_in = FILES.iter().map(|(name, _, _)| name.to_string()).collect();
+        assert_eq!(on_disk, built_in);
+        assert!(find("/../Cargo.toml").is_none());
+        assert_eq!(find("/app.js").unwrap().0, JS);
+    }
+
+    #[test]
+    fn no_sample_data_reaches_the_program() {
+        for (name, kind, content) in FILES {
+            if kind.starts_with("text/") {
+                let text = String::from_utf8_lossy(content).to_lowercase();
+                for word in ["simulated", "mock", "jellyfin", "demo data", "math.random"] {
+                    assert!(!text.contains(word), "{name} contains {word:?}");
+                }
+            }
+        }
+    }
+}

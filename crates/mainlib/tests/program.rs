@@ -1,0 +1,132 @@
+//! The program itself, run the way systemd and the installer run it.
+
+use std::{
+    fs,
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    path::{Path, PathBuf},
+    process::{Child, Command, Output, Stdio},
+    thread,
+    time::Duration,
+};
+
+/// A folder for one test, removed at the end.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let name = format!("mainlib-program-{name}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn settings(&self, listen: &str) {
+        let text = format!("version: 1\nlisten: ['{listen}']\nallowed_users: [alex]\n");
+        fs::write(self.0.join("config.yaml"), text).unwrap();
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn program(dir: &Path, role: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mainlib"));
+    command.args(role);
+    for (option, value) in [
+        ("--config", "config.yaml"),
+        ("--data", ""),
+        ("--tls", ""),
+        ("--socket", "helper.sock"),
+    ] {
+        command.arg(option).arg(dir.join(value));
+    }
+    command
+}
+
+fn run(dir: &Path, role: &[&str]) -> Output {
+    program(dir, role).stdin(Stdio::null()).output().unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim().to_string()
+}
+
+#[test]
+fn the_installer_can_check_settings_and_make_a_certificate() {
+    let dir = Folder::new("commands");
+    assert!(!run(&dir.0, &["check-config"]).status.success());
+    dir.settings("192.0.2.1:8443");
+    assert!(run(&dir.0, &["check-config"]).status.success());
+    assert_eq!(text(&run(&dir.0, &["addresses"]).stdout), "192.0.2.1:8443");
+    assert!(
+        run(&dir.0, &["make-cert", "box", "192.0.2.1"])
+            .status
+            .success()
+    );
+    assert_eq!(text(&run(&dir.0, &["fingerprint"]).stdout).len(), 95);
+    assert!(text(&run(&dir.0, &["version"]).stdout).starts_with("mainlib "));
+    for wrong in [&["dance"][..], &["version", "--dance"]] {
+        let out = run(&dir.0, wrong);
+        assert!(!out.status.success());
+        assert!(text(&out.stderr).contains("dance"));
+    }
+}
+
+#[test]
+fn the_helper_answers_only_root_and_its_own_service() {
+    let dir = Folder::new("helper");
+    dir.settings("127.0.0.1:8443");
+    let (mut ours, theirs) = UnixStream::pair().unwrap();
+    ours.write_all(b"{\"request\":\"keep_settings\"}\n")
+        .unwrap();
+    let out = program(&dir.0, &["helper"])
+        .stdin(OwnedFd::from(theirs))
+        .output()
+        .unwrap();
+    let is_root = Command::new("id").arg("-u").output().unwrap().stdout == b"0\n";
+    if is_root {
+        assert_eq!(text(&out.stdout), "{\"answer\":\"kept\"}");
+        assert!(dir.0.join("config.last-good.yaml").exists());
+    } else {
+        assert!(!out.status.success());
+        assert!(text(&out.stderr).contains("refused a request"));
+    }
+    assert!(!run(&dir.0, &["helper"]).status.success(), "not a socket");
+}
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn the_web_service_opens_its_address_as_soon_as_it_is_free() {
+    let dir = Folder::new("web");
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap();
+    dir.settings(&address.to_string());
+    assert!(run(&dir.0, &["make-cert", "localhost"]).status.success());
+    let mut command = program(&dir.0, &["web"]);
+    let mut web = Running(command.stderr(Stdio::piped()).spawn().unwrap());
+    thread::sleep(Duration::from_millis(500));
+    drop(taken);
+    let answered = (0..100).any(|_| {
+        thread::sleep(Duration::from_millis(100));
+        TcpStream::connect(address).is_ok()
+    });
+    assert!(answered, "it never opened {address}");
+    web.0.kill().unwrap();
+    let mut said = String::new();
+    let mut stderr = web.0.stderr.take().unwrap();
+    stderr.read_to_string(&mut said).unwrap();
+    assert!(said.contains("trying again"), "{said}");
+}

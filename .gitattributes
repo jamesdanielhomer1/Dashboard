@@ -1,0 +1,2 @@
+# Keep Unix line endings on Windows too: bash cannot run scripts with CRLF.
+*.sh text eol=lf

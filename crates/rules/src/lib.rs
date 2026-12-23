@@ -1,0 +1,96 @@
+//! Who may do what. Every decision here is a plain function of its inputs:
+//! no files, no clock, no network. The web service and the root helper both ask here.
+
+mod limiter;
+mod origin;
+
+pub use limiter::{Limits, SignInLimiter};
+pub use origin::{host_is_ours, origin_matches};
+
+/// Longest Linux user name we accept, the same limit as `useradd`.
+pub const MAX_USER_NAME: usize = 32;
+
+/// Whether `name` could be a Linux user name. Anything else is refused before it reaches PAM.
+pub fn is_user_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    let first_ok = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    first_ok
+        && name.len() <= MAX_USER_NAME
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '@'))
+}
+
+/// Whether `user` may sign in. Names must match exactly; an empty list lets nobody in.
+pub fn may_sign_in(allowed: &[String], user: &str) -> bool {
+    is_user_name(user) && allowed.iter().any(|name| name == user)
+}
+
+/// Whether a session last used at `seen` is still good at `now` (both in milliseconds).
+pub fn session_is_live(seen: u64, now: u64, timeout_minutes: u64) -> bool {
+    now.saturating_sub(seen) < timeout_minutes * 60_000
+}
+
+/// Whether `viewer` may read an action log line about `owner`. Root sees everyone's.
+pub fn may_see_log_of(viewer: &str, owner: &str) -> bool {
+    viewer == "root" || viewer == owner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn user_names() {
+        for good in [
+            "alex",
+            "_apt",
+            "a",
+            "sam-2",
+            "j.doe",
+            "alex@example",
+            "7zip",
+        ] {
+            assert!(is_user_name(good), "{good}");
+        }
+        let long = "a".repeat(33);
+        for bad in [
+            "", "-rf", ".x", "a b", "a/b", "a\n", "root\0", "ålex", &long,
+        ] {
+            assert!(!is_user_name(bad), "{bad:?}");
+        }
+        assert!(is_user_name(&"a".repeat(32)));
+    }
+
+    #[test]
+    fn only_listed_users_sign_in() {
+        let allowed = list(&["alex", "bad name"]);
+        assert!(may_sign_in(&allowed, "alex"));
+        for refused in ["root", "Alex", "ale", "alexx", "", "bad name"] {
+            assert!(!may_sign_in(&allowed, refused), "{refused:?}");
+        }
+        assert!(!may_sign_in(&[], "root"));
+        assert!(may_sign_in(&list(&["root"]), "root"));
+    }
+
+    #[test]
+    fn sessions_end_exactly_at_the_timeout() {
+        let minute = 60_000;
+        assert!(session_is_live(1_000, 1_000 + 15 * minute - 1, 15));
+        assert!(!session_is_live(1_000, 1_000 + 15 * minute, 15));
+        // A clock that jumped back must not end everyone's session.
+        assert!(session_is_live(5_000, 1_000, 15));
+    }
+
+    #[test]
+    fn people_see_their_own_log_and_root_sees_all() {
+        assert!(may_see_log_of("alex", "alex"));
+        assert!(!may_see_log_of("alex", "sam"));
+        assert!(!may_see_log_of("alex", "root"));
+        assert!(may_see_log_of("root", "sam"));
+    }
+}
