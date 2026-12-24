@@ -9,12 +9,12 @@ pub struct Known {
     pub agent: agents::Agent,
     pub uid: u32,
     /// When the helper last said that the key is good, and when it was last used.
-    checked: u64,
+    pub(super) checked: u64,
     seen: u64,
 }
 
 #[derive(Default)]
-pub struct Keys(Mutex<HashMap<String, Known>>);
+pub struct Keys(pub(super) Mutex<HashMap<String, Known>>);
 
 impl Keys {
     /// Whether an agent of this person used its key lately, so that their processes stay.

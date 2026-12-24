@@ -129,10 +129,16 @@ settings 's/^  - pat$/  - pat\n  - root/'
 printf '[Service]\nExecStartPre=/bin/sh -c "sleep 1; echo x >>/run/starts"\nExecStart=/bin/sleep 9999\n' >/etc/systemd/system/demo.service
 systemctl daemon-reload; systemctl start demo
 starts() { wc -l </run/starts | tr -d ' '; }
-act() { call -b /tmp/cookie -d "{\"id\":\"$1\",\"op\":\"service.restart\",\"target\":\"demo\",\"confirm\":true}" "$AT/api/actions"; }
+act() { call -b /tmp/cookie -d "{\"id\":\"$1\",\"op\":\"service.restart\",\"target\":\"demo\",\"confirm\":true${2:+,\"password\":\"$2\"}}" "$AT/api/actions"; }
 sign_in pat right-pat >/dev/null; told '"name":"demo"' "a new service shows"
-has "$(get 'actions?of=service:demo')" '"ready":"no"' "someone without rights gets no button"
-has "$(act by-hand-1)" 'sudo is not on this server' "and is refused by the server, with the reason"
+if command -v sudo >/dev/null; then
+  # sudo tells who may use it only after the right password.
+  has "$(act by-hand-1)" '"needs":"password"' "someone without rights is asked for a password"
+  has "$(act by-hand-1 right-pat)" 'not in the sudoers file' "and then refused by sudo, with the reason"
+else
+  has "$(get 'actions?of=service:demo')" '"ready":"no"' "someone without rights gets no button"
+  has "$(act by-hand-1)" 'sudo is not on this server' "and is refused by the server, with the reason"
+fi
 ok "$(starts)" 1 "and nothing happened"
 ok "$(ps -o user= -p "$(systemctl show -p MainPID --value "mainlib-act@$PAT.service")" | tr -d ' ')" pat "their actions run as them"
 ok "$(setpriv --reuid kim --regid kim --clear-groups bash -c "exec 3<>/run/mainlib-session/$PAT-act.sock" >/dev/null 2>&1; echo $?)" 1 "other users cannot reach that process"

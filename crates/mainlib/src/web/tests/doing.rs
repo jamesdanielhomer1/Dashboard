@@ -561,6 +561,26 @@ async fn a_key_ends_with_the_right_to_sign_in() {
 }
 
 #[tokio::test]
+async fn a_key_that_was_taken_away_stops_within_a_minute() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let app = &doing.site.app;
+    let known = keys::agent(app, KEY, "x").await.ok().unwrap();
+    // The helper does not know this key any more, but it was fine this long ago.
+    let gone = "mainlib_gone";
+    for (ago, works) in [
+        (defaults::KEY_KEPT_MS / 2, true),
+        (defaults::KEY_KEPT_MS, false),
+    ] {
+        let mut known = known.clone();
+        known.checked = now() - ago;
+        let hash = crate::agents::hash(gone);
+        app.keys.0.lock().unwrap().insert(hash, known);
+        assert_eq!(keys::agent(app, gone, "x").await.is_ok(), works, "{ago}");
+    }
+    assert!(keys::agent(app, gone, "x").await.is_err());
+}
+
+#[tokio::test]
 async fn nothing_new_is_open_without_signing_in() {
     let doing = Doing::new(agent("ask", &[])).await;
     for (method, path, body) in [
