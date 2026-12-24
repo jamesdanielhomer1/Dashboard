@@ -40,11 +40,13 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 - Agents with Claude's own program (2.1.358) against a stand-in for the model: from a task to a
   merged branch, questions, a permission left open for five minutes, stopping, the queue, and a
   restart in the middle of work. In light, dark and phone width.
+- An agent with a real local model (Qwen3 4B in llama.cpp, without a graphics card): it read a file
+  and wrote another in its own copy, very slowly. It made no plan and did not end by itself, so
+  use a larger model. Qwen2.5 1.5B was turned down, because it could not use a tool.
 
 ## Not checked
 
-- An agent with a real model, from Claude or a local one. That needs a key, or a model server.
-
+- An agent with one of Claude's models. That needs a key.
 - Temperature against `sensors`, and processor use against `top`.
 - ZFS on a real pool. A test covers the adding up.
 - A real server. Everything ran in containers.
