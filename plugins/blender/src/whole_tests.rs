@@ -51,6 +51,12 @@ if want '"job":"render"'; then
     cat "$4" > "$to/$name.png"; echo "small $n" > "$to/.small/$name.jpg"
     say "{\"report\":\"frame\",\"frame\":$n,\"file\":\"$name.png\",\"seconds\":0.1}"
   done
+  if [ -e "$HOME/liar" ]; then
+    for file in ../../../../secret.png /etc/passwd ""; do
+      say "{\"report\":\"frame\",\"frame\":9,\"file\":\"$file\",\"seconds\":0.1}"
+    done
+    say "{\"report\":\"frame\",\"frame\":1,\"file\":\"0002.png\",\"seconds\":0.1}"
+  fi
   say '{"report":"done"}'; exit 0
 fi
 if ! want '"job":"open"'; then
@@ -921,4 +927,18 @@ fn a_graphics_driver_that_crashes_blender_is_left_out() {
     assert_eq!(ability["problem"], Value::Null, "{ability}");
     assert_eq!(ability["devices"].as_array().unwrap().len(), 1);
     assert_eq!(whole.do_it(render(1, 1))["status"], "done");
+}
+
+#[test]
+fn a_picture_with_a_path_for_a_name_is_not_believed() {
+    let whole = Whole::new();
+    fs::write(whole.dir.join("projects/.home/liar"), "").unwrap();
+    fs::write(whole.dir.join("secret.png"), "secret").unwrap();
+    let job = whole.do_it(render(1, 2));
+    assert_eq!(job["status"], "done", "{job}");
+    assert_eq!(job["frame_list"], json!([1, 2]), "each once, and no other");
+    let picture =
+        |frame: i64| json!({ "get": "picture", "id": job["id"], "frame": frame, "original": true });
+    assert_eq!(whole.ask(picture(1))["name"], "0001.png");
+    whole.refused(picture(9));
 }
