@@ -250,11 +250,18 @@ impl Files {
                 .then(|| read_text(&file).map_or(String::new(), |text| version(&text)))
         };
         let due = due(&given, new, now);
-        if due.is_empty() || (!new && self.ids(Kind::Dashboards)?.0.len() + due.len() > MOST_FILES)
-        {
+        if due.is_empty() {
             return Ok(());
         }
+        let ids = self.ids(Kind::Dashboards)?.0;
+        let mut room = MOST_FILES.saturating_sub(ids.len());
         for (id, text) in due {
+            if !ids.iter().any(|have| have == id) {
+                if room == 0 {
+                    continue;
+                }
+                room -= 1;
+            }
             let file = self.file(Kind::Dashboards, id)?;
             write_text(&file, text).map_err(|e| cannot("write", &file, &e))?;
             self.note(&mut given, id, text)?;
@@ -633,6 +640,28 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("overview.yaml"), OVERVIEW).unwrap();
         assert_eq!(ids(&files.list().unwrap(), "dashboards"), ALL);
+    }
+
+    #[test]
+    fn new_pages_only_fill_the_room_there_is() {
+        let (home, files) = files();
+        let folder = home.join(".config/mainlib/dashboards");
+        fs::create_dir_all(&folder).unwrap();
+        // The overview of an earlier start, 97 of their own, and so room for two
+        fs::write(folder.join("overview.yaml"), OVERVIEW).unwrap();
+        for i in 0..MOST_FILES - 3 {
+            fs::write(folder.join(format!("n{i}.yaml")), SMALL).unwrap();
+        }
+        let list = files.list().unwrap();
+        assert_eq!(ids(&list, "dashboards").len(), MOST_FILES);
+        for (id, there) in [("live", true), ("containers", true), ("storage", false)] {
+            assert_eq!(folder.join(format!("{id}.yaml")).exists(), there, "{id}");
+        }
+        // The rest come when there is room
+        fs::remove_file(folder.join("n0.yaml")).unwrap();
+        files.list().unwrap();
+        assert!(folder.join("storage.yaml").exists());
+        assert!(!folder.join("services.yaml").exists());
     }
 
     #[test]

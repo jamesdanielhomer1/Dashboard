@@ -2,6 +2,19 @@
 
 Tests that look wrong. Nobody changes them before a person has decided.
 
+## The installer test looks for the Action log on the Overview
+
+Found and corrected on 24 December 2026, after a person agreed to the proposal below.
+
+- "a mistake in the file is named" and "the last good version is shown" in `install/test/inside.sh`
+
+**What happens.** The test changes `type: audit` in the Overview into a word that is no tile, to see that
+the mistake is named and the last good version stays. The Overview of the mock-up has no Action log, so
+nothing is changed and no mistake is found.
+
+**Proposal.** Make the same mistake in `type: system`, which the Overview has. What the test checks stays
+the same.
+
 ## Four tests expect that a new person gets one dashboard
 
 Found and corrected on 24 December 2026, after a person agreed to the proposal below.

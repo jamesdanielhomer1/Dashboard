@@ -224,6 +224,7 @@ pub mod tests {
         let notes = Manifest::parse(GOOD).unwrap();
         assert_eq!(notes.page, "index.html");
         assert_eq!(notes.tiles[0].every, 5);
+        assert_eq!(notes.icon, "plug");
         assert!(!notes.network && !notes.always);
         let least = "id: a\nname: A\nabout: B\nversion: \"1\"\napi: 1\n";
         assert!(Manifest::parse(least).is_ok());
