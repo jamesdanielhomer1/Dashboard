@@ -679,4 +679,44 @@ mod tests {
         fs::write(&file, vec![b'#'; LONGEST_FILE as usize + 1]).unwrap();
         assert!(read_text(&file).is_err());
     }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
+        let (home, files) = files();
+        let config = home.join(".config/mainlib");
+        fs::create_dir_all(&config).unwrap();
+        fs::write(config.join("themes"), "").unwrap();
+        assert!(matches!(files.list(), Err(Problem::Refused { .. })));
+        fs::remove_file(config.join("themes")).unwrap();
+        // A file of choices that says nothing is fine, one that cannot be read is told
+        let problem = |list: Value| list["problem"].clone();
+        for text in ["\n", "tabs: []\ntheme:\n"] {
+            fs::write(config.join("me.yaml"), text).unwrap();
+            assert_eq!(problem(files.list().unwrap()), Value::Null, "{text}");
+        }
+        fs::remove_file(config.join("me.yaml")).unwrap();
+        fs::create_dir(config.join("me.yaml")).unwrap();
+        assert_ne!(problem(files.list().unwrap()), Value::Null);
+    }
+
+    #[test]
+    fn a_hundred_files_and_tabs_are_not_too_many() {
+        let (home, files) = files();
+        files.create(Kind::Dashboards, SMALL).unwrap();
+        let folder = home.join(".config/mainlib/dashboards");
+        for i in 1..MOST_FILES {
+            fs::write(folder.join(format!("n{i}.yaml")), SMALL).unwrap();
+        }
+        let list = files.list().unwrap();
+        assert_eq!(ids(&list, "dashboards").len(), MOST_FILES);
+        assert_eq!(list["ignored"], json!([]));
+        fs::write(folder.join("z.yaml"), SMALL).unwrap();
+        let list = files.list().unwrap();
+        assert_eq!(ids(&list, "dashboards").len(), MOST_FILES);
+        assert_eq!(list["ignored"], json!(["z.yaml"]));
+
+        let tabs = |n: usize| (0..n).map(|i| format!("n{i}")).collect();
+        assert!(files.choose(Some(tabs(MOST_FILES)), None).is_ok());
+        assert!(files.choose(Some(tabs(MOST_FILES + 1)), None).is_err());
+    }
 }

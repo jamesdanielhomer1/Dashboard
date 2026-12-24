@@ -627,4 +627,57 @@ layout:
             assert!(tiles.contains(&format!("./{}/tile.js", tile.name)));
         }
     }
+
+    #[test]
+    fn only_equal_layouts_are_the_same() {
+        let layout = |text: &str| {
+            let text = format!("name: A\nlayout: {text}\n");
+            parse(&text).unwrap().layout.unwrap()
+        };
+        let one = layout("{columns: [{type: audit}, {type: system}]}");
+        assert!(one.same(&layout("{columns: [{type: audit}, {type: system}]}")));
+        for other in [
+            "{size: 50, columns: [{type: audit}, {type: system}]}",
+            "{rows: [{type: audit}, {type: system}]}",
+            "{columns: [{type: audit}, {type: system}, {type: audit}]}",
+            "{columns: [{type: audit}, {type: audit}]}",
+            "{columns: [{type: system}, {type: audit}]}",
+        ] {
+            assert!(!one.same(&layout(other)), "{other}");
+            assert!(!layout(other).same(&one), "{other}");
+        }
+    }
+
+    #[test]
+    fn limits_are_as_large_as_they_say() {
+        let named = |n: usize| parse(&format!("name: {}\nlayout:\n", "é".repeat(n)));
+        assert!(named(LONGEST_NAME).is_ok());
+        assert!(named(LONGEST_NAME + 1).is_err());
+
+        let nested = |levels: usize| {
+            let (open, close) = ("{rows: [".repeat(levels), "]}".repeat(levels));
+            parse(&format!("name: A\nlayout: {open}{{type: audit}}{close}\n"))
+        };
+        assert!(nested(DEEPEST).is_ok());
+        assert!(nested(DEEPEST + 1).is_err());
+
+        // The list itself counts as one part.
+        let many = |tiles: usize| {
+            let tiles = "  - type: audit\n".repeat(tiles);
+            parse(&format!("name: A\nlayout:\n  rows:\n{tiles}"))
+        };
+        assert!(many(MOST_PARTS - 1).is_ok());
+        assert!(many(MOST_PARTS).is_err());
+    }
+
+    #[test]
+    fn settings_for_the_page_alone_are_refused_in_a_file() {
+        for part in [
+            "{from: 0, rows: [{type: audit}]}",
+            "{open_tab: 1, rows: [{type: audit}]}",
+        ] {
+            let text = format!("name: A\nlayout: {part}\n");
+            assert!(parse(&text).is_err(), "{part}");
+        }
+    }
 }

@@ -1038,4 +1038,77 @@ layout:
             }
         }
     }
+
+    #[test]
+    fn a_comment_above_a_list_that_goes_stays_with_what_was_in_it() {
+        let text = "\
+name: A
+layout:
+  rows:
+    - type: system
+    # These two belong together
+    - columns:
+        # The log
+        - type: audit
+        - type: filesystems
+";
+        let mut layout = layout(text);
+        // The columns go, and the log takes their place.
+        let log = layout["rows"][1]["columns"][0].take();
+        layout["rows"][1] = log;
+        let new = rewrite(text, "A", &layout).unwrap();
+        let expected = "\
+name: A
+layout:
+  rows:
+    - type: system
+    # These two belong together
+    # The log
+    - type: audit
+";
+        assert_eq!(new, expected);
+    }
+
+    #[test]
+    fn a_text_that_lost_a_comment_is_noticed() {
+        let read = |text: &str| check(&read(text).unwrap()).unwrap();
+        let base = "\
+# Top
+name: A
+layout:
+  rows:
+    # The log
+    - type: audit
+    - type: chart
+      metrics:
+        - cpu # First
+        - memp # Second
+";
+        let before = read(base);
+        let wanted = |edit: &dyn Fn(&mut Value)| {
+            let mut layout = layout(base);
+            edit(&mut layout);
+            check(&Item::from_json(&json!({ "name": "A", "layout": layout }))).unwrap()
+        };
+        let lost = |comment: &str, wanted: &Dashboard| {
+            let text = base.replace(comment, "");
+            assert_ne!(text, base);
+            loses_comments(base, &text, &before, wanted)
+        };
+        let same = wanted(&|_| ());
+        assert!(!loses_comments(base, base, &before, &same));
+        for comment in ["# Top", "# The log", " # First", " # Second"] {
+            assert!(lost(comment, &same), "{comment}");
+        }
+        // A comment may go together with what it is about, and no other comment may.
+        let without_log = wanted(&|layout| {
+            layout["rows"].as_array_mut().unwrap().remove(0);
+        });
+        assert!(!lost("# The log", &without_log));
+        assert!(lost("# Top", &without_log));
+        assert!(lost(" # First", &without_log));
+        let one_metric = wanted(&|layout| layout["rows"][1]["metrics"] = json!(["memp"]));
+        assert!(!lost(" # First", &one_metric));
+        assert!(lost("# The log", &one_metric));
+    }
 }
