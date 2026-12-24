@@ -72,7 +72,7 @@ impl Place {
         fs::create_dir_all(&bin).unwrap();
         fs::write(bin.join("claude"), CLAUDE).unwrap();
         fs::set_permissions(bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
-        files.set_key("sk-ant-test").unwrap();
+        files.set_key("a-key-for-tests").unwrap();
         Self {
             office: open(&files, &bin),
             bin,
@@ -208,10 +208,10 @@ fn an_agent_answers_and_remembers_what_it_cost() {
     assert!(lines[1].contains("--resume") && lines[1].contains("--max-budget-usd 4.9000"));
     assert!(lines[1].contains("--model claude-haiku-5-5 --effort low"));
     assert!(place.file("args").contains("apiKeyHelper"));
-    assert!(!(place.file("env") + &args).contains("sk-ant-test"));
+    assert!(!(place.file("env") + &args).contains("a-key-for-tests"));
     let everything = place.ok(json!({ "get": "everything" })).to_string();
     assert!(
-        !everything.contains("sk-ant-test"),
+        !everything.contains("a-key-for-tests"),
         "the key must never leave"
     );
 }
