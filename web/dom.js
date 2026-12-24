@@ -77,6 +77,8 @@ export function toast(words, time = 6000) {
   const el = h("div", { class: "toast" }, words);
   const box = document.getElementById("toasts");
   box.append(el);
+  // A plugin's page may have left this out, and without it the next lines fail.
+  box.popover ??= "manual";
   // Shown anew, so that it lies above a window that was opened in the meantime.
   if (box.matches(":popover-open")) box.hidePopover();
   box.showPopover?.();
