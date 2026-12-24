@@ -1,0 +1,18 @@
+[package]
+name = "mainlib-workflow"
+description = "Workflow plugin: connected cards that the server runs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mainlib = { path = "../../crates/mainlib" }
+plugin-kit = { path = "../../crates/plugin-kit" }
+nix = { version = "0.32", features = ["process", "signal", "user"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

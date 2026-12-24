@@ -61,14 +61,14 @@ pub struct Files {
 }
 
 /// Names a version of a file by its content.
-fn version(text: &str) -> String {
+pub fn version(text: &str) -> String {
     let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, text.as_bytes());
     let bytes = hash.as_ref()[..12].iter();
     bytes.map(|b| format!("{b:02x}")).collect()
 }
 
 /// File names without `.yaml`. Nothing in them can lead to another folder.
-fn is_id(id: &str) -> bool {
+pub fn is_id(id: &str) -> bool {
     let good = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
     (1..=40).contains(&id.len()) && !id.starts_with('-') && id.chars().all(good)
 }
@@ -94,7 +94,7 @@ fn id_for(name: &str) -> String {
     }
 }
 
-fn read_text(file: &Path) -> io::Result<String> {
+pub fn read_text(file: &Path) -> io::Result<String> {
     let meta = fs::metadata(file)?;
     if !meta.is_file() {
         return Err(io::Error::other("it is not a normal file"));
@@ -107,7 +107,7 @@ fn read_text(file: &Path) -> io::Result<String> {
 
 /// Writes beside the target and renames, so a crash never leaves half a file. If the file is a
 /// link, as people have who keep their settings elsewhere, the link stays.
-fn write_text(file: &Path, text: &str) -> io::Result<()> {
+pub fn write_text(file: &Path, text: &str) -> io::Result<()> {
     let file = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
     let folder = file.parent().unwrap_or(Path::new("/"));
     fs::create_dir_all(folder)?;

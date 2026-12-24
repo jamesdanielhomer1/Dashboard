@@ -30,6 +30,9 @@ dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLU
 and permissions, a queue, a branch for each agent, past chats, Claude's models and local ones. It
 is in `plugins/agent-tasks/`.
 
+**The Workflow plugin.** Workflows as YAML files, a canvas to edit them, and a program that runs them
+with approvals, limits, schedules and alerts. Its README lists what is not there yet.
+
 ## Next
 
 The first version is complete. What comes after it is under "Not in this plan" in `PLAN.md`.
@@ -50,8 +53,15 @@ The first version is complete. What comes after it is under "Not in this plan" i
   nothing until someone pressed Allow. The terminal with `vi` and `htop`, 60,000 long lines at once, a
   shell inside a container, and phone width. Restarting with a wrong and then the right password also on
   Ubuntu 26.04, which has another program for sudo.
+- The Workflow plugin in a real browser, inside the dashboard: building, running, approving, undo,
+  YAML with mistakes, a file changed by hand meanwhile, both themes, and 1440, 1024 and 390 wide.
+- Workflow steps on a real Docker container: logs, tests, restart, health check, update, and an
+  alert when it stops.
+- Both plugins installed on a virtual Ubuntu 24.04 with its own kernel: system services and a
+  person's own, their logs and alerts, a ZFS snapshot, a schedule, and a power cut during a run.
+- Workflow's AI steps through the Agents plugin and Claude's own program with a small local model
+  (Qwen2.5 1.5B in llama.cpp): a summary, and a step that wrote a file.
 - Memory matched `free`, and storage matches `df` (a test compares it).
-
 - Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
   tile, and only the keyboard.
 - Agents with Claude's own program (2.1.358) against a stand-in for the model: from a task to a
