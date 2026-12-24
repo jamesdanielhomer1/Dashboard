@@ -738,6 +738,66 @@ mod tests {
     }
 
     #[test]
+    fn someone_has_to_be_named_when_nobody_ran_sudo() {
+        let server = Server::new();
+        let outside = Outside {
+            systemctl: &|_| Ok(()),
+            uid_of: &|_| Some(1000),
+            agrees: &|_| true,
+        };
+        let from = server.dir.join("package");
+        let add = |options: &[&str]| add(&from, options, &server.places, &outside, None);
+        assert!(add(&[]).unwrap_err().contains("--for NAME"));
+        assert!(!server.places.settings_of("notes").exists());
+        add(&["--for", "sam"]).unwrap();
+        // An update goes on for the same people
+        assert_eq!(add(&[]).unwrap(), "Notes is updated.");
+        assert_eq!(server.settings().people, ["sam"]);
+    }
+
+    #[test]
+    fn a_program_with_a_new_name_replaces_the_old_one() {
+        let server = Server::new();
+        server.run("add PACKAGE").unwrap();
+        server.run("add PACKAGE").unwrap();
+        assert!(
+            !server
+                .told
+                .borrow()
+                .iter()
+                .any(|t| t.starts_with("disable"))
+        );
+        server.package(&GOOD.replace("mainlib-notes", "mainlib-newer"));
+        fs::write(server.dir.join("package/mainlib-newer"), "program").unwrap();
+        server.run("add PACKAGE").unwrap();
+        assert!(
+            server
+                .told
+                .borrow()
+                .iter()
+                .any(|t| t.starts_with("disable"))
+        );
+        assert!(!server.places.programs.join("mainlib-notes").exists());
+        assert!(server.places.programs.join("mainlib-newer").exists());
+        assert!(server.told("enable --now mainlib-plugin-notes@1000.socket"));
+    }
+
+    #[test]
+    fn a_name_cannot_point_out_of_the_folder() {
+        let server = Server::new();
+        server.run("add PACKAGE").unwrap();
+        let outside = server.places.settings_of("../x");
+        fs::copy(server.places.settings_of("notes"), &outside).unwrap();
+        for line in ["remove ../x", "off ../x"] {
+            assert!(
+                server.run(line).unwrap_err().contains("no plugin"),
+                "{line}"
+            );
+        }
+        assert!(outside.exists());
+    }
+
+    #[test]
     fn a_person_reads_what_a_plugin_does_before_they_agree() {
         let has = |text: &str, all: &[&str]| {
             for words in all {

@@ -930,6 +930,7 @@ pub fn plain(
         problem: None,
     };
     let mut heard_end = false;
+    let mut asked = false;
     for line in BufReader::new(child.stdout.take().expect("it is a pipe"))
         .lines()
         .map_while(Result::ok)
@@ -954,7 +955,9 @@ pub fn plain(
             }
         }
         // Four letters are about one token. The exact number comes only at the end.
-        if most_tokens.is_some_and(|most| out.text.len() as u64 / 4 > most) {
+        // Asked twice, the program would leave without saying what it cost.
+        if !asked && most_tokens.is_some_and(|most| out.text.len() as u64 / 4 > most) {
+            asked = true;
             signal(pid, Signal::SIGINT);
         }
     }

@@ -156,6 +156,22 @@ async fn pages_of_plugins_are_locked_in() {
     let places = &site.app.plugins.places;
     fs::write(places.files.join("notes/web/.hidden.js"), "").unwrap();
     fs::write(places.files.join("notes/web/notes.sh"), "").unwrap();
+    for (path, kind) in [
+        ("/plugins/notes/a.html", "text/html; charset=utf-8"),
+        ("/plugins/notes/a.js", "text/javascript; charset=utf-8"),
+        ("/plugins/notes/a.css", "text/css; charset=utf-8"),
+        ("/plugins/notes/a.json", "application/json"),
+        ("/plugins/notes/a.svg", "image/svg+xml"),
+        ("/plugins/notes/a.png", "image/png"),
+        ("/plugins/notes/a.jpg", "image/jpeg"),
+        ("/plugins/notes/a.webp", "image/webp"),
+        ("/plugins/notes/a.woff2", "font/woff2"),
+    ] {
+        let name = path.rsplit('/').next().unwrap();
+        fs::write(places.files.join("notes/web").join(name), "").unwrap();
+        let (file, _) = get(path).await;
+        assert_eq!(file.headers[header::CONTENT_TYPE], kind);
+    }
     for path in [
         "/plugins/notes/../plugin.yaml",
         "/plugins/notes/%2e%2e/plugin.yaml",
