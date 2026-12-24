@@ -34,27 +34,59 @@ export function nearest(points, at, reach) {
   return best && Math.abs(best[0] - at) <= reach ? best : undefined;
 }
 
-const LEFT = 46;
-const RIGHT = 8;
+const LEFT = 38;
+const RIGHT = 6;
 const TOP = 10;
 const BOTTOM = 22;
+
+/** Makes a canvas as sharp as the screen and clears it. Gives [context, width, height]. */
+function prepare(canvas) {
+  const box = canvas.getBoundingClientRect();
+  const scale = Math.max(1, devicePixelRatio || 1);
+  const [width, height] = [Math.round(box.width), Math.round(box.height)];
+  const g = canvas.getContext("2d");
+  if (canvas.width !== width * scale || canvas.height !== height * scale) {
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+  }
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.clearRect(0, 0, width, height);
+  return [g, width, height];
+}
+
+/** The ends of the scale of a small line, so that small changes show but noise does not fill it. */
+export function smallScale(values, least = 0) {
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const room = Math.max(high - low, least, high * 0.15, 1e-9);
+  return [low - room * 0.25, low + room * 1.1];
+}
+
+/** A small line without a scale, on a tint. `least` is the smallest range that fills the height. */
+export function spark(canvas, values, { colour = "--link", least = 0 } = {}) {
+  if (!canvas.clientHeight) return;
+  const [g, width, height] = prepare(canvas);
+  if (values.length < 2) return;
+  const [bottom, top] = smallScale(values, least);
+  const y = (value) => height - 2 - ((value - bottom) / (top - bottom)) * (height - 4);
+  g.beginPath();
+  values.forEach((value, i) => g[i ? "lineTo" : "moveTo"]((i / (values.length - 1)) * width, y(value)));
+  g.strokeStyle = g.fillStyle = getComputedStyle(canvas).getPropertyValue(colour).trim();
+  g.lineWidth = 1.6;
+  g.stroke();
+  g.lineTo(width, height);
+  g.lineTo(0, height);
+  g.globalAlpha = 0.12;
+  g.fill();
+  g.globalAlpha = 1;
+}
 
 /**
  * Draws `series`, a list of { colour, points }, on a scale from `bottom` to `top`. `label` turns a value into the text beside a
  * line, and `time` turns a time into the text below. `cursor` is a time to mark, or null.
  */
 export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, time, cursor, colours }) {
-  const box = canvas.getBoundingClientRect();
-  const scale = Math.max(1, devicePixelRatio || 1);
-  const [width, height] = [Math.round(box.width), Math.round(box.height)];
-  if (width < 60 || height < 50) return;
-  if (canvas.width !== width * scale || canvas.height !== height * scale) {
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-  }
-  const g = canvas.getContext("2d");
-  g.setTransform(scale, 0, 0, scale, 0, 0);
-  g.clearRect(0, 0, width, height);
+  if (canvas.clientWidth < 60 || canvas.clientHeight < 50) return;
+  const [g, width, height] = prepare(canvas);
   const floor = height - BOTTOM;
   const x = (at) => LEFT + ((at - from) / (to - from)) * (width - RIGHT - LEFT);
   const y = (value) => floor - ((Math.max(bottom, Math.min(value, top)) - bottom) / (top - bottom)) * (floor - TOP);

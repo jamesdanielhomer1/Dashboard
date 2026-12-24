@@ -3,7 +3,11 @@
 
 import { h, setText } from "../../dom.js";
 import { join, level, memory, metric, storage } from "../../format.js";
+import { spark } from "../../plot.js";
 import { METRICS } from "../../settings.js";
+
+/** The small line shows this much, where the tile has room for it. */
+const LINE = 300_000;
 
 /** Memory and storage, as { free, used, total } in words. Nothing while the size is not known. */
 function amounts(name, value, details) {
@@ -95,9 +99,13 @@ export default {
         meter.append(el);
       }
     }
-    body.append(h("div", { class: "stat" }, big, h("div", { class: "side" }, top, bottom)), scaled ? meter : "");
+    const line = h("canvas", { class: "line", "aria-hidden": "true" });
+    body.append(h("div", { class: "stat" }, big, h("div", { class: "side" }, top, bottom)), line, scaled ? meter : "");
     return {
       update() {
+        const from = (feed.serverNow(performance.now()) ?? 0) - LINE;
+        const lately = feed.points(name, from).flatMap(([, value]) => value ?? []);
+        spark(line, lately, { colour: "--line1", least: scaled ? (limits.max - limits.min) * 0.15 : 0 });
         const value = feed.value(name) ?? feed.lastKnown(name);
         const words = describe(name, value, feed, settings.unit);
         setText(big, words.big);

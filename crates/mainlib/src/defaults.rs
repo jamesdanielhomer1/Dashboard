@@ -116,6 +116,8 @@ pub const NO_PAGES_EVERY: Duration = Duration::from_secs(600);
 pub const PAGE_TIME: Duration = Duration::from_secs(3);
 /// How long the list waits for pages it asks for the first time.
 pub const PAGE_PATIENCE: Duration = Duration::from_millis(500);
+/// Answers to remember for each page, to show how fast it was lately.
+pub const PAGE_TIMES: usize = 24;
 pub const PAGES_AT_ONCE: usize = 32;
 
 /// Lines of a log to begin with, and the most that can be asked for.

@@ -658,7 +658,22 @@ async fn tabs_and_the_theme_can_be_put_back() {
         let list = answer["dashboards"].as_array().unwrap();
         json!(list.iter().map(|one| &one["id"]).collect::<Vec<_>>())
     };
-    assert_eq!(tabs().await, json!(["films", "overview"]));
+    let pages = [
+        "live",
+        "containers",
+        "storage",
+        "services",
+        "monitoring",
+        "admin",
+    ];
+    let with = |first: &[&str]| json!([first, &pages[..]].concat());
+    // A new one comes last until its tab is moved.
+    let mut last = vec!["overview"];
+    last.extend(pages);
+    last.push("films");
+    assert_eq!(tabs().await, json!(last));
+    doing.says("move-tab films 1").await;
+    assert_eq!(tabs().await, with(&["films", "overview"]));
     let (_, first) = doing.says("move-tab films 2").await;
     let (_, second) = doing.says("move-tab films 1").await;
     let undo = |answer: &Value| format!("/api/changes/{}/undo", answer["change"].as_str().unwrap());
@@ -670,7 +685,7 @@ async fn tabs_and_the_theme_can_be_put_back() {
     ] {
         let (status, answer) = doing.post(&alex, &undo(change), Value::Null).await;
         assert_eq!(status, 200, "{answer}");
-        assert_eq!(tabs().await, json!(order));
+        assert_eq!(tabs().await, with(&order));
     }
     let view = doing.site.app.desk.view(7);
     let said = |i: usize| view["changes"][i]["what"].as_str().unwrap().to_string();

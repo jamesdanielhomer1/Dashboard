@@ -37,9 +37,15 @@ is in `plugins/agent-tasks/`.
 **The Workflow plugin.** Workflows as YAML files, a canvas to edit them, and a program that runs them
 with approvals, limits, schedules and alerts. Its README lists what is not there yet.
 
+**The look of the mock-up, first part.** Seven dashboards to start with, in the order of the mock-up. The
+top bar, menus, the number, services, system and log tiles, phone preview and wall display. A person who
+never changed one of the seven gets newer versions of it with the program. Who had only the Overview keeps
+it and adds the others with "Put back what came with the program" in the menu behind the plus.
+
 ## Next
 
-The first version is complete. What comes after it is under "Not in this plan" in `PLAN.md`.
+The rest of the mock-up: tables and buttons, style, keys, more tiles (processes, shares, graphics card,
+history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only comes when someone adds it.
 
 ## How it was checked
 

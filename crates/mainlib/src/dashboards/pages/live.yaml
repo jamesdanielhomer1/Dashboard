@@ -1,0 +1,12 @@
+# What is happening now.
+# Change it here or with Edit on the page: both change this file, and your comments stay.
+# Tiles for things this server does not have are left out.
+version: 1
+name: Live
+
+layout:
+  rows:
+    - type: logs
+      title: Server log
+      source: all
+    - type: terminal

@@ -31,7 +31,8 @@ web files and no web libraries.
 | `.../dashboards/theme.rs` | The same for themes, and a person's own choices |
 | `.../dashboards/rewrite.rs` | Puts a changed layout into a file and keeps its comments |
 | `.../dashboards/files.rs` | Reading, saving and deleting those files |
-| `.../dashboards/overview.yaml` | The dashboard that everyone starts with |
+| `.../dashboards/pages/*.yaml` | The seven dashboards that everyone starts with |
+| `.../dashboards/pages.rs` | Their list and order, and when a copy may follow the program |
 | `.../web.rs`, `web/` | The web service: checks on every request, the API, the event stream |
 | `.../sessions.rs` | Who is signed in |
 | `.../plugins/` | Plugins: `plugin.yaml`, the list, talking to their programs, `mainlib plugin` |
@@ -48,6 +49,8 @@ web files and no web libraries.
 | `web/dashboards.js` | The page of a signed-in person: tabs, notices, keys |
 | `web/layout.js` | Moving, splitting and sizing tiles, as plain data; tested alone |
 | `web/grid.js` | Shows a layout, and lets tiles be dragged |
+| `web/menu.js` | The menu that opens beside a button or the pointer |
+| `web/view.js` | Automatic, tiles, phone preview and wall display |
 | `web/editor.js`, `yaml.js` | Edit mode and its panel; the box for writing YAML |
 | `web/plugins.js`, `kit.js` | Frames for the pages of plugins; what those pages import |
 | `web/things.js`, `table.js` | Containers, services, pools and drives as the tiles share them; a table of them |

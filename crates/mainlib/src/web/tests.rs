@@ -158,6 +158,13 @@ async fn signing_in_gives_a_safe_cookie_that_works_until_signing_out() {
     assert_eq!(parts.status, StatusCode::OK);
     assert_eq!(body["user"], "alex");
     assert_eq!(body["system"]["hostname"], "box");
+    // Only root and the group docker may read what containers write
+    assert_eq!(body["container_logs"], true);
+    let other = site.cookie("sam").await;
+    let (_, body) = site
+        .send(request("GET", "/api/capabilities", &other, ""))
+        .await;
+    assert_eq!(body["container_logs"], false);
     assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
 
     assert_eq!(
@@ -661,6 +668,13 @@ async fn dashboards_are_added_changed_and_deleted() {
         send("GET", "/api/dashboards/mine", Value::Null).await.0,
         404
     );
+    let (_, list) = send("GET", "/api/dashboards", Value::Null).await;
+    let others = &list["dashboards"].as_array().unwrap()[1..];
+    assert_eq!(others.len(), 6);
+    for one in others {
+        let address = format!("/api/dashboards/{}", one["id"].as_str().unwrap());
+        assert_eq!(send("DELETE", &address, Value::Null).await.0, 200);
+    }
     assert_eq!(
         send("DELETE", "/api/dashboards/overview", Value::Null)
             .await
@@ -674,14 +688,19 @@ async fn dashboards_are_added_changed_and_deleted() {
 
     let (_, log) = send("GET", "/api/log", Value::Null).await;
     let log = log["lines"].to_string();
-    for action in [
-        "add a dashboard",
-        "change a dashboard",
-        "delete a dashboard",
-        "add a theme",
+    for (action, times) in [
+        ("add a dashboard", 1),
+        ("change a dashboard", 1),
+        ("delete a dashboard", 7),
+        ("add a theme", 1),
     ] {
-        assert_eq!(log.matches(action).count(), 1, "{action} in {log}");
+        assert_eq!(log.matches(action).count(), times, "{action} in {log}");
     }
+
+    let (status, list) = send("POST", "/api/pages", Value::Null).await;
+    assert_eq!((status, &list["added"]), (200, &json!(6)));
+    let (_, log) = send("GET", "/api/log", Value::Null).await;
+    assert!(log.to_string().contains("all that came with the program"));
 }
 
 #[tokio::test]

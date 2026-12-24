@@ -6,8 +6,10 @@ use axum::routing::put;
 use super::*;
 use crate::{
     dashboards::{
-        files::{Kind, OVERVIEW, Problem},
-        layout, theme,
+        files::{Kind, Problem},
+        layout,
+        pages::OVERVIEW,
+        theme,
     },
     session::{self, Request},
 };
@@ -26,6 +28,7 @@ pub fn router() -> Router<Arc<App>> {
     Router::new()
         .nest("/api/dashboards", of(Kind::Dashboards))
         .nest("/api/themes", of(Kind::Themes))
+        .route("/api/pages", post(pages))
         .route("/api/choices", put(choose))
         .route("/api/yaml", post(yaml))
         .route("/api/schema", get(schema))
@@ -193,6 +196,20 @@ async fn remove(app: Arc<App>, who: Who, headers: HeaderMap, kind: Kind, id: Str
         id: id.clone(),
     };
     change(&app, &headers, who, &action, Some(id), request).await
+}
+
+/// Puts back the dashboards that come with the program.
+async fn pages(State(app): State<Arc<App>>, who: Who, headers: HeaderMap) -> Answer {
+    let target = Some("all that came with the program".into());
+    change(
+        &app,
+        &headers,
+        who,
+        "add a dashboard",
+        target,
+        Request::Pages {},
+    )
+    .await
 }
 
 /// The order of the tabs, and the theme.

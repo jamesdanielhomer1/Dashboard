@@ -1,0 +1,27 @@
+# Containers, and everything about the one you select.
+# Change it here or with Edit on the page: both change this file, and your comments stay.
+# Tiles for things this server does not have are left out.
+version: 1
+name: Containers
+
+layout:
+  columns:
+    - size: 58
+      rows:
+        - size: 76
+          type: containers
+        - size: 24
+          type: status
+          title: Status
+          show: containers
+    - size: 42
+      rows:
+        - size: 46
+          type: detail
+          title: Selected
+        - size: 54
+          tabs:
+            - type: logs
+              title: Logs
+              source: selected
+            - type: terminal

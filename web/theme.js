@@ -19,8 +19,8 @@ const COLOURS = {
   line2: ["--line2", "Second line"],
   line3: ["--line3", "Third line"],
 };
-/** Text size, space inside tiles, and space between them. */
-const DENSITY = { compact: ["Compact", 13, 10, 4], cosy: ["Cosy", 14, 14, 5], roomy: ["Roomy", 16, 18, 7] };
+/** Text size, space inside tiles, space between them, and space above and below the lines of a table. */
+const DENSITY = { compact: ["Compact", 13, 13, 3, 4], cosy: ["Cosy", 14, 17, 4, 7], roomy: ["Roomy", 16, 21, 6, 10] };
 const FONTS = { "Hanken Grotesk": '"Hanken Grotesk", system-ui, sans-serif', System: "system-ui, sans-serif" };
 const WAIT = 500;
 
@@ -50,33 +50,31 @@ export function useTheme(theme) {
   const set = (name, value) => (value === undefined ? page.style.removeProperty(name) : page.style.setProperty(name, value));
   for (const [name, [property]] of Object.entries(COLOURS)) set(property, own[name]);
   set("--on-accent", own.accent && textOn(own.accent));
-  const [, size, pad, gap] = DENSITY[theme?.density] ?? [];
+  const [, size, pad, gap, row] = DENSITY[theme?.density] ?? [];
   set("--size", size && `${size}px`);
   set("--pad", pad && `${pad}px`);
   set("--gap", gap && `${gap}px`);
+  set("--row", row && `${row}px`);
   set("--font", FONTS[theme?.font]);
   set("--corners", theme?.corners === undefined ? undefined : `${theme.corners}px`);
   dispatchEvent(new Event("themechange"));
 }
 
-/** The button that switches between light and dark on this device. `changed` runs after a switch. */
-export function modeButton(changed) {
-  const button = h("button", { class: "button square", onclick: flip });
-  function show() {
-    const next = modeOf() === "dark" ? "light" : "dark";
-    button.replaceChildren(icon(next === "dark" ? "moon" : "sun"));
-    button.setAttribute("aria-label", `Use ${next} colours`);
-  }
-  function flip() {
-    const next = modeOf() === "dark" ? "light" : "dark";
-    page.dataset.mode = next;
-    localStorage.setItem("mode", next);
+/** Light or dark, for this device. `changed` runs after a switch. */
+function modeChoice(changed) {
+  const button = (mode, words, picture) => h("button", { class: "button", "aria-pressed": String(modeOf() === mode), onclick: () => use(mode) }, icon(picture), words);
+  const box = h("div", { class: "choice", role: "group", "aria-label": "Light or dark" });
+  const show = () => box.replaceChildren(button("light", "Light", "sun"), button("dark", "Dark", "moon"));
+  function use(mode) {
+    page.dataset.mode = mode;
+    localStorage.setItem("mode", mode);
     useTheme(current);
     show();
+    box.querySelector('[aria-pressed="true"]').focus();
     changed();
   }
   show();
-  return button;
+  return box;
 }
 
 /** The colour that is on screen now, as the six digits that a colour box needs. */
@@ -106,7 +104,7 @@ export function openThemes(state, changed) {
   const inside = h("div", { class: "fields" });
   const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
 
-  const { dialog } = openDialog("Look", () => inside);
+  const { dialog } = openDialog("Style", () => inside);
   dialog.addEventListener("close", () => {
     if (timer) store();
     saving.then(() => useTheme(current));
@@ -191,7 +189,7 @@ export function openThemes(state, changed) {
   function draw() {
     const list = h("select", { class: "input", id: "theme" }, h("option", { value: "" }, "Usual look"), themes.map((t) => h("option", { value: t.id, selected: t.id === theme?.id }, t.name)));
     list.addEventListener("change", () => choose(list.value));
-    const top = [h("label", { for: "theme" }, "Theme"), h("div", { class: "pair" }, list, h("button", { class: "button", onclick: create }, icon("plus"), "New"))];
+    const top = [modeChoice(() => (changed(null), asYaml || draw())), h("label", { for: "theme" }, "Theme"), h("div", { class: "pair" }, list, h("button", { class: "button", onclick: create }, icon("plus"), "New"))];
     if (!theme) {
       inside.replaceChildren(...top, h("p", { class: "muted" }, "Make a theme to choose your own colours, text size and corners."));
       return;

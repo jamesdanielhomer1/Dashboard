@@ -123,7 +123,7 @@ export function startEditor(dashboard, ctx) {
   function drawBar() {
     const focus = bar.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     bar.replaceChildren(
-      h("p", {}, elsewhere ? h("b", {}, "This dashboard was changed somewhere else in the meantime. Saving asks you what to do.") : "Drag a title to move a tile: to the middle to swap, to an edge to split, to a title to add a tab. Drag the gaps to resize."),
+      h("p", {}, elsewhere ? h("b", {}, "This dashboard was changed somewhere else in the meantime. Saving asks you what to do.") : "Drag a tab to move it. Drag a title to move a tile: to the middle to swap, to an edge to split, to a title to add a tab. Drag the gaps to resize."),
       button("plus", "Add tile", () => gallery(null), { "data-key": "add" }),
       button("undo", "Undo", () => step(undo, redo), { "data-key": "undo", disabled: !undo.length }),
       button("redo", "Redo", () => step(redo, undo), { "data-key": "redo", disabled: !redo.length }),
@@ -376,6 +376,7 @@ export function startEditor(dashboard, ctx) {
   if (dashboard.problem) yaml(dashboard.problem);
 
   return {
+    settings: (id) => L.find(now.layout, id) && settings(id),
     escape: () => (panel ? (close(true), true) : false),
     /** The file has another version now. */
     changedElsewhere(other) {

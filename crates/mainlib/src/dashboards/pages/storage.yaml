@@ -1,0 +1,26 @@
+# Pools, drives and file systems.
+# Change it here or with Edit on the page: both change this file, and your comments stay.
+# Tiles for things this server does not have are left out.
+version: 1
+name: Storage
+
+layout:
+  columns:
+    - size: 56
+      rows:
+        - size: 40
+          tabs:
+            - type: pools
+            - type: filesystems
+        - size: 60
+          type: drives
+    - size: 44
+      tabs:
+        - type: chart
+          title: Disk throughput
+          metrics: [rd, wr]
+          history: 1 hour
+        - type: chart
+          title: Usage, 24 hours
+          metrics: [disk]
+          history: 24 hours

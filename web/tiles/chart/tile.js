@@ -32,7 +32,7 @@ export default {
     // Lines of another kind get a scale of their own, so the numbers beside the plot are not theirs.
     const mixed = names.some((name) => kindOf(name) !== kind);
     const legend = names.map((name, i) =>
-      h("span", {}, h("i", { class: `key${i + 1}` }), METRICS[name].name, " ", values[i], mixed && i === 0 ? " (scale)" : ""),
+      h("span", {}, h("i", { class: `key${i + 1}` }), METRICS[name].line ?? METRICS[name].name, " ", values[i], mixed && i === 0 ? " (scale)" : ""),
     );
     const choice = h(
       "select",
