@@ -21,19 +21,3 @@ does nothing wrong: something did answer.
 **Proposal.** After closing the server, wait until nothing answers, for at most five seconds, and
 fail if something still does. What the tests check stays the same. Tried in a separate copy: 75 runs
 of all tests without a failure.
-
-## One test of the Blender plugin fails now and then
-
-Open since 24 December 2026.
-
-- `work::tests::a_job_gives_its_log_reports_and_files` in `plugins/blender/src/work.rs`
-
-**What happens.** The test starts a stand-in for Blender that prints two lines and then sends a
-report. It expects the two lines directly after each other. It failed once, on a very busy computer,
-because the report came between them.
-
-**Likely cause.** The log and the reports come from Blender over two separate connections, so nothing
-fixes their order. The plugin itself does nothing wrong: every line and the report arrived.
-
-**Proposal.** Put the lines of the log and the reports in two lists in the test, and look for the
-two lines in the list of the log. What the test checks stays the same.

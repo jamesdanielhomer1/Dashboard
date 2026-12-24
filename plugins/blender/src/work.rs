@@ -203,11 +203,14 @@ mod tests {
         );
         let (end, said) = both.run(&Cancel::default());
         assert_eq!(end, Ok(()));
-        let all = said.join("\n");
+        // The log and the reports come over two connections, so either can be first
+        let report = r#"{"report":"done"}"#;
+        let (reports, log): (Vec<_>, Vec<_>) = said.into_iter().partition(|line| line == report);
+        let all = log.join("\n");
         assert!(all.contains("args --background --factory-startup --disable-autoexec"));
         assert!(all.contains("/projects\n0\n"), "{all}");
         assert!(all.contains(r#"{"job":"open"}"#), "{all}");
-        assert!(said.contains(&r#"{"report":"done"}"#.to_string()));
+        assert_eq!(reports, [report]);
         let results = both.dir.join("results");
         assert_eq!(
             fs::read_to_string(results.join("scene.json")).unwrap(),
