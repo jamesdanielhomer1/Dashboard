@@ -42,6 +42,11 @@ top bar, menus, the number, services, system and log tiles, phone preview and wa
 never changed one of the seven gets newer versions of it with the program. Who had only the Overview keeps
 it and adds the others with "Put back what came with the program" in the menu behind the plus.
 
+**The look of the mock-up, second part.** Tables that sort, with buttons and a menu in each row. Details
+with small lines, the Action log with a filter, all the hotkeys. Style, security, plugins and commands
+open in a panel beside the tiles. The account menu says what you may do. Who may sign in, terminals, the
+time until signing out and plugins have switches that run `mainlib set` and `mainlib plugin` with sudo.
+
 ## Next
 
 The rest of the mock-up: tables and buttons, style, keys, more tiles (processes, shares, graphics card,
@@ -109,6 +114,9 @@ history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only 
 - **Slow commands get more time and are used less.** After a look that took long the services rest for a
   multiple of it, so a slow server is not kept busy by its dashboard.
 
+- **A terminal tile starts its shell when you click it.** There is room for 20, and each one is logged.
+- **A dashboard cannot have a button for people, settings or plugins**, because someone else can have written
+  the file and given the button another name.
 - **A plugin is added in a terminal with sudo**, not on the page, because it installs a program.
 - **One agents program for each person**, running as them. It starts Claude's own program once
   for each message, which is how Anthropic documents using it from other languages.

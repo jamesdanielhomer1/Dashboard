@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{actions::OPS, dashboards, defaults};
+use crate::{actions::for_dashboards, dashboards, defaults};
 
 type Make = fn() -> Value;
 
@@ -74,7 +74,7 @@ pub fn services() -> Value {
 
 /// `agents.yaml`
 pub fn agents() -> Value {
-    let actions: Vec<_> = OPS.iter().map(|op| op.name).collect();
+    let actions: Vec<_> = for_dashboards().map(|op| op.name).collect();
     let one = json!({
         "type": "object", "required": ["name", "user"], "additionalProperties": false,
         "properties": {

@@ -57,6 +57,7 @@ test("typing a service's name finds its web page before anything else", () => {
   });
   const shown = [];
   const entries = entriesOf(feed, (of) => shown.push(of), [{ name: "Films", about: "Dashboard" }], "box");
+  assert.equal(results(" ", entries)[0].about, "Dashboard", "places to go come first");
   const [first, ...rest] = results("fil", entries);
   assert.equal(first.address, "http://box:8080/");
   assert.deepEqual(rest.map((e) => e.about), ["Dashboard", "container, running"]);
@@ -118,4 +119,12 @@ test("a table sorts numbers and words, and what is unknown stays last", () => {
   assert.deepEqual(by("v", false), ["b10", "a", "b9"]);
   assert.deepEqual(by("v", true), ["a", "b10", "b9"]);
   assert.equal(list[0].n, "b10");
+});
+
+test("a thing can be started or stopped from the search box", () => {
+  const feed = { source: (name) => ({ state: "ok", details: name === "containers" ? [{ name: "films", state: "running" }] : null }) };
+  const did = [];
+  const entries = entriesOf(feed, () => {}, [], "box", (of, op) => did.push([of, op]));
+  results("stop films", entries)[0].run();
+  assert.deepEqual(did, [["container:films", "container.stop"]]);
 });

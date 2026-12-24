@@ -113,6 +113,11 @@ impl Plugins {
         plugins
     }
 
+    /// Whether there is such a plugin, on or off.
+    pub fn has(&self, id: &str) -> bool {
+        self.all.read().unwrap().contains_key(id)
+    }
+
     /// Reads what changed.
     pub fn refresh(&self) {
         let ids = self.places.ids();

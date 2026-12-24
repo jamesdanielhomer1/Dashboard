@@ -12,10 +12,12 @@ import { createGrid } from "./grid.js";
 import * as L from "./layout.js";
 import { connect, Feed } from "./live.js";
 import { closeMenu, openMenu } from "./menu.js";
+import { closePanel, isOpen, panelsIn } from "./panel.js";
 import { createFrames, openPlugins, plugins, readPlugins } from "./plugins.js";
 import { entriesOf, openSearch } from "./search.js";
+import { openSecurity } from "./security.js";
 import { ACTIVE_EVERY, EDITING_EVERY, FILES_EVERY } from "./settings.js";
-import { openThemes, useTheme } from "./theme.js";
+import { openThemes, switchMode, useTheme } from "./theme.js";
 import { KIND_NAMES, listOf, split } from "./things.js";
 import { startTile, titleOf } from "./tiles/frame.js";
 import { closeTerminals } from "./tiles/terminal/tile.js";
@@ -23,22 +25,25 @@ import { openUpdates } from "./updates.js";
 import { createView, viewOf } from "./view.js";
 
 const KEYS = [
-  ["/ or Ctrl K", "Search. Enter opens the web page of a service"],
-  ["1 to 9", "Open a dashboard or plugin"],
+  ["Ctrl K", "Search and commands. Enter opens the web page of a service"],
+  ["1 to 9", "Switch tab"],
+  ["Shift + arrows", "Move between tiles"],
+  ["[ and ]", "Previous or next tab in a tile"],
+  ["Z", "Full screen tile"],
+  ["L", "Follow the selection on or off"],
+  ["/", "Filter the tile in use"],
+  ["T", "Terminal. Shift Esc leaves it"],
   ["P", "Plugins"],
-  ["E", "Start or finish editing"],
   ["C", "Commands"],
-  ["T", "A terminal"],
-  ["Shift Escape", "Leave a terminal"],
-  ["Z", "Show one tile in full screen, or all again"],
-  ["Escape", "Leave full screen, or close the panel"],
-  ["Arrows", "While editing: go to another tile, or move the edge you are on"],
-  ["Shift and arrows", "While editing: move the tile"],
-  ["Enter", "While editing: tile settings"],
-  ["S and D", "While editing: split to the right, or down"],
-  ["X", "While editing: remove the tile"],
-  ["Ctrl Z, Ctrl Shift Z", "While editing: undo and redo"],
-  ["Ctrl S", "While editing: save"],
+  ["E", "Edit layout"],
+  ["Arrows, Enter", "Go to a tile, or its settings, while editing"],
+  ["S and D", "Split right or down, while editing"],
+  ["X", "Remove tile, while editing"],
+  ["Ctrl Z, Ctrl Shift Z", "Undo, redo layout change"],
+  ["Ctrl S", "Save the layout"],
+  ["W", "Wall display"],
+  ["?", "This list"],
+  ["Esc", "Close or go back"],
 ];
 
 /** What the address says before the id of a plugin. */
@@ -66,25 +71,40 @@ export function showDashboards(root, server, ended) {
   const requests = h("div", { class: "requests", role: "region", "aria-label": "Requests of agents" });
   const main = h("main");
   const aside = h("aside", { hidden: true });
+  /** Style, security, plugins and commands. While it is open, it covers the panel for editing. */
+  const side = h("aside", { class: "over", hidden: true });
+  panelsIn(side);
   const link = h("span", { role: "status" });
   const up = h("span");
   const picked = h("span", { class: "picked-name" });
   const tool = (picture, name, key, action) => h("button", { class: "button square", "aria-label": name, title: key ? `${name} (${key})` : name, onclick: action }, icon(picture));
   const pen = tool("pen", "Edit layout", "E", () => toggleEdit());
-  const find = tool("search", "Search or run", "/", search);
+  const find = tool("search", "Search or run", "Ctrl K", search);
   const commands = tool("bolt", "Commands", "C", () => openCommands(feed.desk));
   const screen = tool("screen", "View", "", () => leaveEditing().then((fine) => fine && view.menu(screen)));
   const look = tool("brush", "Style", "", themes);
   const frames = createFrames(server.user, byNumber);
+  const account = accountButton(server, {
+    security: () => openSecurity(page, signOut),
+    log: openMyLog,
+    signOut,
+    items: () => [
+      server.terminal && { name: "Terminal", icon: "terminal", key: "T", run: () => openTerminal() },
+      { name: "Style", icon: "brush", disabled: Boolean(unreachable), run: themes },
+      { name: "Dashboard as YAML", icon: "code", disabled: Boolean(unreachable) || !here, run: showYaml },
+      { name: "Plugins", icon: "plug", key: "P", run: showPlugins },
+      { name: "Commands", icon: "bolt", key: "C", run: () => openCommands(feed.desk) },
+    ].filter(Boolean),
+  });
   root.replaceChildren(
     h(
       "div",
       { class: "shell" },
-      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, commands, screen, look, pen, accountButton(server, ended))),
+      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, commands, screen, look, pen, account)),
       bar,
       notices,
       requests,
-      h("div", { class: "middle" }, main, frames.el, aside),
+      h("div", { class: "middle" }, main, frames.el, side, aside),
       h("footer", { class: "foot" }, h("span", {}, `${server.user}@${server.system.hostname}`), up, picked, link, h("button", { onclick: showKeys }, "Hotkeys")),
     ),
   );
@@ -108,6 +128,8 @@ export function showDashboards(root, server, ended) {
     clickWords: (click) => clickWords(click),
     /** Runs an action such as "container.start" on a thing, after the questions it needs. */
     act: (of, op) => actOn(of, op),
+    /** Lets a log follow what is selected, or stay with what it shows now. */
+    followSelection,
     /** Shows the log of a container or service in a window. */
     openLog: (of) => openThing(of, true),
     /** Starts editing at the settings of a tile. */
@@ -157,7 +179,7 @@ export function showDashboards(root, server, ended) {
 
   async function take(answer) {
     if (JSON.stringify(answer) !== JSON.stringify(list)) {
-      if (JSON.stringify(answer.theme) !== JSON.stringify(list.theme) && !document.querySelector("dialog[open]")) useTheme(answer.theme);
+      if (JSON.stringify(answer.theme) !== JSON.stringify(list.theme) && !isOpen("Style")) useTheme(answer.theme);
       list = answer;
       drawTabs();
       drawNotices();
@@ -248,7 +270,7 @@ export function showDashboards(root, server, ended) {
       { name: "Add one from a file", icon: "file", run: upload },
       { name: "Put back what came with the program", icon: "undo", about: "Only the dashboards that are missing", run: putBack },
       null,
-      { name: "Plugins", icon: "plug", key: "P", run: openPlugins },
+      { name: "Plugins", icon: "plug", key: "P", run: showPlugins },
     ], { name: "Add" });
   }
 
@@ -496,27 +518,82 @@ export function showDashboards(root, server, ended) {
   }
 
   function themes() {
-    openThemes(list, (answer) => (answer ? take(answer) : refresh()));
+    openThemes(list, server.user, (answer) => (answer ? take(answer) : refresh()));
+  }
+
+  const showPlugins = () =>
+    openPlugins(page, refresh, async (type) => {
+      await goEdit();
+      editor?.add(type).catch(fail);
+    });
+
+  async function showYaml() {
+    await goEdit();
+    editor?.yaml();
+  }
+
+  /** What this person did, in a window. */
+  function openMyLog() {
+    showTiles("My action log", [startTile({ type: "audit" }, page)]);
+  }
+
+  async function signOut(path) {
+    if (editor && !(await editor.leave())) return;
+    try {
+      await api("POST", path);
+    } catch (error) {
+      if (error.status !== 401) return fail(error);
+    }
+    ended(path === "logout" ? "You are signed out." : "You are signed out everywhere.");
+  }
+
+  async function followSelection(id) {
+    if (editor || unreachable) return;
+    const layout = structuredClone(here.layout);
+    const tile = L.find(layout, id);
+    if ((tile.source ?? "selected") !== "selected") delete tile.source;
+    else tile.source = ["container", "service"].includes(split(page.picked)[0]) ? page.picked : "all";
+    try {
+      const { text } = await api("POST", "yaml", { do: "arrange", text: here.text, name: here.name, layout: L.toSend(layout) });
+      show(await api("PUT", `dashboards/${here.id}`, { version: here.version, text }));
+      toast(tile.source ? "The log stays with this one." : "The log follows what you select.");
+    } catch (error) {
+      fail(error);
+    }
   }
 
   /* ----- search ----- */
 
   function search() {
+    const places = [...list.dashboards.map((d) => [d.id, d.name, "grid", "dashboard"]), ...plugins().filter((p) => p.tab).map((p) => [PLUGIN + p.id, p.name, p.icon ?? "plug", "plugin"])];
+    const tiles = here?.layout && !plugin ? L.places(here.layout).flatMap(L.tilesOf) : [];
+    const mine = !unreachable && !editor;
     const commands = () => [
-      ...list.dashboards.map((d) => ({ name: d.name, about: "Dashboard", run: () => leaveFor(d.id) })),
-      ...(here && !unreachable && !editor ? [{ name: "Edit this dashboard", run: edit }, { name: `Rename, copy, move or delete ${here.name}`, run: () => menu({ x: innerWidth / 2 - 100, y: 80 }) }] : []),
-      ...(unreachable ? [] : [{ name: "New dashboard", run: create }, { name: "Add a dashboard from a file", run: upload }, { name: "Style", about: "Light, dark, colours and fonts", run: themes }]),
-      { name: "Log of everything", about: "Log", run: () => openThing("all") },
-      { name: "Log of the kernel", about: "Log", run: () => openThing("kernel") },
-      { name: "Updates", about: "What waits, and what it is", run: () => openUpdates(page) },
-      { name: "Commands", about: "What agents can send, typed by hand", run: () => openCommands(feed.desk) },
-      ...(server.terminal ? [{ name: "Terminal", about: "A shell on this server", run: () => openTerminal() }] : []),
-      { name: "Restart the server", about: "Asks first", run: () => actOn("server", "server.reboot") },
-      { name: "Shut down the server", about: "Asks first", run: () => actOn("server", "server.shutdown") },
-      { name: "Plugins", run: openPlugins },
-      { name: "Hotkeys", about: "What each key does", run: showKeys },
+      ...places.map(([id, name, picture, about], i) => ({ name: `Go to ${name}`, about, icon: picture, key: i < 9 && String(i + 1), run: () => leaveFor(id) })),
+      ...tiles.map((tile) => ({ name: `Show tile: ${titleOf(tile)}`, about: "tile", icon: "grid", run: () => (grid.reveal(tile.id), grid.focus(tile.id)) })),
+      ...(here && mine ? [{ name: "Edit layout", key: "E", icon: "pen", run: () => goEdit() }, { name: `Rename, copy, move or delete ${here.name}`, about: "dashboard", icon: "grid", run: () => menu({ x: innerWidth / 2 - 100, y: 80 }) }, { name: "Dashboard as YAML", about: "dashboard", icon: "code", run: showYaml }] : []),
+      ...(unreachable ? [] : [{ name: "New dashboard", about: "dashboard", icon: "plus", run: create }, { name: "Add a dashboard from a file", about: "dashboard", icon: "file", run: upload }, { name: "Style", about: "colours and fonts", icon: "brush", run: themes }]),
+      { name: "Switch light or dark", about: "style", icon: "moon", run: switchMode },
+      ...(server.terminal ? [{ name: "Terminal", key: "T", icon: "terminal", run: () => openTerminal() }] : []),
+      { name: "Updates: what changes", about: "system", icon: "up", run: () => openUpdates(page) },
+      { name: "Security and sessions", about: "account", icon: "shield", run: () => openSecurity(page, signOut) },
+      { name: "My action log", about: "account", icon: "list", run: openMyLog },
+      { name: "Log of everything", about: "log", icon: "log", run: () => openThing("all") },
+      { name: "Log of the kernel", about: "log", icon: "log", run: () => openThing("kernel") },
+      { name: "Plugins", key: "P", icon: "plug", run: showPlugins },
+      { name: "Commands", key: "C", icon: "bolt", run: () => openCommands(feed.desk) },
+      { name: "Hotkeys", key: "?", icon: "keys", run: showKeys },
+      ...view.names.map(([one, name]) => ({ name: `View: ${name}`, about: "view", key: one === "wall" && "W", icon: "screen", run: () => leaveEditing().then((fine) => fine && view.choose(one)) })),
+      { name: "Restart server", about: "system", icon: "restart", run: () => actOn("server", "server.reboot") },
+      { name: "Shut down server", about: "system", icon: "power", run: () => actOn("server", "server.shutdown") },
+      { name: "Log out", about: "account", icon: "user", run: () => signOut("logout") },
     ];
-    openSearch(() => entriesOf(feed, openThing, commands(), undefined, (of) => actOn(of, `${split(of)[0]}.start`)));
+    openSearch(() => entriesOf(feed, openThing, commands(), undefined, actOn));
+  }
+
+  async function goEdit() {
+    if (plugin) await leaveFor(here.id);
+    edit();
   }
 
   /** One thing or one log in a window, for when no tile shows it. Tiles that follow the selection go along. */
@@ -527,7 +604,12 @@ export function showDashboards(root, server, ended) {
       ...(name && !log ? [startTile({ type: "detail", of }, page)] : []),
       ...(kind === "pool" || kind === "drive" ? [] : [startTile({ type: "logs", source: of }, page)]),
     ];
-    const { dialog } = openDialog(name && !log ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), () => h("div", { class: "thing" }, tiles.map((tile) => tile.el)), { wide: true });
+    showTiles(name && !log ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), tiles);
+  }
+
+  /** Tiles in a window, for as long as it is open. */
+  function showTiles(title, tiles) {
+    const { dialog } = openDialog(title, () => h("div", { class: "thing" }, tiles.map((tile) => tile.el)), { wide: true });
     const timer = setInterval(() => tiles.forEach((tile) => tile.update()), 1000);
     dialog.addEventListener("close", () => {
       clearInterval(timer);
@@ -535,7 +617,6 @@ export function showDashboards(root, server, ended) {
     });
   }
 
-  /** Runs an action from the search box, after asking the server what it means. */
   /** What a click on a tile does, in words. */
   function clickWords(click) {
     const [kind, name] = split(click);
@@ -560,6 +641,7 @@ export function showDashboards(root, server, ended) {
     }
   }
 
+  /** Runs an action, after asking the server what it means. */
   async function actOn(of, op) {
     try {
       const { actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`);
@@ -712,21 +794,33 @@ export function showDashboards(root, server, ended) {
   async function keys(event) {
     const typing = event.target.matches?.("input, select, textarea");
     const wantsSearch = event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey) && !event.altKey;
-    if ((wantsSearch || (event.key === "/" && !typing)) && !document.querySelector("dialog[open]")) {
+    if (wantsSearch && !document.querySelector("dialog[open]")) {
       event.preventDefault();
       search();
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
     if (document.querySelector("dialog[open]") || event.target.matches?.("input, select, textarea")) {
-      if (event.key === "Escape" && editor && !document.querySelector("dialog[open]")) editor.escape();
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) closePanel() || editor?.escape();
       return;
     }
     const key = event.key.toLowerCase();
     if (key === "escape") {
+      if (closePanel()) return;
       if (grid.zoomed) grid.zoom();
       else editor?.escape();
-    } else if (key === "z" && !editor) grid.zoom();
+    } else if (event.shiftKey && key.startsWith("arrow") && !editor && !plugin) {
+      event.preventDefault();
+      grid.step(event.key);
+    } else if ((key === "[" || key === "]") && !plugin) grid.turn(key === "[" ? -1 : 1);
+    else if (key === "/") {
+      event.preventDefault();
+      if (plugin || !grid.filter()) search();
+    } else if (key === "l" && !editor && !plugin) {
+      if (grid.inUse?.type === "logs") followSelection(grid.inUse.id);
+    } else if (key === "?") showKeys();
+    else if (key === "w" && !editor) view.choose(viewOf() === "wall" ? "auto" : "wall");
+    else if (key === "z" && !editor) grid.zoom();
     else if (key === "c" && !editor) {
       event.preventDefault();
       openCommands(feed.desk);
@@ -737,7 +831,10 @@ export function showDashboards(root, server, ended) {
     else if (key === "e") {
       event.preventDefault();
       toggleEdit();
-    } else if (key === "p") openPlugins();
+    } else if (key === "p" && !editor) {
+      event.preventDefault();
+      showPlugins();
+    }
     else byNumber(key);
   }
   function byNumber(key) {
@@ -750,7 +847,7 @@ export function showDashboards(root, server, ended) {
   addEventListener("popstate", moved);
 
   function showKeys() {
-    openDialog("Hotkeys", () => h("dl", { class: "keys" }, KEYS.flatMap(([key, words]) => [h("dt", {}, key), h("dd", {}, words)])));
+    openDialog("Hotkeys", (close) => [h("dl", { class: "keys" }, KEYS.flatMap(([key, words]) => [h("dt", {}, h("kbd", {}, key)), h("dd", {}, words)])), h("footer", {}, h("button", { class: "button main", onclick: close }, "Close"))]);
   }
 
   update();
@@ -764,6 +861,7 @@ export function showDashboards(root, server, ended) {
     removeEventListener("keydown", keys);
     removeEventListener("resize", fitTabs);
     view.stop();
+    closePanel();
     closeMenu();
     removeEventListener("popstate", moved);
     editor?.stop(true);

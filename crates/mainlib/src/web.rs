@@ -1,5 +1,6 @@
 //! The web service: pages, the API, and the live event stream.
 
+mod account;
 mod actions;
 mod commands;
 mod dashboards;
@@ -18,7 +19,7 @@ use std::{
     collections::{BTreeSet, HashMap, VecDeque},
     net::{IpAddr, SocketAddr},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
@@ -37,7 +38,7 @@ use tokio::sync::{RwLock, Semaphore};
 
 use crate::{
     act::ActClient,
-    assets,
+    assets, cert,
     config::LiveConfig,
     defaults,
     helper::{self, HelperClient},
@@ -96,6 +97,8 @@ pub struct App {
     pub sign_ins: Semaphore,
     /// Addresses from the settings that could not be opened.
     pub listen_problems: Mutex<Vec<String>>,
+    /// The certificate in use, for the page.
+    pub certificate: OnceLock<cert::About>,
     pub plugins: Plugins,
     /// How many pages each person has open of each plugin.
     pub plugin_pages: Mutex<HashMap<(String, u32), Arc<Semaphore>>>,
@@ -132,6 +135,7 @@ impl App {
             by_address: Mutex::new(SignInLimiter::new(defaults::ADDRESS_LIMITS)),
             sign_ins: Semaphore::new(defaults::SIGN_INS_AT_ONCE),
             listen_problems: Mutex::default(),
+            certificate: OnceLock::new(),
             plugins,
             plugin_pages: Mutex::default(),
         })
@@ -316,6 +320,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/capabilities", get(capabilities))
         .route("/api/metrics", get(metrics))
         .route("/api/log", get(log))
+        .route("/api/account", get(account::account))
         .route("/api/events", any(events::connect))
         .route("/api/logs", any(logs::connect))
         .route("/api/updates/notes", get(updates::send_notes))

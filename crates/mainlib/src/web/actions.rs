@@ -82,10 +82,10 @@ pub struct Attempts(Mutex<HashMap<(u32, String), Arc<Attempt>>>);
 
 /// What a thing is called in a sentence.
 fn called(op: &Op, target: &str) -> String {
-    if op.kind == Kind::Server {
-        "The server".into()
-    } else {
-        target.into()
+    match op.kind {
+        Kind::Server => "The server".into(),
+        Kind::Setting => "The setting".into(),
+        _ => target.into(),
     }
 }
 
@@ -94,7 +94,7 @@ fn source_of(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::Container => Some("containers"),
         Kind::Service | Kind::Timer => Some("services"),
-        Kind::Server => None,
+        Kind::Server | Kind::Plugin | Kind::Person | Kind::Setting => None,
     }
 }
 
@@ -113,8 +113,10 @@ pub fn thing(app: &App, kind: Kind, name: &str) -> Option<Value> {
 
 /// Why this cannot be done now, whoever asks.
 fn hindrance(app: &App, op: &Op, target: &str) -> Option<ApiError> {
-    if op.kind == Kind::Server {
-        return None;
+    match op.kind {
+        Kind::Server | Kind::Person | Kind::Setting => return None,
+        Kind::Plugin if app.plugins.has(target) => return None,
+        _ => {}
     }
     let Some(thing) = thing(app, op.kind, target) else {
         let words = format!("There is no {} called {target:?}.", word(op.kind));
@@ -135,10 +137,13 @@ fn word(kind: Kind) -> &'static str {
         Kind::Service => "service",
         Kind::Timer => "timer",
         Kind::Server => "server",
+        Kind::Plugin => "plugin",
+        Kind::Person => "person",
+        Kind::Setting => "setting",
     }
 }
 
-async fn rights(app: &App, uid: u32) -> Result<Rights, ApiError> {
+pub async fn rights(app: &App, uid: u32) -> Result<Rights, ApiError> {
     match app.act.ask(uid, &act::Request::Rights {}).await {
         Ok(act::Answer::Rights(rights)) => Ok(rights),
         Ok(_) => Err(unreachable("it answered something else")),
@@ -261,6 +266,11 @@ pub async fn perform(app: &Arc<App>, asker: &Asker, wanted: Wanted) -> Result<Va
                     Password::NotChecked => limits.undo_try(guess),
                     Password::Doubtful => {}
                 }
+            }
+            if !op.in_dashboards() {
+                // The answer comes when the page can already see what changed.
+                app.config.refresh();
+                app.plugins.refresh();
             }
             let words = match &outcome {
                 Outcome::Done { state: Some(state) } => format!("ok, now {state}"),
@@ -461,6 +471,9 @@ pub fn parse_thing(of: &str) -> Option<(Kind, &str)> {
         "container" => Kind::Container,
         "service" => Kind::Service,
         "timer" => Kind::Timer,
+        "plugin" => Kind::Plugin,
+        "person" => Kind::Person,
+        "setting" => Kind::Setting,
         _ => return None,
     };
     Some((kind, name))

@@ -916,3 +916,51 @@ fn the_stand_in_agent_is_a_real_one() {
     let agent: Agent = serde_json::from_value(agent("change", &["container.stop"])).unwrap();
     assert_eq!(agent.name, "scout");
 }
+
+#[tokio::test]
+async fn the_settings_are_shown_and_changed_with_sudo_only() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let (alex, sam) = (
+        doing.site.cookie("alex").await,
+        doing.site.cookie("sam").await,
+    );
+    let account = async |cookie: &str| {
+        let request = request("GET", "/api/account", cookie, "");
+        doing.site.send(request).await.1
+    };
+    let mine = account(&alex).await;
+    assert_eq!(
+        mine["rights"],
+        json!({ "root": false, "sudo": true, "docker": true })
+    );
+    assert_eq!(mine["settings"]["terminal"], true);
+    let people = mine["settings"]["people"].as_array().unwrap();
+    let known = people.iter().find(|one| one["name"] == "alex").unwrap();
+    assert_eq!(
+        known,
+        &json!({ "name": "alex", "allowed": true, "groups": ["docker"] })
+    );
+    let other = account(&sam).await;
+    assert_eq!(other["rights"]["sudo"], false);
+    assert_eq!(other["settings"], Value::Null);
+
+    let wish = |id: &str, op: &str, target: &str, confirm: bool| json!({ "id": id, "op": op, "target": target, "confirm": confirm });
+    let path = "/api/actions";
+    let refuse = |confirm| wish("refuse-kim", "person.refuse", "kim", confirm);
+    let (status, answer) = doing.post(&alex, path, refuse(false)).await;
+    assert_eq!((status, &answer["needs"]), (409, &"confirm".into()));
+    let (status, answer) = doing.post(&alex, path, refuse(true)).await;
+    assert_eq!((status, &answer["text"]), (200, &"kim was refused.".into()));
+    let minutes = wish("minutes-30", "setting.timeout", "30", false);
+    let (_, answer) = doing.post(&alex, path, minutes).await;
+    assert_eq!(answer["text"], "The setting was saved.");
+    let (status, _) = doing
+        .post(&alex, path, wish("no-plugin", "plugin.on", "nope", false))
+        .await;
+    assert_eq!(status, 404);
+    assert_eq!(doing.ran(), 2);
+    // An agent has to ask, whatever it may do.
+    let (_, answer) = doing.says("do person.allow kim why=\"new\"").await;
+    assert!(answer["request"]["id"].is_string(), "{answer}");
+    assert_eq!(doing.ran(), 2);
+}

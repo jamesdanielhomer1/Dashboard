@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::logs::is_name;
+use crate::{defaults::SESSION_MINUTES_CHOICES, logs::is_name};
 
 /// What an action is done to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -13,6 +13,12 @@ pub enum Kind {
     Service,
     Timer,
     Server,
+    /// A plugin of the dashboard, by its id.
+    Plugin,
+    /// Someone who may sign in to the dashboard, or not.
+    Person,
+    /// A setting of the dashboard. The target is what it becomes.
+    Setting,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -67,10 +73,13 @@ const fn op(
     }
 }
 
-use Kind::{Container, Server, Service, Timer};
+use Kind::{Container, Person, Plugin, Server, Service, Setting, Timer};
+
+/// With its path, because sudo looks for programs in its own places.
+const MAINLIB: &str = "/usr/local/bin/mainlib";
 
 #[rustfmt::skip]
-pub const OPS: [Op; 13] = [
+pub const OPS: [Op; 20] = [
     op("container.start", Container, ["Start", "started"], &["docker", "start"], OFF, false),
     op("container.stop", Container, ["Stop", "stopped"], &["docker", "stop"], ON, true),
     op("container.restart", Container, ["Restart", "restarted"], &["docker", "restart"], ON, true),
@@ -85,24 +94,48 @@ pub const OPS: [Op; 13] = [
     op("timer.run", Timer, ["Run now", "started"], &["systemctl", "start", "--no-block"], &[], false),
     op("server.reboot", Server, ["Restart the server", "restarted"], &["systemctl", "reboot"], &[], true),
     op("server.shutdown", Server, ["Shut down", "shut down"], &["systemctl", "poweroff"], &[], true),
+    op("plugin.on", Plugin, ["Switch on", "switched on"], &[MAINLIB, "plugin", "on"], &[], false),
+    op("plugin.off", Plugin, ["Switch off", "switched off"], &[MAINLIB, "plugin", "off"], &[], true),
+    op("plugin.remove", Plugin, ["Remove", "removed"], &[MAINLIB, "plugin", "remove"], &[], true),
+    op("person.allow", Person, ["Let sign in", "allowed to sign in"], &[MAINLIB, "set", "allow"], &[], false),
+    op("person.refuse", Person, ["Do not let sign in", "refused"], &[MAINLIB, "set", "refuse"], &[], true),
+    op("setting.terminal", Setting, ["Terminal", "saved"], &[MAINLIB, "set", "terminal"], &[], false),
+    op("setting.timeout", Setting, ["Sign out after", "saved"], &[MAINLIB, "set", "timeout"], &[], false),
 ];
 
 const UNITS: [&str; 6] = [".target", ".socket", ".mount", ".path", ".slice", ".swap"];
+
+/// The ones that a dashboard may have.
+pub fn for_dashboards() -> impl Iterator<Item = &'static Op> {
+    OPS.iter().filter(|op| op.in_dashboards())
+}
 
 pub fn find(name: &str) -> Option<&'static Op> {
     OPS.iter().find(|op| op.name == name)
 }
 
 impl Op {
-    /// Turns the server off, if only for a moment. A person always decides this.
+    /// Turns the server off, if only for a moment, or changes the dashboard for everyone.
+    /// A person always decides this.
     pub fn is_grave(&self) -> bool {
-        self.kind == Server
+        !matches!(self.kind, Container | Service | Timer)
+    }
+
+    /// Whether a dashboard may have it behind a button or a click. Who may sign in is not for
+    /// a button that someone else can have put there under another name.
+    pub fn in_dashboards(&self) -> bool {
+        matches!(self.kind, Container | Service | Timer | Server)
     }
 
     /// Whether `target` could be the name of such a thing. The server alone has none.
     pub fn takes(&self, target: &str) -> bool {
         match self.kind {
             Server => target.is_empty(),
+            Person => rules::is_user_name(target),
+            Setting if self.name == "setting.terminal" => matches!(target, "on" | "off"),
+            Setting => target
+                .parse()
+                .is_ok_and(|n| SESSION_MINUTES_CHOICES.contains(&n)),
             _ => is_name(target),
         }
     }
@@ -115,7 +148,7 @@ impl Op {
         let mut words: Vec<_> = self.command.iter().map(|word| word.to_string()).collect();
         match self.kind {
             Server => {}
-            Container => words.push(target.into()),
+            Container | Plugin | Person | Setting => words.push(target.into()),
             // A timer can start other things than services, and those come with their full name.
             Timer if UNITS.iter().any(|kind| target.ends_with(kind)) => words.push(target.into()),
             Service | Timer => words.push(format!("{target}.service")),
@@ -164,6 +197,11 @@ impl Op {
             "service.disable" => {
                 format!("{target} keeps running now, but does not start with the server any more.")
             }
+            "plugin.off" => format!("{target} stops for everyone on this server. Its data stays."),
+            "plugin.remove" => format!(
+                "{target} goes away for everyone on this server. What people made with it stays."
+            ),
+            "person.refuse" => format!("{target} is signed out and cannot sign in any more."),
             "server.reboot" => {
                 "Everything on this server stops and starts again. This page comes back by itself."
                     .into()
@@ -217,6 +255,26 @@ mod tests {
             ),
             ("server.reboot", "", "systemctl reboot"),
             ("server.shutdown", "", "systemctl poweroff"),
+            (
+                "plugin.off",
+                "notes",
+                "/usr/local/bin/mainlib plugin off notes",
+            ),
+            (
+                "person.allow",
+                "kim",
+                "/usr/local/bin/mainlib set allow kim",
+            ),
+            (
+                "setting.terminal",
+                "off",
+                "/usr/local/bin/mainlib set terminal off",
+            ),
+            (
+                "setting.timeout",
+                "30",
+                "/usr/local/bin/mainlib set timeout 30",
+            ),
         ] {
             assert_eq!(words(name, target).as_deref(), Some(command));
         }
@@ -228,6 +286,10 @@ mod tests {
             ("service.stop", "a;id"),
             ("server.reboot", "now"),
             ("server.explode", ""),
+            ("plugin.off", "--all"),
+            ("person.allow", "a b"),
+            ("setting.terminal", "maybe"),
+            ("setting.timeout", "7"),
         ] {
             assert_eq!(words(name, target), None, "{name} {target:?}");
         }
@@ -326,5 +388,6 @@ mod tests {
         );
         assert!(find("server.shutdown").unwrap().is_grave());
         assert!(!find("service.stop").unwrap().is_grave());
+        assert!(find("person.allow").unwrap().is_grave());
     }
 }

@@ -5,6 +5,7 @@ pub mod actions;
 pub mod agents;
 pub mod assets;
 pub mod cert;
+pub mod change;
 pub mod command;
 pub mod config;
 pub mod dashboards;

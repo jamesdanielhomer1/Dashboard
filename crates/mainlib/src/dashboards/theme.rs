@@ -6,8 +6,18 @@ use yaml_edit::{Document, Mapping};
 use super::yaml::{Data, Item, Key, Mistake, read};
 
 pub const DENSITIES: [&str; 3] = ["compact", "cosy", "roomy"];
-/// The first one comes with the dashboard. The other is whatever the device uses.
-pub const FONTS: [&str; 2] = ["Hanken Grotesk", "System"];
+/// The last one is whatever the device uses. The others come with the dashboard.
+pub const FONTS: [&str; 9] = [
+    "Hanken Grotesk",
+    "Archivo",
+    "Arimo",
+    "Libre Franklin",
+    "IBM Plex Sans",
+    "B612",
+    "Atkinson Hyperlegible",
+    "IBM Plex Mono",
+    "System",
+];
 pub const COLOURS: [&str; 11] = [
     "background",
     "card",

@@ -404,7 +404,7 @@ fn click(key: &Key, item: &Item) -> Result<Value, Mistake> {
     let good = CLICKS.contains(&&*wanted)
         || CLICK_THINGS.iter().any(|start| of(start))
         || page
-        || actions::find(op).is_some_and(|op| op.takes(target));
+        || actions::for_dashboards().any(|one| one.name == op && one.takes(target));
     if good {
         return Ok(wanted.into());
     }
@@ -493,7 +493,7 @@ fn buttons(key: &Key, item: &Item) -> Result<Value, Mistake> {
     let one = |item: &Item| {
         let button = text(key, item, 300)?;
         let (name, target) = button.split_once(' ').unwrap_or((&button, ""));
-        match actions::find(name) {
+        match actions::for_dashboards().find(|op| op.name == name) {
             Some(op) if op.takes(target) => Ok(Value::String(button)),
             Some(_) if target.is_empty() => Err(Mistake::new(
                 item.line,
@@ -504,7 +504,7 @@ fn buttons(key: &Key, item: &Item) -> Result<Value, Mistake> {
                 format!("{name} cannot be done to \"{target}\""),
             )),
             None => {
-                let names: Vec<_> = actions::OPS.iter().map(|op| op.name).collect();
+                let names: Vec<_> = actions::for_dashboards().map(|op| op.name).collect();
                 let words = format!("{}: use one of {}", key.name, names.join(", "));
                 Err(Mistake::new(item.line, words))
             }
@@ -849,6 +849,7 @@ mod tests {
             "https://",
             "https://a b",
             "javascript:alert",
+            "person.allow kim",
         ] {
             let mistake = tile(bad).unwrap_err();
             assert!(mistake.text.contains("a web address"), "{mistake}");

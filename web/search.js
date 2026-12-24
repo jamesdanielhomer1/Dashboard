@@ -1,9 +1,10 @@
 // The search box over the page. Typing a service's name and Enter opens its web page.
 
-import { h, openDialog, toast } from "./dom.js";
+import { h, icon, openDialog, toast } from "./dom.js";
 import { addressOf, launcherOf, levelOf, listOf, troubleOf } from "./things.js";
 
-const MOST = 12;
+const MOST = 40;
+const PICTURES = { container: "box", service: "gear", pool: "disk", drive: "disk" };
 
 /** How well a name fits: 0 is the name itself, and Infinity is not at all. */
 export function rank(typed, name, about = "") {
@@ -21,6 +22,8 @@ export function rank(typed, name, about = "") {
 
 /** The entries that fit, best first. Entries that fit equally well keep their order. */
 export function results(typed, entries) {
+  // Before anything is typed, the places to go come first, as the page lists them.
+  if (!typed.trim()) return [...entries.filter((entry) => !entry.first), ...entries.filter((entry) => entry.first)].slice(0, MOST);
   // A web page wins from the container that serves it, whenever the page fits by its name.
   const score = (entry) => {
     const fit = rank(typed, entry.name, entry.about ?? "");
@@ -36,28 +39,36 @@ export function results(typed, entries) {
 
 /**
  * Everything that can be found. `commands` are entries that the page adds itself.
- * `start(of)` starts something that is off.
+ * `act(of, op)` does something to a thing.
  */
-export function entriesOf(feed, show, commands, here = location.hostname, start = null) {
+export function entriesOf(feed, show, commands, here = location.hostname, act = null) {
   const off = (state) => ["stopped", "failed", "missing", "finished", "paused"].includes(state);
-  const startOf = (of, name, state) => (start && of && (["stopped", "failed"].includes(state) || (state === "finished" && of.startsWith("container:"))) ? [{ name: `Start ${name}`, about: `It is ${state}`, level: "off", run: () => start(of) }] : []);
+  const canStart = (kind, state) => ["stopped", "failed"].includes(state) || (state === "finished" && kind === "container");
+  const doings = (kind, { name, state }) => {
+    if (!act || !["container", "service"].includes(kind)) return [];
+    const one = (verb, op, picture) => ({ name: `${verb} ${name}`, about: kind, icon: picture, run: () => act(`${kind}:${name}`, `${kind}.${op}`) });
+    if (canStart(kind, state)) return [one("Start", "start", "play")];
+    return state === "running" ? [one("Restart", "restart", "restart"), one("Stop", "stop", "stop")] : [];
+  };
   const pages = launcherOf(feed).list.flatMap((item) => {
     const thing = item.kind && `${item.kind}:${item.of}`;
     const links = item.pages.map((page) => ({ page, address: addressOf(page, here) })).filter(({ address }) => address);
-    if (item.kind && off(item.state)) return [{ first: true, name: item.name, about: `${item.state}, so its page cannot open`, level: levelOf(item.state), run: () => show(thing) }, ...startOf(thing, item.name, item.state)];
-    if (!links.length) return thing ? [{ name: item.name, about: item.about, level: levelOf(item.state), run: () => show(thing) }] : [];
+    if (item.kind && off(item.state)) return [{ first: true, name: item.name, about: `${item.state}, so its page cannot open`, icon: "out", level: levelOf(item.state), run: () => show(thing) }];
+    if (!links.length) return thing ? [{ name: item.name, about: item.about, icon: "grid", level: levelOf(item.state), run: () => show(thing) }] : [];
     return links.map(({ page, address }) => ({
       first: true,
       name: item.name,
       about: links.length > 1 ? `Open port ${page.port}` : "Open its web page",
+      icon: "out",
       level: levelOf(item.state),
       address,
     }));
   });
   const things = ["container", "service", "pool", "drive"].flatMap((kind) =>
-    listOf(feed, kind).map((thing) => {
+    listOf(feed, kind).flatMap((thing) => {
       const old = troubleOf(feed, kind);
-      return { name: thing.name, about: `${kind}, ${old ? "was " : ""}${thing.state}`, level: old ? "off" : levelOf(thing.state), run: () => show(`${kind}:${thing.name}`) };
+      const shown = { icon: PICTURES[kind], name: thing.name, about: `${kind}, ${old ? "was " : ""}${thing.state}`, level: old ? "off" : levelOf(thing.state), run: () => show(`${kind}:${thing.name}`) };
+      return [shown, ...(old ? [] : doings(kind, thing))];
     }),
   );
   return [...pages, ...commands, ...things];
@@ -72,7 +83,7 @@ export function openSearch(entries) {
   let found = [];
   let at = 0;
   const list = h("ul", { id: "found", role: "listbox", "aria-label": "Results" });
-  const input = h("input", { class: "input", type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "found", "aria-label": "Search", placeholder: "Name of a service, container or dashboard", autocomplete: "off", spellcheck: "false" });
+  const input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "found", "aria-label": "Search", placeholder: "Type an app to open it, or a command, tile or service", autocomplete: "off", spellcheck: "false" });
   const none = h("p", { class: "note", role: "status" });
 
   function move(to) {
@@ -87,7 +98,7 @@ export function openSearch(entries) {
     found = results(input.value, entries());
     list.replaceChildren(
       ...found.map((entry, i) =>
-        h("li", { id: `found-${i}`, role: "option", onclick: () => choose(entry), onpointermove: () => at !== i && move(i) }, h("span", { class: "state", "data-level": entry.level ?? "none" }, h("b", {}, entry.name)), h("span", { class: "muted" }, entry.about ?? "")),
+        h("li", { id: `found-${i}`, role: "option", onclick: () => choose(entry), onpointermove: () => at !== i && move(i) }, icon(entry.icon ?? "bolt"), h("span", {}, entry.name), entry.key ? h("kbd", {}, entry.key) : h("small", { class: ["warning", "critical"].includes(entry.level) ? "bad" : "" }, entry.about ?? "")),
       ),
     );
     none.textContent = found.length ? "" : "Nothing has that name.";
