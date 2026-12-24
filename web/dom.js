@@ -89,7 +89,11 @@ const STATES = {
 export const stateMark = (state) => draw(STATES[state]);
 
 /** A picture by its name. A name that is not known gives the plug. */
-export const icon = (name) => draw(Object.hasOwn(ICONS, name) ? ICONS[name] : ICONS.plug);
+export function icon(name) {
+  const picture = draw(Object.hasOwn(ICONS, name) ? ICONS[name] : ICONS.plug);
+  if (name === "more") picture.classList.add("dots");
+  return picture;
+}
 
 /** The same as h(), for the parts of a drawing. */
 export function shape(tag, props = {}, ...children) {

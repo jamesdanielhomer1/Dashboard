@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { entriesOf, rank, results } from "./search.js";
 import { addressOf, find, fits, inOrder, levelOf, split, troubleOf } from "./things.js";
+import { sorted } from "./table.js";
 import { follows, Lines, passes } from "./tiles/logs/lines.js";
 
 const page = (more) => ({ host: null, port: 8080, path: "", secure: false, local: false, ...more });
@@ -107,4 +108,14 @@ test("an old list says that it is old", () => {
   const shown = entriesOf(feed("error", "Docker is stopped"), () => {}, [], "box").find((entry) => entry.name === "films");
   assert.equal(shown.about, "container, was running");
   assert.equal(shown.level, "off");
+});
+
+test("a table sorts numbers and words, and what is unknown stays last", () => {
+  const list = [{ n: "b10", v: 2 }, { n: "b9", v: null }, { n: "a", v: 10 }];
+  const by = (key, down) => sorted(list, (item) => item[key], down).map((item) => item.n);
+  assert.deepEqual(by("n", false), ["a", "b9", "b10"]);
+  assert.deepEqual(by("n", true), ["b10", "b9", "a"]);
+  assert.deepEqual(by("v", false), ["b10", "a", "b9"]);
+  assert.deepEqual(by("v", true), ["a", "b10", "b9"]);
+  assert.equal(list[0].n, "b10");
 });

@@ -34,6 +34,7 @@ export function nearest(points, at, reach) {
   return best && Math.abs(best[0] - at) <= reach ? best : undefined;
 }
 
+/** Room for the scale at the left. It grows with long labels. */
 const LEFT = 38;
 const RIGHT = 6;
 const TOP = 10;
@@ -82,30 +83,32 @@ export function spark(canvas, values, { colour = "--link", least = 0 } = {}) {
 
 /**
  * Draws `series`, a list of { colour, points }, on a scale from `bottom` to `top`. `label` turns a value into the text beside a
- * line, and `time` turns a time into the text below. `cursor` is a time to mark, or null.
+ * line, and `time` turns a time into the text below. `cursor` is a time to mark, or null. Gives where the lines start,
+ * for timeAt.
  */
 export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, time, cursor, colours }) {
-  if (canvas.clientWidth < 60 || canvas.clientHeight < 50) return;
+  if (canvas.clientWidth < 60 || canvas.clientHeight < 50) return LEFT;
   const [g, width, height] = prepare(canvas);
   const floor = height - BOTTOM;
-  const x = (at) => LEFT + ((at - from) / (to - from)) * (width - RIGHT - LEFT);
   const y = (value) => floor - ((Math.max(bottom, Math.min(value, top)) - bottom) / (top - bottom)) * (floor - TOP);
 
   g.font = `12px ${colours.font}`;
   g.textBaseline = "middle";
   g.lineWidth = 1;
   const lines = height > 150 ? 4 : 2;
-  for (let i = 0; i <= lines; i++) {
-    const value = bottom + ((top - bottom) * i) / lines;
+  const values = Array.from({ length: lines + 1 }, (_, i) => bottom + ((top - bottom) * i) / lines);
+  const left = Math.max(LEFT, ...values.map((value) => Math.ceil(g.measureText(label(value)).width) + 12));
+  const x = (at) => left + ((at - from) / (to - from)) * (width - RIGHT - left);
+  for (const value of values) {
     const at = Math.round(y(value)) + 0.5;
     g.strokeStyle = colours.line;
     g.beginPath();
-    g.moveTo(LEFT, at);
+    g.moveTo(left, at);
     g.lineTo(width - RIGHT, at);
     g.stroke();
     g.fillStyle = colours.muted;
     g.textAlign = "right";
-    g.fillText(label(value), LEFT - 7, at);
+    g.fillText(label(value), left - 7, at);
   }
   g.textAlign = "center";
   const times = Math.max(2, Math.min(6, Math.floor(width / 110)));
@@ -116,7 +119,7 @@ export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, ti
 
   g.save();
   g.beginPath();
-  g.rect(LEFT, 0, width - RIGHT - LEFT, floor + 1);
+  g.rect(left, 0, width - RIGHT - left, floor + 1);
   g.clip();
   g.lineWidth = 2;
   g.lineJoin = "round";
@@ -138,7 +141,7 @@ export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, ti
     }
   }
   g.restore();
-  if (cursor === null || cursor < from || cursor > to) return;
+  if (cursor === null || cursor < from || cursor > to) return left;
   g.strokeStyle = colours.text;
   g.lineWidth = 1;
   g.beginPath();
@@ -153,10 +156,11 @@ export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, ti
     g.arc(x(point[0]), y(point[1]), 3.5, 0, 7);
     g.fill();
   }
+  return left;
 }
 
-/** The time under a pointer `offset` pixels from the canvas's left edge. */
-export function timeAt(offset, width, from, to) {
-  const share = (offset - LEFT) / (width - RIGHT - LEFT);
+/** The time under a pointer `offset` pixels from the canvas's left edge. `left` is where the lines start. */
+export function timeAt(offset, width, from, to, left = LEFT) {
+  const share = (offset - left) / (width - RIGHT - left);
   return from + Math.max(0, Math.min(1, share)) * (to - from);
 }

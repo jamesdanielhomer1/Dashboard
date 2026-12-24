@@ -7,7 +7,7 @@ import { levelOf, listOf } from "../../things.js";
 const KIND = { containers: "container", services: "service" };
 
 export default {
-  title: ({ show = "containers" }) => (show === "services" ? "State of services" : "State of containers"),
+  title: ({ show = "containers" }) => (show === "services" ? "Status of services" : "Status"),
   least: [200, 120],
   metrics: ({ show = "containers" }) => [show],
 

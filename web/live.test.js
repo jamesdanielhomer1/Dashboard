@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Feed, waitBefore } from "./live.js";
-import { METRICS } from "./settings.js";
+import { METRICS, TRAIL } from "./settings.js";
 
 const all = (value) => Object.fromEntries(Object.keys(METRICS).map((name) => [name, value]));
 const one = (at, cpu) => ({ topic: "metrics", type: "reading", seq: at, data: { values: { ...all(null), cpu } } });
@@ -72,4 +72,15 @@ test("sources are found by metric", () => {
 
 test("waits grow to ten seconds", () => {
   assert.deepEqual([0, 1, 2, 20].map(waitBefore), [500, 1000, 2000, 10_000]);
+});
+
+test("the last readings of each container are kept, and begin anew after it was off", () => {
+  const feed = new Feed();
+  const take = (containers) => feed.take({ topic: "metrics", type: "state", seq: 0, data: { notices: [], sources: containers ? { containers: { state: "ok", details: containers } } : {} } }, 0);
+  for (let i = 0; i < TRAIL + 5; i++) take([{ name: "a", cpu: i, memory: 7 }, { name: "b", cpu: 1, memory: 1 }]);
+  take(null);
+  assert.equal(feed.trails.get("a").cpu.length, TRAIL);
+  assert.equal(feed.trails.get("a").cpu.at(-1), TRAIL + 4);
+  take([{ name: "a", cpu: null, memory: null }]);
+  assert.deepEqual([...feed.trails], [["a", { cpu: [], memory: [] }]]);
 });

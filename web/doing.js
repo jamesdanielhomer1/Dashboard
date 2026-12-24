@@ -3,6 +3,13 @@
 
 import { api } from "./api.js";
 import { h, icon, openDialog, toast } from "./dom.js";
+import { openMenu } from "./menu.js";
+import { addressOf, find, launcherOf, split } from "./things.js";
+
+const ICONS = { start: "play", stop: "stop", restart: "restart", pause: "pause", unpause: "play", enable: "check", disable: "close", run: "clock", reboot: "restart", shutdown: "power" };
+export const iconOf = (op) => ICONS[op.split(".")[1]];
+/** What stops something is red, and what starts it green. */
+const toneOf = (op) => ({ stop: "stops", shutdown: "stops", start: "starts", unpause: "starts" })[op.split(".")[1]] ?? "";
 
 /** What runs right now, by action and name, so that a second click does nothing. */
 const running = new Set();
@@ -114,13 +121,13 @@ export function offersFor(of, state, changed) {
 }
 
 /** The button of one action. */
-export function actionButton(offer, target, { label = offer.label, small = true, picture = offer.ready === "sudo" && "key" } = {}) {
+export function actionButton(offer, target, { label = offer.label, small = true, picture = iconOf(offer.op) } = {}) {
   const name = `${offer.op} ${target}`;
   const able = offer.ready === "yes" || offer.ready === "sudo";
   return h(
     "button",
     {
-      class: `button ${small ? "small" : ""} ${offer.op === "server.shutdown" ? "stops" : ""}`,
+      class: `button ${small ? "small" : ""} ${toneOf(offer.op)}`,
       disabled: !able || running.has(name),
       title: offer.why ?? (offer.ready === "sudo" ? "Uses sudo, which may ask for your password" : null),
       "data-op": offer.op,
@@ -132,9 +139,59 @@ export function actionButton(offer, target, { label = offer.label, small = true,
   );
 }
 
+/** A small button with only a picture, for the rows of a table. `page.act` asks what is needed. */
+export function quickButton(page, of, op, words) {
+  const name = split(of)[1];
+  const doing = `${op} ${name}`;
+  return h("button", { class: `tool ${toneOf(op)}`, "aria-label": `${words} ${name}`, title: words, "data-doing": doing, disabled: running.has(doing), onclick: () => page.act(of, op) }, icon(iconOf(op)));
+}
+
+const OFF = ["stopped", "failed", "finished"];
+
+/** The buttons at the end of a row: start or stop, restart, and a menu with the rest. */
+export function rowButtons(page, of, state) {
+  const [kind, name] = split(of);
+  const first = state === "paused" ? ["unpause", "Resume"] : OFF.includes(state) && !(kind === "service" && state === "finished") ? ["start", "Start"] : ["stop", "Stop"];
+  return [
+    quickButton(page, of, `${kind}.${first[0]}`, first[1]),
+    quickButton(page, of, `${kind}.restart`, "Restart"),
+    h("button", { class: "tool", "aria-label": `More for ${name}`, "aria-haspopup": "menu", title: "More", onclick: (event) => thingMenu(page, of, event.currentTarget) }, icon("more")),
+  ];
+}
+
+/** What can be opened about a thing: its web page, a terminal in it, its log. */
+export function openers(page, of, state) {
+  const [kind, name] = split(of);
+  const address = launcherOf(page.feed).list.filter((item) => `${item.kind}:${item.of}` === of).flatMap((item) => item.pages).map((one) => addressOf(one)).find(Boolean);
+  return [
+    address && { name: "Open web UI", icon: "out", run: () => window.open(address, "_blank", "noopener,noreferrer") },
+    kind === "container" && page.server.terminal && page.openTerminal && { name: "Console", icon: "terminal", disabled: !["running", "unhealthy"].includes(state), run: () => page.openTerminal(name) },
+    ["container", "service"].includes(kind) && { name: "Logs", icon: "log", run: () => page.openLog(of) },
+  ].filter(Boolean);
+}
+
+/** Opens the menu of a thing at an element or a place: what can be done now, then what can be opened. */
+export async function thingMenu(page, of, at) {
+  const { state } = find(page.feed, of) ?? {};
+  // The row may be drawn anew while the server answers, so the place is taken now.
+  const box = at instanceof Element ? at.getBoundingClientRect() : null;
+  let actions = [];
+  try {
+    ({ actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`));
+  } catch (error) {
+    toast(`${error.message} ${error.hint ?? ""}`);
+  }
+  const target = split(of)[1];
+  const doing = actions
+    .filter((offer) => offer.ready !== "later")
+    .map((offer) => ({ name: offer.label, icon: iconOf(offer.op), about: offer.ready === "no" ? offer.why : "", disabled: offer.ready === "no", run: () => act({ ...offer, target }) }));
+  const more = [...openers(page, of, state), { name: "Details", icon: "info", run: () => page.follow(of) }];
+  openMenu(box && !at.isConnected ? { x: box.left, y: box.bottom } : at, [...doing, ...(doing.length ? [null] : []), ...more], { name: target });
+}
+
 /** The buttons for one thing: those that make sense now. Says why if the person may do none. */
-export function actionBar(offers, target) {
+export function actionBar(offers, target, more = []) {
   const now = offers.filter((offer) => offer.ready !== "later");
   const barred = now.length > 0 && now.every((offer) => offer.ready === "no");
-  return h("div", { class: "doing", role: "group", "aria-label": "Actions" }, now.map((offer) => actionButton(offer, target)), barred && h("p", { class: "muted" }, `You cannot do this: ${now[0].why}.`));
+  return h("div", { class: "doing", role: "group", "aria-label": "Actions" }, now.map((offer) => actionButton(offer, target)), more.map((one) => h("button", { class: "button small", disabled: one.disabled, onclick: one.run }, icon(one.icon), one.name)), barred && h("p", { class: "muted" }, `You cannot do this: ${now[0].why}.`));
 }

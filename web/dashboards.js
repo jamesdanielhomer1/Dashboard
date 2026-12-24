@@ -108,6 +108,8 @@ export function showDashboards(root, server, ended) {
     clickWords: (click) => clickWords(click),
     /** Runs an action such as "container.start" on a thing, after the questions it needs. */
     act: (of, op) => actOn(of, op),
+    /** Shows the log of a container or service in a window. */
+    openLog: (of) => openThing(of, true),
     /** Starts editing at the settings of a tile. */
     settings(id) {
       edit();
@@ -518,14 +520,14 @@ export function showDashboards(root, server, ended) {
   }
 
   /** One thing or one log in a window, for when no tile shows it. Tiles that follow the selection go along. */
-  function openThing(of) {
+  function openThing(of, log = false) {
     const [kind, name] = split(of);
     if (name) page.pick(of);
     const tiles = [
-      ...(name ? [startTile({ type: "detail", of }, page)] : []),
+      ...(name && !log ? [startTile({ type: "detail", of }, page)] : []),
       ...(kind === "pool" || kind === "drive" ? [] : [startTile({ type: "logs", source: of }, page)]),
     ];
-    const { dialog } = openDialog(name ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), () => h("div", { class: "thing" }, tiles.map((tile) => tile.el)), { wide: true });
+    const { dialog } = openDialog(name && !log ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), () => h("div", { class: "thing" }, tiles.map((tile) => tile.el)), { wide: true });
     const timer = setInterval(() => tiles.forEach((tile) => tile.update()), 1000);
     dialog.addEventListener("close", () => {
       clearInterval(timer);

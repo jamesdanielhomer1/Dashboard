@@ -1,10 +1,22 @@
 // Docker containers. No settings. A row that is selected shows in the Details and Logs tiles.
 
+import { rowButtons } from "../../doing.js";
 import { join, memory } from "../../format.js";
+import { h } from "../../dom.js";
 import { createTable, emptyWords } from "../../table.js";
-import { inOrder, listOf, stateOf } from "../../things.js";
+import { addressOf, inOrder, launcherOf, listOf, pageLink, wordOf } from "../../things.js";
 
-const portsOf = ({ ports }) => [...new Set(ports.map((port) => port.outside))].join(", ");
+/** The ports, and a link where a page answers behind one while the container runs. */
+function ports({ name, state, ports }, { feed }) {
+  const known = launcherOf(feed).list.find((item) => item.kind === "container" && item.of === name);
+  const pages = ["running", "unhealthy"].includes(state) ? (known?.pages ?? []) : [];
+  const numbers = [...new Set([...pages.map((one) => one.port), ...ports.map((port) => port.outside)])].filter(Boolean);
+  return numbers.flatMap((port, i) => {
+    const one = pages.find((page) => page.port === port);
+    const address = one && addressOf(one);
+    return [i ? ", " : "", address ? pageLink(address, { title: `Open ${address}` }, String(port)) : h("span", { class: "muted" }, String(port))];
+  });
+}
 
 export default {
   title: () => "Containers",
@@ -17,11 +29,12 @@ export default {
       kind: "container",
       texts: (c) => [c.name, c.about, c.image, c.project, c.state],
       columns: [
-        { name: "Name", of: (c) => c.name },
-        { name: "State", of: (c) => stateOf(c.state) },
-        { name: "Processor", class: "number", of: (c) => (c.cpu === null ? "–" : `${c.cpu.toFixed(1)}%`) },
-        { name: "Memory", class: "number wide", of: (c) => (c.memory === null ? "–" : join(memory(c.memory))) },
-        { name: "Ports", class: "number wide", of: portsOf },
+        { name: "Name", class: "name", of: (c) => c.name, by: (c) => c.name },
+        { name: "State", class: "third", of: (c) => wordOf(c.state), by: (c) => c.state },
+        { name: "CPU", class: "number", falls: true, of: (c) => (c.cpu === null ? "–" : `${c.cpu.toFixed(1)}%`), by: (c) => c.cpu },
+        { name: "RAM", class: "number fourth", falls: true, of: (c) => (c.memory === null ? "–" : join(memory(c.memory))), by: (c) => c.memory },
+        { name: "Port", class: "number wide", of: (c) => ports(c, page) },
+        { name: "", class: "does", of: (c) => rowButtons(page, `container:${c.name}`, c.state) },
       ],
     });
     return {

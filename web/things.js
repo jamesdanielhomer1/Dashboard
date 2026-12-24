@@ -2,6 +2,7 @@
 // A thing is known by its kind and name, such as "container:films".
 
 import { h, icon } from "./dom.js";
+import { join, level, storage } from "./format.js";
 
 const LEVELS = {
   running: "ok",
@@ -29,6 +30,11 @@ export const inOrder = (things) => things.toSorted((a, b) => ORDER.indexOf(level
 
 /** The state as a dot and a word. */
 export const stateOf = (state) => h("span", { class: "state", "data-level": levelOf(state) }, state);
+
+/** The state as a dot alone, for beside a name. */
+export const dotOf = (state) => h("span", { class: "dot", "data-level": levelOf(state) });
+/** The state as a word alone. It has a colour where someone should look. */
+export const wordOf = (state) => h("span", { class: `word ${levelOf(state)}` }, state);
 
 export const KIND_NAMES = { container: "Container", service: "Service", pool: "Pool", drive: "Drive" };
 
@@ -85,5 +91,14 @@ export function addressOf(page, here = location.hostname) {
 
 /** A link that opens a web page in a new tab. */
 export const pageLink = (address, props, ...children) => h("a", { href: address, target: "_blank", rel: "noopener noreferrer", ...props }, ...children);
+
+/** How full something is: a bar and the words below it. */
+export function spaceOf(used, free, size = used + free) {
+  const share = size ? (used / size) * 100 : 0;
+  const fill = h("i");
+  fill.style.width = `${Math.min(100, share)}%`;
+  const words = [`${join(storage(used))} of ${join(storage(size))} used`, free !== null && `${join(storage(free))} free`];
+  return [h("div", { class: "meter thin", "data-level": level("disk", share) }, fill), h("p", { class: "muted" }, words.filter(Boolean).join(", "))];
+}
 
 export const outside = () => icon("out");
