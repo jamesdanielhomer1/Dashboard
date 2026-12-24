@@ -373,7 +373,7 @@ dd { text-align: right; overflow-wrap: anywhere; }
 .spaces .pick[aria-pressed="true"] { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 5px; }
 .spaces p { margin: 0; }
 .spaces p + p { margin-top: -4px; }
-.spaces li:first-child { border: 0; padding-top: 0; }
+.spaces li:first-child { border: 0; padding-top: 4px; }
 .spaces b { overflow-wrap: anywhere; }
 .stack .plot { min-height: 250px; }
 table { width: 100%; border-collapse: collapse; }
@@ -527,6 +527,7 @@ th button:hover { color: var(--text); }
 .script pre { margin: 10px 0 0; overflow: auto; font: inherit; }
 .script .held { max-height: 50cqh; margin: 0 0 10px; padding: 10px 12px; background: var(--press); font: 13px/1.5 var(--mono); }
 .script .ran { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; }
+.spaces .buttons .button { min-height: 36px; padding: 6px 12px; }
 .spaces .buttons { display: flex; gap: 4px; margin-left: auto; }
 
 /* What stands out about a thing */
@@ -542,7 +543,7 @@ th button:hover { color: var(--text); }
 .packages .headline { margin: 0; }
 .packages .about { white-space: pre-line; }
 .packages .about:empty { display: none; }
-dialog .packages h3 { margin: 0; }
+dialog :is(.packages, .headline) h3 { margin: 0; }
 dialog .packages details { border: 0; }
 dialog .packages summary { padding: 4px 0; }
 .updates .caution { margin-bottom: 8px; }

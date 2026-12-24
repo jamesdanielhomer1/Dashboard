@@ -47,7 +47,7 @@ const FACTS = {
     ["Size", size(d.size)],
     ["Overall health", healthOf(d)],
     ["Temperature", d.temperature === null ? "" : `${d.temperature}°C`],
-    ["Power-on time", d.hours === null ? "" : `${d.hours.toLocaleString()} h, ${(d.hours / HOURS_A_YEAR).toFixed(1)} years`],
+    ["Power-on time", d.hours === null ? "" : `${d.hours.toLocaleString()} h${d.hours > HOURS_A_YEAR / 10 ? `, ${(d.hours / HOURS_A_YEAR).toFixed(1)} years` : ""}`],
     ["Reallocated sectors", none(d.moved)],
     ["Pending sectors", none(d.waiting)],
     ["CRC errors", none(d.crc)],

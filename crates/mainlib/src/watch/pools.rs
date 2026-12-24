@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::Looker;
-use crate::{command, defaults, runs::times};
+use crate::{command, defaults, runs::times, sources::filesystems::on_devices};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Pool {
@@ -120,9 +120,13 @@ fn date(text: &str) -> Option<u64> {
 fn raids(root: &Path) -> Vec<Pool> {
     let blocks = root.join("sys/block");
     let names = names(&blocks).into_iter().filter(|n| n.starts_with("md"));
+    let spaces = on_devices(root);
     names
         .filter_map(|name| {
             let device = blocks.join(&name);
+            // Known if there is one file system right on it.
+            let place = format!("/dev/{name}");
+            let space = spaces.iter().find(|(device, _, _)| *device == place);
             let md = device.join("md");
             let read = |file: &str| text(md.join(file));
             let array = read("array_state")?;
@@ -179,6 +183,8 @@ fn raids(root: &Path) -> Vec<Pool> {
                 state,
                 why,
                 size: size_of(&device),
+                used: space.map(|(_, used, _)| *used),
+                free: space.map(|(_, _, free)| *free),
                 check: (doing.is_some() || differences > 0).then(|| Check {
                     doing,
                     paused: false,
@@ -449,6 +455,11 @@ mod tests {
             ("md0", "raid1", "healthy")
         );
         assert_eq!((pool.size, pool.check), (Some(1_048_576), None));
+        assert_eq!(raids(&root)[0].used, None);
+        let mount = format!("36 35 9:0 / {} rw - ext4 /dev/md0 rw", root.display());
+        put(&root, "proc/self/mountinfo", &mount);
+        let pool = raids(&root).remove(0);
+        assert!(pool.used > Some(0) && pool.free > Some(0));
         put(&root, "sys/block/md0/md/degraded", "1\n");
         put(&root, "sys/block/md0/md/sync_action", "recover\n");
         put(&root, "sys/block/md0/md/sync_completed", "25 / 200\n");

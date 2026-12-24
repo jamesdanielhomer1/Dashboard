@@ -83,8 +83,16 @@ Select a container or service to get its buttons. They can do what you can do in
 more: with a key on them they use sudo, which may ask for your password. What would interrupt
 something asks first. The tile Actions holds the buttons you use most.
 
+Pools can be scrubbed, and drives tested or sent to sleep. An update of a container's image is shown, but
+installing it is up to you. The dashboard asks the places the images come from twice a day;
+`check_images: false` in `/etc/mainlib/config.yaml` stops that.
+
+The tile Custom script shows what a script of yours says. Lines such as `Load=0.4` become figures. It
+runs as you, and only after you approved it on the page. A file or an agent cannot do that for you.
+
 Press `T` for a terminal, or add one as a tile. It keeps running when you open another dashboard, and
-ends when you close the page or sign out. `terminal: false` in `/etc/mainlib/config.yaml` turns it off.
+ends when you close the page or sign out. `terminal: false` in `/etc/mainlib/config.yaml` turns off
+terminals and scripts.
 
 Who may sign in, terminals and the time until you are signed out are switches under your name, in
 Security and sessions. They need sudo. In a terminal, `sudo mainlib set` does the same.

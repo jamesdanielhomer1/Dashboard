@@ -2,7 +2,9 @@
 //! It only takes names of pools and drives that are on this server, and only does what makes
 //! sense for them now.
 
-use std::{fs, path::Path};
+use std::{fs, io, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+
+use nix::libc::O_DIRECT;
 
 use crate::{
     command, defaults,
@@ -15,11 +17,12 @@ use crate::{
 const POOL: &str = "Use: mainlib pool scrub|pause|resume|cancel NAME";
 const DRIVE: &str = "Use: mainlib drive short|long|sleep|wake NAME";
 
-/// The program that does it, or a file of Linux and what to write there.
+/// The program that does it, or a file of Linux and what to write there, or a drive to read from.
 #[derive(Debug, PartialEq)]
 enum Step {
     Run(&'static str, Vec<String>),
     Write(String, &'static str),
+    Read(String),
 }
 
 pub fn run(role: &str, args: &[String]) -> Result<(), String> {
@@ -59,7 +62,22 @@ fn take(step: Step) -> Result<(), String> {
             }
         }
         Step::Write(file, word) => fs::write(&file, word).map_err(|e| format!("{file}: {e}")),
+        Step::Read(file) => read_direct(&file).map_err(|e| format!("{file}: {e}")),
     }
+}
+
+/// Reads the beginning from the drive itself and not from what Linux remembers of it. Not with
+/// `dd`, because the one of Ubuntu 26.04 cannot do this.
+fn read_direct(file: &str) -> io::Result<()> {
+    const BLOCK: usize = 4096;
+    let mut file = fs::File::options()
+        .read(true)
+        .custom_flags(O_DIRECT)
+        .open(file)?;
+    // Linux wants the place in memory to begin at a whole block as well.
+    let mut room = vec![0; 2 * BLOCK];
+    let start = room.as_ptr().align_offset(BLOCK);
+    file.read_exact(&mut room[start..start + BLOCK])
 }
 
 /// Nothing for a word that is not known.
@@ -120,15 +138,8 @@ fn for_drive(verb: &str, name: &str, drives: &[Drive]) -> Result<Option<Step>, S
         "short" | "long" => smart(&[&format!("--test={verb}")]),
         "sleep" if drive.kind != "hard disk" => return Err("only hard disks can spin down".into()),
         "sleep" => smart(&["--set=standby,now"]),
-        // Any reading wakes it, if it does not come from what Linux remembers.
-        "wake" => {
-            let words = ["of=/dev/null", "bs=4096", "count=1", "iflag=direct"];
-            let words = words.into_iter().map(str::to_string);
-            Some(Step::Run(
-                "dd",
-                [format!("if={device}")].into_iter().chain(words).collect(),
-            ))
-        }
+        // Any reading wakes it.
+        "wake" => Some(Step::Read(device)),
         _ => None,
     })
 }
@@ -152,6 +163,7 @@ mod tests {
         match step.unwrap().unwrap() {
             Step::Run(program, args) => format!("{program} {}", args.join(" ")),
             Step::Write(file, word) => format!("{word} > {file}"),
+            Step::Read(file) => format!("read {file}"),
         }
     }
 
@@ -198,11 +210,7 @@ mod tests {
             ("short", "sda", "smartctl --test=short /dev/sda"),
             ("long", "nvme0n1", "smartctl --test=long /dev/nvme0n1"),
             ("sleep", "sda", "smartctl --set=standby,now /dev/sda"),
-            (
-                "wake",
-                "sda",
-                "dd if=/dev/sda of=/dev/null bs=4096 count=1 iflag=direct",
-            ),
+            ("wake", "sda", "read /dev/sda"),
         ] {
             assert_eq!(words(for_drive(verb, name, &drives)), expected);
         }
@@ -226,6 +234,13 @@ mod tests {
             run("no-such-program", "")
                 .unwrap_err()
                 .contains("not on this server")
+        );
+        // Only a disk can be read like this for certain, so this says no more than that it is tried.
+        let missing = temp_dir().join("sda").to_str().unwrap().to_string();
+        assert!(
+            take(Step::Read(missing.clone()))
+                .unwrap_err()
+                .contains(&missing)
         );
         for args in [vec![], vec!["scrub".to_string()]] {
             assert_eq!(super::run("pool", &args).unwrap_err(), POOL);

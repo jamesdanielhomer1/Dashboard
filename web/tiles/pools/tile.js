@@ -21,7 +21,7 @@ export function checkWords({ doing, paused, percent, at, found }, now = Date.now
 function buttonsOf({ name, can }, page) {
   const of = `pool:${name}`;
   const words = { pause: "Pause scrub", resume: "Resume scrub", cancel: "Cancel scrub" };
-  if (can.includes("scrub") && !can.includes("resume")) return h("button", { class: "button small", "data-doing": `pool.scrub ${name}`, "aria-label": `Scrub ${name}`, onclick: () => page.act(of, "pool.scrub") }, "Scrub");
+  if (can.includes("scrub") && !can.includes("resume")) return h("button", { class: "button", "data-doing": `pool.scrub ${name}`, "aria-label": `Scrub ${name}`, onclick: () => page.act(of, "pool.scrub") }, "Scrub");
   return can.filter((verb) => words[verb]).map((verb) => quickButton(page, of, `pool.${verb}`, words[verb]));
 }
 
