@@ -1,0 +1,42 @@
+# The web service. It faces the network, so it runs without any special rights.
+[Unit]
+Description=Dashboard web service
+After=network.target
+# Five quick crashes in a row, and systemd stops trying.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/local/bin/mainlib web
+User=mainlib
+Group=mainlib
+StateDirectory=mainlib
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+UMask=0077
+LimitNOFILE=16384
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Read-only and not hidden, so that /home counts in the storage figures.
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

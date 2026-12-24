@@ -1,0 +1,30 @@
+name: install
+# Installs the dashboard on several Linux versions and checks sign-in, rights and failures.
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash install/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mainlib
+          path: dist/mainlib
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["debian:13", "ubuntu:24.04", "fedora:45", "almalinux:9", "archlinux:base"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: mainlib
+          path: dist
+      - run: chmod +x dist/mainlib
+      - run: docker build -q --build-arg FROM=${{ matrix.from }} -t mainlib-test install/test
+      - run: bash install/test/run.sh mainlib-test dist/mainlib

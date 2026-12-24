@@ -1,0 +1,33 @@
+# Main dashboard: plan
+
+## Recommendation
+One Rust program with plain web files built in, for any Linux server with systemd. It is complete
+by itself. Workflow, Agents and Blender are plugins that come later.
+
+## Milestones
+Each one can be used by itself, and its check passes before the next one starts.
+
+1. **Sign-in.** Installer, web service, root helper, settings file, action log.
+   *Check:* a user not on the list is refused. The web service cannot read `/etc/shadow` or the
+   Docker socket. A mistake in the settings file leaves the last working settings in use.
+2. **Live readings.** Event stream, number and chart tiles, 24 hours of history.
+   *Check:* values match `top`, `df` and `sensors`. A lost connection shows as old within
+   6 seconds, then recovers. A source made to hang affects only its own tiles.
+3. **Your own dashboards.** Layout editor, dashboards and themes as YAML, editable by hand or as text.
+   *Check:* an edit by hand changes only its own lines and keeps comments. A file with a mistake
+   leaves the last good version showing. A tile made to crash leaves the rest working.
+4. **What runs on the server.** Containers, services, storage health, logs, Your services, search.
+   *Check:* stopping a container elsewhere shows within 5 seconds. Typing a service's name and
+   Enter opens its web page.
+5. **Doing things.** Actions, sudo, terminal, commands and agent keys.
+   *Check:* two clicks run one restart. A user or agent without rights is refused by the server.
+   An agent's request does nothing until a person allows it.
+
+## Not in this plan
+The plugin system, Live Tiles, Agents, Workflow, Blender, the Updates screen, and everything the
+feature list does not mark for the first version.
+
+## Risks
+- **The helper runs as root.** It has a fixed list of requests, checks every value, and needs a
+  review by a person before the dashboard is opened to a network.
+- **Linux versions differ.** `install/test` installs it on several of them for every change.

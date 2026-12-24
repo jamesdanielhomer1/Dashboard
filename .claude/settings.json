@@ -1,0 +1,44 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bash scripts/check.sh*)",
+      "Bash(bash scripts/test-guard.sh*)",
+      "Bash(bash scripts/mutation.sh*)",
+      "Bash(bash scripts/comparator.sh*)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push origin main*)",
+      "Bash(git reset --hard*)",
+      "Bash(gh * --add-label*)",
+      "Bash(gh * --label*)",
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ],
+    "ask": [
+      "Edit(/scripts/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.github/workflows/**)",
+      "Edit(/comparator.json)",
+      "Edit(/Challenge.lean)",
+      "Edit(/tests/fixtures/**)",
+      "Edit(/tests/golden/**)",
+      "Edit(/testdata/**)",
+      "Edit(/**/testdata/**)",
+      "Edit(/**/__snapshots__/**)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/check.sh\" 1>&2 || exit 2"
+          }
+        ]
+      }
+    ]
+  }
+}

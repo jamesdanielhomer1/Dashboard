@@ -1,0 +1,21 @@
+# Settings for the dashboard. A change takes effect when you save, without a restart,
+# except for "listen", which needs: sudo systemctl restart mainlib
+# If you make a mistake here, the last working settings stay in use and the page says why.
+version: 1
+
+# Addresses to listen on. 127.0.0.1 is this server only, reached through SSH.
+# To open the dashboard from other devices, add this server's network or VPN address.
+# The port must be 1024 or higher.
+listen:
+  - 127.0.0.1:8443
+
+# Linux users who may sign in. Nobody else can, whatever their password.
+allowed_users:
+  - alex
+
+# Sign people out after this many minutes without activity: 5, 15, 30 or 60.
+session_timeout_minutes: 15
+
+# Other names you use to open the dashboard. IP addresses and the server's own name
+# always work.
+names: []

@@ -1,0 +1,14 @@
+# Starts the root helper when the web service asks for something. Nobody else can connect.
+[Unit]
+Description=Dashboard root helper socket
+
+[Socket]
+ListenStream=/run/mainlib-helper.sock
+SocketUser=mainlib
+SocketGroup=mainlib
+SocketMode=0600
+Accept=yes
+MaxConnections=16
+
+[Install]
+WantedBy=sockets.target
