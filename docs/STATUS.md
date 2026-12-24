@@ -23,6 +23,10 @@ and restart or shut down the server, through sudo where the person's own rights 
 terminal. Commands for people and agents, agent keys, requests with Allow and Decline, and Undo for
 what agents change on dashboards.
 
+**Milestone 6, finishing.** The Updates screen: what waits, in the words of each package, which ones close
+a security hole, what changes, and whether a restart is needed. It only shows them. Works with apt, dnf
+and pacman. Gauges, other units, a click action for each tile, and dashboards as files to download and add.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -61,7 +65,15 @@ The first version is complete. What comes after it is under "Not in this plan" i
   person's own, their logs and alerts, a ZFS snapshot, a schedule, and a power cut during a run.
 - Workflow's AI steps through the Agents plugin and Claude's own program with a small local model
   (Qwen2.5 1.5B in llama.cpp): a summary, and a step that wrote a file.
-- Memory matched `free`, and storage matches `df` (a test compares it).
+- Memory matched `free`, processor use matched `top`, and storage matches `df` (a test compares it).
+- On a virtual server with Ubuntu 26.04 and seven disks: a ZFS mirror, a RAID and a Btrfs pair, each with
+  a drive taken away and brought back, a repair, damaged data, and a restart. Drive health and temperature
+  matched `smartctl`. The updates matched `apt`, before and after installing some. A new Linux version
+  asked for a restart, and no longer did after it.
+- Updates with dnf 4 inside the installed service on Red Hat 9, and with dnf 5 under the same locks.
+- One part taken away at a time: the watcher, the root helper, `apt-get`, good settings, and the web
+  service itself. Only what needed it was missing, and it came back by itself.
+- With nobody looking, the web service used 0.2% of one core and 15 MB.
 - Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
   tile, and only the keyboard.
 - Agents with Claude's own program (2.1.358) against a stand-in for the model: from a task to a
@@ -74,14 +86,22 @@ The first version is complete. What comes after it is under "Not in this plan" i
 ## Not checked
 
 - An agent with one of Claude's models. That needs a key.
-- Temperature against `sensors`, and processor use against `top`.
-- Pools and drives on real hardware: ZFS, Btrfs, RAID and `smartctl`. Tests cover what they print.
+- Temperature of the processor against `sensors`. Virtual servers have none.
+- Pools and drives on real hardware. The disks above were virtual.
 - A program inside a container that ignores Ctrl+C and Ctrl+D, such as an editor, keeps running there when
   its terminal is closed. Docker offers no way to end it without asking for the rights again.
-- A real server. Everything ran in containers.
+- A real server. Everything ran in containers and one virtual server.
 - A review of the root helper and the watcher by a person. Do this before opening the dashboard to a network.
 
 ## Decisions
+
+- **The Updates screen changes nothing**, not even the lists: it shows the command to type. So there is no
+  button to check again. It looks at the lists that the server fetched itself.
+- **What changes with a package comes from the internet**, from the servers of its makers, and only when
+  someone opens it. Arch publishes no such notes, and does not mark which updates are for security.
+- **Limits in a dashboard file stay in the usual unit** of a reading, whichever unit the tile shows.
+- **Slow commands get more time and are used less.** After a look that took long the services rest for a
+  multiple of it, so a slow server is not kept busy by its dashboard.
 
 - **A plugin is added in a terminal with sudo**, not on the page, because it installs a program.
 - **One agents program for each person**, running as them. It starts Claude's own program once

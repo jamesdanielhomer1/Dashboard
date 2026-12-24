@@ -112,6 +112,14 @@ export function createGrid(main, page) {
     const note = h("p", { class: "note problem", role: "status" });
     const holder = h("div", { class: "holder" });
     const el = h("section", { class: "tile", "data-place": id }, head, note, holder);
+    holder.addEventListener("click", (event) => {
+      const click = !edit && openTile(L.placeOf(root, id))?.on_click;
+      // What can be used in a tile keeps its own clicks.
+      // The path also knows what is gone by now, because pressing it drew the tile again.
+      const path = event.composedPath();
+      const own = path.slice(0, path.indexOf(holder)).some((el) => el.matches?.("a, button, input, select, textarea, label, summary, tr"));
+      if (click && !own && getSelection().isCollapsed) page.follow(click, id);
+    });
     const it = { id, el, head, note, holder, status: h("span", { class: "fault" }), tile: null, signature: "" };
     shown.set(id, it);
     return it;
@@ -137,6 +145,7 @@ export function createGrid(main, page) {
       it.el.setAttribute("aria-label", titleOf(tile));
     }
     heading(it, p, tile);
+    it.el.classList.toggle("clicks", !edit && Boolean(tile.on_click));
     status(it);
   }
 
@@ -149,7 +158,8 @@ export function createGrid(main, page) {
 
   function heading(it, p, active) {
     const tiles = L.tilesOf(p).filter(isVisible);
-    const signature = JSON.stringify([tiles.map((t) => [t.id, titleOf(t)]), active.id, Boolean(edit), zoomed, isStack()]);
+    const click = !edit && active.on_click;
+    const signature = JSON.stringify([tiles.map((t) => [t.id, titleOf(t)]), active.id, click, Boolean(edit), zoomed, isStack()]);
     if (signature === it.signature) return;
     it.signature = signature;
     const focused = it.head.contains(document.activeElement) ? document.activeElement.dataset : null;
@@ -178,6 +188,7 @@ export function createGrid(main, page) {
       edit && !isStack() && tool("down", "Split down (D)", () => edit.split(active.id, "below")),
       edit && tool("gear", "Settings (Enter)", () => edit.settings(active.id)),
       edit && tool("close", "Remove (X)", () => edit.remove(active.id)),
+      click && click !== "zoom" && tool("out", page.clickWords(click), () => page.follow(click, p.id)),
       !edit && tool(zoomed ? "small" : "large", zoomed ? "Leave full screen (Z)" : "Full screen (Z)", () => zoom(p.id)),
     ];
     it.head.replaceChildren(title, it.status, h("div", { class: "tools" }, tools.filter(Boolean)));

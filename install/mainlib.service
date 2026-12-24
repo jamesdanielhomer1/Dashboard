@@ -19,6 +19,8 @@ Restart=on-failure
 RestartSec=2
 UMask=0077
 LimitNOFILE=16384
+# Passwords pass through it, so a crash must not leave a copy of its memory behind.
+LimitCORE=0
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -27,7 +29,8 @@ ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
-ProtectKernelModules=yes
+# ProtectKernelModules= stays off: it hides which Linux versions are installed, which says whether
+# a restart is needed. What else it does is done by the lines above and below.
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes

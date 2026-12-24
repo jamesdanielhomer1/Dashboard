@@ -50,7 +50,7 @@ const fn command(usage: &'static str, about: &'static str, touches: Touches) -> 
 const COMMANDS: [Command; 27] = [
     command("help [COMMAND]", "What can be said here", Nothing),
     command("state", "How the server is now: readings, problems, who you are", Nothing),
-    command("list KIND", "All containers, services, timers, pools, drives, filesystems, or your services with launcher", Nothing),
+    command("list KIND", "All containers, services, timers, pools, drives, filesystems, updates, or your services with launcher", Nothing),
     command("get KIND NAME", "Everything about one thing, and what can be done to it", Nothing),
     command("logs KIND NAME [lines=100]", "The last lines of a log. KIND alone can be all or kernel", Nothing),
     command("history METRIC [hours=1]", "One reading over time, up to 24 hours", Nothing),
@@ -78,7 +78,8 @@ const COMMANDS: [Command; 27] = [
 ];
 
 /// What only a person can do, on the page or in a terminal.
-const PERSON_ONLY: [&str; 6] = [
+const PERSON_ONLY: [&str; 7] = [
+    "install updates, in a terminal",
     "allow or decline a request",
     "use the terminal",
     "sign in and end sessions",

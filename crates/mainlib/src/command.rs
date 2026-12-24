@@ -57,7 +57,16 @@ pub fn run_with(
     limit: Duration,
     input: Option<&str>,
 ) -> Result<Option<Output>, String> {
-    let mut command = command(program, args);
+    finish(program, command(program, args), limit, input)
+}
+
+/// The same, for a command that was made ready before.
+pub fn finish(
+    program: &str,
+    mut command: Command,
+    limit: Duration,
+    input: Option<&str>,
+) -> Result<Option<Output>, String> {
     if input.is_some() {
         command.stdin(Stdio::piped());
     }

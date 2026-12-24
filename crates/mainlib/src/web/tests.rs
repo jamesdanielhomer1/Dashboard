@@ -18,6 +18,7 @@ use super::*;
 use crate::{plugins::live::tests::places, testing::temp_dir};
 
 mod plugins;
+mod updates;
 
 const HOST: &str = "192.0.2.10:8443";
 const SETTINGS: &str = "version: 1\nlisten: ['127.0.0.1:8443']\nallowed_users: [alex, sam]\n";
@@ -187,6 +188,7 @@ async fn nothing_but_the_page_itself_is_open_without_signing_in() {
         ("DELETE", "/api/themes/x"),
         ("GET", "/api/schema"),
         ("GET", "/api/plugins"),
+        ("GET", "/api/updates/notes?name=nano"),
     ] {
         let status = site.status(method, path, "__Host-mainlib=guess").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");

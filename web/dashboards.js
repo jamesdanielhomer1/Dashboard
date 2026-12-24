@@ -18,6 +18,7 @@ import { modeButton, openThemes, useTheme } from "./theme.js";
 import { KIND_NAMES, split } from "./things.js";
 import { startTile, titleOf } from "./tiles/frame.js";
 import { closeTerminals } from "./tiles/terminal/tile.js";
+import { openUpdates } from "./updates.js";
 
 const KEYS = [
   ["/ or Ctrl K", "Search. Enter opens the web page of a service"],
@@ -96,6 +97,9 @@ export function showDashboards(root, server, ended) {
     active: () => active(),
     openTerminal,
     openPlugin: (id, what) => goPlugin(id, what),
+    openUpdates: (name) => openUpdates(page, name),
+    follow: (click, place) => follow(click, place),
+    clickWords: (click) => clickWords(click),
   };
   const grid = createGrid(main, page);
   const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
@@ -347,12 +351,39 @@ export function showDashboards(root, server, ended) {
         { class: "menu" },
         item("Rename", rename),
         item("Make a copy", duplicate),
+        item("Save as a file", download),
+        item("Add one from a file", upload),
         item("Move the tab left", () => shift(-1), { disabled: at <= 0 }),
         item("Move the tab right", () => shift(1), { disabled: at >= ids.length - 1 }),
         item("Delete", remove, { class: "button danger", disabled: ids.length < 2 }),
         h("p", { class: "muted" }, `File: ${list.folder}/dashboards/${here.id}.yaml`),
       );
     });
+  }
+
+  /** Gives the file as it is on the server, with its comments. */
+  function download() {
+    const address = URL.createObjectURL(new Blob([here.text], { type: "application/yaml" }));
+    h("a", { href: address, download: `${here.id}.yaml` }).click();
+    setTimeout(() => URL.revokeObjectURL(address), 10_000);
+  }
+
+  /** Adds a dashboard from a file on this device. The server checks it like any other. */
+  function upload() {
+    const input = h("input", { type: "file", accept: ".yaml,.yml,application/yaml" });
+    input.addEventListener("change", async () => {
+      const [file] = input.files;
+      if (!file || (editor && !(await editor.leave()))) return;
+      finish();
+      try {
+        const made = await api("POST", "dashboards", { text: await file.text() });
+        await added(made, list.dashboards.length);
+        toast(`${made.name} is added.`);
+      } catch (error) {
+        toast(`${file.name} was not added. ${error.message} ${error.hint ?? ""}`, 12_000);
+      }
+    });
+    input.click();
   }
 
   async function rename() {
@@ -415,9 +446,10 @@ export function showDashboards(root, server, ended) {
     const commands = () => [
       ...list.dashboards.map((d) => ({ name: d.name, about: "Dashboard", run: () => leaveFor(d.id) })),
       ...(here && !unreachable && !editor ? [{ name: "Edit this dashboard", run: edit }] : []),
-      ...(unreachable ? [] : [{ name: "New dashboard", run: create }, { name: "Look and themes", run: themes }]),
+      ...(unreachable ? [] : [{ name: "New dashboard", run: create }, { name: "Add a dashboard from a file", run: upload }, { name: "Look and themes", run: themes }]),
       { name: "Log of everything", about: "Log", run: () => openThing("all") },
       { name: "Log of the kernel", about: "Log", run: () => openThing("kernel") },
+      { name: "Updates", about: "What waits, and what it is", run: () => openUpdates(page) },
       { name: "Commands", about: "What agents can send, typed by hand", run: () => openCommands(feed.desk) },
       ...(server.terminal ? [{ name: "Terminal", about: "A shell on this server", run: () => openTerminal() }] : []),
       { name: "Restart the server", about: "Asks first", run: () => actOn("server", "server.reboot") },
@@ -444,6 +476,30 @@ export function showDashboards(root, server, ended) {
   }
 
   /** Runs an action from the search box, after asking the server what it means. */
+  /** What a click on a tile does, in words. */
+  function clickWords(click) {
+    const [kind, name] = split(click);
+    if (/^https?:/.test(click)) return `Open ${click}`;
+    if (kind === "dashboard") return `Go to ${list.dashboards.find((d) => d.id === name)?.name ?? name}`;
+    return { terminal: "Open a terminal", updates: "Show the updates" }[click] ?? (KIND_NAMES[kind] ? `Show ${name}` : `Do ${click}`);
+  }
+
+  /** Does what `on_click` of a tile says. The server checked the words when the file was saved. */
+  function follow(click, place) {
+    const [kind, name] = split(click);
+    if (/^https?:/.test(click)) window.open(click, "_blank", "noopener,noreferrer");
+    else if (click === "zoom") grid.zoom(place);
+    else if (click === "updates") openUpdates(page);
+    else if (click === "terminal") server.terminal ? openTerminal() : toast("Terminals are switched off on this server.");
+    else if (kind === "dashboard") list.dashboards.some((d) => d.id === name) ? leaveFor(name) : toast(`There is no dashboard called ${name}.`);
+    else if (KIND_NAMES[kind]) openThing(click);
+    else {
+      const [op, target] = click.split(" ");
+      const of = op.split(".")[0];
+      actOn(target ? `${of}:${target}` : of, op);
+    }
+  }
+
   async function actOn(of, op) {
     try {
       const { actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`);
@@ -479,6 +535,7 @@ export function showDashboards(root, server, ended) {
     sayEditing(here.id);
     editor = startEditor(here, {
       feed,
+      dashboards: () => list.dashboards,
       grid,
       bar,
       aside,

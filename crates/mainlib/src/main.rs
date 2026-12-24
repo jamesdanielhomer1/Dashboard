@@ -23,7 +23,7 @@ use mainlib::{
         install,
         live::{Places, Plugins},
     },
-    runs,
+    runs, schemas,
     session::{self, SessionClient},
     sources,
     store::Store,
@@ -46,7 +46,8 @@ const HELP: &str = "Dashboard for one Linux server.
   mainlib addresses           list the addresses in the settings file
   mainlib make-cert NAME...   make an HTTPS certificate for these names and addresses
   mainlib fingerprint         show the certificate's fingerprint, to compare in your browser
-  mainlib schema              print a JSON Schema for dashboard files, for text editors
+  mainlib schema [KIND]       print a JSON Schema for text editors; KIND is dashboard, theme,
+                              settings, services or agents
   mainlib theme-schema        the same for theme files
   mainlib check-dashboard FILE...  say whether dashboard files are right
   mainlib plugin              add, change or remove plugins; it explains itself
@@ -129,7 +130,13 @@ fn main() -> ExitCode {
         "mcp" => tool::mcp(&options.commands, &agent_key()?),
         "agent" => agent(&options),
         "schema" => {
-            println!("{:#}", dashboards::layout::schema());
+            let kind = options.rest.first().map_or("dashboard", |kind| kind);
+            let known = schemas::KINDS.iter().find(|(name, _)| *name == kind);
+            let (_, schema) = known.ok_or_else(|| {
+                let names = schemas::KINDS.map(|(name, _)| name).join(", ");
+                format!("{kind}: there is no such kind of file; use one of {names}")
+            })?;
+            println!("{:#}", schema());
             Ok(())
         }
         "theme-schema" => {

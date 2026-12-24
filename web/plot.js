@@ -40,10 +40,10 @@ const TOP = 10;
 const BOTTOM = 22;
 
 /**
- * Draws `series`, a list of { colour, points }. `label` turns a value into the text beside a
+ * Draws `series`, a list of { colour, points }, on a scale from `bottom` to `top`. `label` turns a value into the text beside a
  * line, and `time` turns a time into the text below. `cursor` is a time to mark, or null.
  */
-export function draw(canvas, { series, from, to, top, gap, label, time, cursor, colours }) {
+export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, time, cursor, colours }) {
   const box = canvas.getBoundingClientRect();
   const scale = Math.max(1, devicePixelRatio || 1);
   const [width, height] = [Math.round(box.width), Math.round(box.height)];
@@ -57,14 +57,14 @@ export function draw(canvas, { series, from, to, top, gap, label, time, cursor, 
   g.clearRect(0, 0, width, height);
   const floor = height - BOTTOM;
   const x = (at) => LEFT + ((at - from) / (to - from)) * (width - RIGHT - LEFT);
-  const y = (value) => floor - (Math.min(value, top) / top) * (floor - TOP);
+  const y = (value) => floor - ((Math.max(bottom, Math.min(value, top)) - bottom) / (top - bottom)) * (floor - TOP);
 
   g.font = `12px ${colours.font}`;
   g.textBaseline = "middle";
   g.lineWidth = 1;
   const lines = height > 150 ? 4 : 2;
   for (let i = 0; i <= lines; i++) {
-    const value = (top * i) / lines;
+    const value = bottom + ((top - bottom) * i) / lines;
     const at = Math.round(y(value)) + 0.5;
     g.strokeStyle = colours.line;
     g.beginPath();

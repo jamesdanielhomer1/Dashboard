@@ -17,14 +17,14 @@ export function onSignedOut(action) {
   signedOut = action;
 }
 
-export async function api(method, path, body) {
+export async function api(method, path, body, patience = 25_000) {
   let response;
   try {
     response = await fetch(`/api/${path}`, {
       method,
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(patience),
     });
   } catch {
     throw new ApiError(0, { error: "The server did not answer.", hint: "Check the connection, then try again." });
