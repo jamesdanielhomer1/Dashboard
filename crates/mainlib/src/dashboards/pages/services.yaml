@@ -1,0 +1,19 @@
+# What systemd runs, and everything about the service you select.
+# Change it here or with Edit on the page: both change this file, and your comments stay.
+# Tiles for things this server does not have are left out.
+version: 1
+name: Services
+
+layout:
+  columns:
+    - size: 56
+      tabs:
+        - type: services
+        - type: timers
+    - size: 44
+      rows:
+        - type: logs
+          title: Logs
+          source: selected
+        - type: detail
+          title: Selected

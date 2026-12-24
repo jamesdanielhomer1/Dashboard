@@ -143,4 +143,5 @@ leaves the last working ones in use, and the page reconnects by itself. The deta
 
 Start with [AGENTS.md](AGENTS.md). `bash scripts/check.sh` runs every check.
 
-The typeface is Hanken Grotesk, under the [SIL Open Font License](web/fonts/LICENSE.txt).
+The typefaces are Hanken Grotesk and IBM Plex Mono, both under the SIL Open Font License. The
+licenses are beside them in `web/fonts/`.

@@ -29,6 +29,7 @@ plugins/notes/
 id: notes
 name: Notes
 about: Keeps notes about this server
+icon: list            # a name from ICONS in web/dom.js, for its tab
 version: 1.0.0
 api: 1                        # the version of what this page describes
 tab: true

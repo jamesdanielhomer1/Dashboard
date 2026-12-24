@@ -2,6 +2,21 @@
 
 Tests that look wrong. Nobody changes them before a person has decided.
 
+## Four tests expect that a new person gets one dashboard
+
+Found and corrected on 24 December 2026, after a person agreed to the proposal below.
+
+- `a_new_person_gets_the_overview` and `dashboards_come_go_and_keep_their_order` in
+  `crates/mainlib/src/dashboards/files.rs`
+- `dashboards_are_added_changed_and_deleted` in `crates/mainlib/src/web/tests.rs`
+- `tabs_and_the_theme_can_be_put_back` in `crates/mainlib/src/web/tests/doing.rs`
+
+**What happens.** The mock-up has seven dashboards from the start, and a person asked for a build that
+matches it. These tests were written when the Overview was the only one.
+
+**Proposal.** Expect the seven names in their order where the list now has seven. The check that the
+only dashboard cannot be deleted first deletes the other six. Every check stays, and none gets weaker.
+
 ## Two tests of the Agents plugin fail now and then
 
 Found and corrected on 24 December 2026, after a person agreed to the proposal below.

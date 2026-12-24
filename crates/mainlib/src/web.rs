@@ -348,6 +348,7 @@ async fn capabilities(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let (_, session) = app.session(&headers, true)?;
+    let container_logs = logs::may_read(&app, session.user.clone()).await;
     Ok(Json(json!({
         "ok": true,
         "user": session.user,
@@ -357,6 +358,7 @@ async fn capabilities(
         "system": app.system,
         "sources": app.hub.states(now()),
         "terminal": app.config.current().terminal,
+        "container_logs": container_logs,
     })))
 }
 

@@ -8,6 +8,7 @@ import { leastOf, offered, startTile, titleOf, wanted } from "./tiles/frame.js";
 
 const STACK_BELOW = 760;
 const NUDGE = 24;
+const HALF = ["stat", "gauge"];
 const WAYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "above", ArrowDown: "below" };
 const DROP = { swap: "Swap", tab: "Add as a tab", left: "Place left", right: "Place right", above: "Place above", below: "Place below" };
 
@@ -31,6 +32,8 @@ export function createGrid(main, page) {
   let boxes = new Map();
   let drag = null;
   let visible = "";
+  /** The place that was used last. Its title is underlined and its buttons stay in sight. */
+  let used = null;
   const empty = h("div", { class: "empty" });
 
   const isVisible = (tile) => Boolean(edit) || (offered(tile, page.feed) && wanted(tile, page.feed));
@@ -38,14 +41,14 @@ export function createGrid(main, page) {
   const look = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
 
   function least(tile) {
-    const scale = Math.max(0.92, look("--size") / 14 || 1);
+    const scale = Math.max(0.92, look("--size") / 14 || 1) * (document.documentElement.dataset.view === "wall" ? 1.25 : 1);
     const [width, height] = leastOf(tile).map((n) => n * scale);
     return [width, Math.max(height, needs.get(tile.id)?.height ?? 0)];
   }
 
   /** The width the layout needs side by side. */
   const widthOf = (layout) => (layout ? L.minOf(layout, look("--gap"), least, isVisible)[0] : 0);
-  const isStack = () => innerWidth < STACK_BELOW || widthOf(root) > main.clientWidth;
+  const isStack = () => document.documentElement.dataset.view === "phone" || (document.documentElement.dataset.view !== "tiles" && innerWidth < STACK_BELOW) || widthOf(root) > main.clientWidth;
 
   function openTile(place) {
     const tiles = L.tilesOf(place).filter(isVisible);
@@ -77,6 +80,7 @@ export function createGrid(main, page) {
     main.classList.toggle("stack", stack);
     main.classList.toggle("editing", Boolean(edit));
     main.classList.toggle("zoomed", Boolean(zoomed));
+    if (!list.some((p) => p.id === used)) used = list[0]?.id ?? null;
 
     const gap = look("--gap");
     const width = main.clientWidth;
@@ -85,11 +89,18 @@ export function createGrid(main, page) {
     const spots = stack ? { places: new Map(), splits: [] } : L.arrange(root, box, gap, least, isVisible);
     boxes = spots.places;
 
+    // On a phone two small tiles fit beside each other. One that is left alone is wide.
+    const pairs = new Set();
+    const small = (p) => p && HALF.includes(openTile(p).type);
+    for (let i = 0; i < list.length; i++) if (small(list[i]) && small(list[i + 1])) pairs.add(list[i].id).add(list[++i].id);
+
     const focused = document.activeElement;
     list.forEach((p, i) => {
       const it = shown.get(p.id) ?? create(p.id);
       if (main.children[i] !== it.el) main.insertBefore(it.el, main.children[i] ?? null);
       it.el.classList.toggle("zoom", L.placeOf(root, zoomed)?.id === p.id);
+      it.el.classList.toggle("used", p.id === used);
+      it.el.classList.toggle("half", pairs.has(p.id));
       it.el.tabIndex = edit ? 0 : -1;
       position(it.el, boxes.get(p.id));
       fill(it, p, spare);
@@ -120,6 +131,12 @@ export function createGrid(main, page) {
       const own = path.slice(0, path.indexOf(holder)).some((el) => el.matches?.("a, button, input, select, textarea, label, summary, tr"));
       if (click && !own && getSelection().isCollapsed) page.follow(click, id);
     });
+    const use = () => {
+      used = id;
+      for (const other of shown.values()) other.el.classList.toggle("used", other.id === id);
+    };
+    el.addEventListener("pointerdown", use);
+    el.addEventListener("focusin", use);
     const it = { id, el, head, note, holder, status: h("span", { class: "fault" }), tile: null, signature: "" };
     shown.set(id, it);
     return it;
@@ -181,7 +198,7 @@ export function createGrid(main, page) {
       else it.holder.removeAttribute(name);
     }
     const name = titleOf(active);
-    const tool = (picture, words, action) => h("button", { class: "tool", "data-key": words, "aria-label": `${words}: ${name}`, title: words, onclick: action }, icon(picture));
+    const tool = (picture, words, action, always) => h("button", { class: `tool ${always ? "always" : ""}`, "data-key": words, "aria-label": `${words}: ${name}`, title: words, onclick: action }, icon(picture));
     const tools = [
       edit && tool("plus", "Add a tab here", () => edit.add(p.id, "tab")),
       edit && !isStack() && tool("right", "Split right (S)", () => edit.split(active.id, "right")),
@@ -189,6 +206,8 @@ export function createGrid(main, page) {
       edit && tool("gear", "Settings (Enter)", () => edit.settings(active.id)),
       edit && tool("close", "Remove (X)", () => edit.remove(active.id)),
       click && click !== "zoom" && tool("out", page.clickWords(click), () => page.follow(click, p.id)),
+      !edit && active.type === "logs" && (active.source ?? "selected") === "selected" && tool("link", "Follows what you select. Choose another log", () => page.settings(active.id), true),
+      !edit && !zoomed && tool("gear", "Settings", () => page.settings(active.id)),
       !edit && tool(zoomed ? "small" : "large", zoomed ? "Leave full screen (Z)" : "Full screen (Z)", () => zoom(p.id)),
     ];
     it.head.replaceChildren(title, it.status, h("div", { class: "tools" }, tools.filter(Boolean)));

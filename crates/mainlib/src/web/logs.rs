@@ -65,7 +65,7 @@ pub async fn connect(
 }
 
 /// Asks Linux each time, so that a change of groups counts at once.
-async fn may_read(app: &App, user: String) -> bool {
+pub(super) async fn may_read(app: &App, user: String) -> bool {
     let groups_of = app.ways.groups_of;
     let look = move || rules::may_read_container_logs(&user, &groups_of(&user));
     tokio::task::spawn_blocking(look).await.unwrap_or(false)
