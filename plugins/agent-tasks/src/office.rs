@@ -796,8 +796,10 @@ impl Office {
 pub fn interrupt(state: &mut State, why: Why) {
     let Some(live) = &mut state.live else { return };
     live.why.get_or_insert(why);
+    // Asked twice, the program would leave without saying what it cost
+    let first = live.stopping.is_none();
     live.stopping.get_or_insert_with(Instant::now);
-    if let Some(pid) = live.pid {
+    if let Some(pid) = live.pid.filter(|_| first) {
         crate::run::signal(pid, nix::sys::signal::Signal::SIGINT);
     }
     state.agent.doing = "Stopping".into();

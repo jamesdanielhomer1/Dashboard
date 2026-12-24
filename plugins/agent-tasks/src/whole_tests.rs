@@ -37,10 +37,25 @@ text() { echo '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":
 end() { echo '{"type":"result","subtype":"'"$1"'","is_error":'"$2"',"result":"'"$3"'","total_cost_usd":'"0.$count"',"usage":{"input_tokens":100,"output_tokens":10}}'; exit 0; }
 trap 'end error_during_execution true Interrupted' INT
 case "$prompt" in
-  *wait*) text "Waiting"; while [ ! -e "$here/go" ] && [ $SECONDS -lt 40 ]; do sleep 0.02; done; rm "$here/go"; text " and done"; end success false ok ;;
+  *wait*) text "Waiting"; while [ ! -e "$here/go" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm "$here/go"; text " and done"; end success false ok ;;
   *fail*) end success true "API Error: 401" ;;
   *limit*) end error_max_budget_usd true "" ;;
   *word.txt*) text "$(cat word.txt)"; end success false ok ;;
+  *hesitate*)
+    trap 'echo stop >>"$here/stops"' INT; text "Waiting"
+    while [ ! -e "$here/stops" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done
+    for _ in {1..125}; do sleep 0.02; done; end error_during_execution true Interrupted ;;
+  *stubborn*) trap '' INT; text "Waiting"; while kill -0 $PPID 2>/dev/null; do sleep 0.02; done ;;
+  *several*)
+    stop='{"type":"stream_event","event":{"type":"content_block_stop"}}'
+    use() { echo '{"type":"assistant","parent_tool_use_id":'"$1"',"message":{"content":[{"type":"tool_use","id":"'"$2"'","name":"'"$3"'","input":'"$4"'}]}}'; }
+    did() { echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$1"'","is_error":'"$2"',"content":"no such file"}]}}'; }
+    text ""; text "One"; echo "$stop"; text "Two"; echo "$stop"
+    use null t1 mcp__dashboard__progress '{}'; did t1 false
+    use null t2 Read '{"file_path":"/x"}'; use null t3 Bash '{"command":"ls"}'
+    did t3 false; did t2 true
+    use '"t9"' t4 Grep '{"pattern":"door"}'; did t4 false
+    text "Three"; end success false ok ;;
   *vanish*) echo "it broke" >&2; exit 3 ;;
   *write*)
     echo '{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"t1","name":"Write","input":{"file_path":"'"$PWD"'/new.txt"}}]}}'
@@ -505,6 +520,134 @@ fn a_plan_with_a_branch_gets_a_commit_for_each_step_and_is_merged_by_a_person() 
 }
 
 #[test]
+fn only_the_time_it_works_counts_for_the_limit() {
+    let place = Arc::new(Place::new());
+    let id = place.start("wait", false);
+    place.works(&id);
+    let waiting = place.wish(&id, "Bash", json!({ "command": "make" }));
+    let agent = place.until(&id, "asking", |a| a["status"] == "blocked");
+    // One look at the clock is each second
+    thread::sleep(Duration::from_millis(1300));
+    assert_eq!(place.agent(&id)["worked"], agent["worked"]);
+    let ask = agent["asks"][0]["id"].clone();
+    place.ok(json!({ "do": "allow", "id": id, "ask": ask, "how": "once" }));
+    waiting.join().unwrap();
+
+    place.office.desk(&id).unwrap().lock().agent.minutes = 0;
+    let after = place.is(&id, "paused");
+    assert!(place.texts(&id)[1].contains("its time limit"));
+    let more = after["worked"].as_u64().unwrap() - agent["worked"].as_u64().unwrap();
+    assert!(more >= 1000 && more.is_multiple_of(1000), "{more}");
+}
+
+#[test]
+fn a_program_is_asked_to_stop_only_once() {
+    let place = Place::new();
+    let id = place.start("hesitate", false);
+    place.works(&id);
+    place.office.desk(&id).unwrap().lock().agent.minutes = 0;
+    assert_eq!(place.is(&id, "paused")["cost"], 0.1);
+    assert_eq!(place.file("stops"), "stop\n");
+}
+
+#[test]
+fn a_program_that_ignores_stop_is_ended() {
+    let place = Place::new();
+    let id = place.start("stubborn", false);
+    place.works(&id);
+    place.ok(json!({ "do": "stop", "id": id }));
+    let desk = place.office.desk(&id).unwrap();
+    let long_ago = Instant::now() - Duration::from_secs(11);
+    desk.lock().live.as_mut().unwrap().stopping = Some(long_ago);
+    place.is(&id, "paused");
+}
+
+#[test]
+fn an_answer_shows_its_parts_in_order() {
+    let place = Place::new();
+    let last = place.office.events.wait(0, Duration::ZERO)[0].seq;
+    let id = place.start("several", false);
+    let agent = place.is(&id, "done");
+    assert_eq!(
+        place.texts(&id)[1],
+        "One|Two|Read /x, which failed: no such file|Ran ls|Three"
+    );
+    assert_eq!(agent["summary"], "Three");
+    let log: Vec<_> = agent["log"].as_array().unwrap().iter().collect();
+    let line = |words: &str| *log.iter().find(|l| l["text"] == words).unwrap();
+    assert_eq!(line("Read /x, which failed: no such file")["level"], "warn");
+    // What a helper does is in the log, not in the answer
+    assert_eq!(line("Searched for door")["level"], "info");
+
+    // The pages get each new piece, and where it belongs
+    let events = place.office.events.wait(last, Duration::ZERO);
+    let of = |kind: &str| -> Vec<Value> {
+        let of = events.iter().filter(|e| e.kind == kind);
+        of.map(|e| e.data.clone()).collect()
+    };
+    let pieces: Vec<_> = of("text")
+        .iter()
+        .map(|d| (d["at"].as_u64(), d["add"].clone()))
+        .collect();
+    let piece = |at: u64, add: &str| (Some(at), json!(add));
+    assert_eq!(
+        pieces,
+        [piece(0, "One"), piece(1, "Two"), piece(4, "Three")]
+    );
+    assert!(!of("live").is_empty());
+}
+
+#[test]
+fn runs_reach_their_tools_through_a_private_socket() {
+    use std::io::{BufRead, BufReader, Write};
+    let place = Place::new();
+    place.office.answer_tools().unwrap();
+    let id = place.start("wait", false);
+    place.works(&id);
+    let socket = place.office.files.socket();
+    let mode = fs::metadata(&socket).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let token = place
+        .office
+        .desk(&id)
+        .unwrap()
+        .lock()
+        .live
+        .as_ref()
+        .unwrap()
+        .token
+        .clone();
+    let ask = |token: &str| -> Value {
+        // Files that an agent writes go through here too, so calls can be large
+        let steps = [json!({ "title": "Look", "goal": "x".repeat(100_000) })];
+        let call =
+            json!({ "agent": id, "token": token, "tool": "plan", "input": { "steps": steps } });
+        let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+        writeln!(stream, "{call}").unwrap();
+        let mut answer = String::new();
+        BufReader::new(stream).read_line(&mut answer).unwrap();
+        serde_json::from_str(&answer).unwrap()
+    };
+    assert!(ask("another")["Err"].as_str().unwrap().contains("over"));
+    assert!(ask(&token)["Ok"].is_string());
+    assert_eq!(place.agent(&id)["steps"][0]["title"], "Look");
+    place.go();
+    place.is(&id, "ready");
+}
+
+#[test]
+fn unfinished_work_of_a_removed_agent_stays_on_its_branch() {
+    let place = Place::new();
+    let id = place.start("write", true);
+    place.is(&id, "done");
+    let branch = place.agent(&id)["branch"].clone();
+    place.ok(json!({ "do": "remove", "id": id }));
+    assert!(!Path::new(branch["tree"].as_str().unwrap()).exists());
+    let file = format!("{}:new.txt", branch["name"].as_str().unwrap());
+    assert_eq!(git(&place.project, &["show", &file]), "hello");
+}
+
+#[test]
 fn past_chats_are_found_read_continued_and_deleted() {
     let place = Place::new();
     let id = place.start("Find it.\nThe door is blue", false);
@@ -553,12 +696,19 @@ fn past_chats_are_found_read_continued_and_deleted() {
         .to_string();
     assert_ne!(new, id);
     assert_eq!(place.texts(&new).len(), 2);
+    let agent = place.agent(&new);
+    assert_eq!(agent["title"], "Find it");
+    assert_eq!(
+        (&agent["task"], &agent["status"]),
+        (&json!("Find it"), &json!("done"))
+    );
 
     // Without Claude's own copy it starts again, and is told what was said
     let session = place.agent(&new)["session"].as_str().unwrap().to_string();
     fs::remove_file(place.office.files.conversation(&session).unwrap()).unwrap();
     place.ok(json!({ "do": "send", "id": new, "text": "Go on" }));
     place.until(&new, "answered", |_| place.texts(&new).len() == 4);
+    assert!(!place.file("prompts").contains("Person: Go on"));
     assert!(
         place
             .file("prompts")
@@ -570,8 +720,13 @@ fn past_chats_are_found_read_continued_and_deleted() {
 #[test]
 fn agents_come_back_after_a_restart() {
     let place = Place::new();
-    let id = place.start("Hello", false);
+    let folder = place.project.display().to_string();
+    let id = place.ok(
+        json!({ "do": "start", "text": "Hello", "folder": folder, "limit": 2.5, "minutes": 7 }),
+    );
+    let id = id["id"].as_str().unwrap().to_string();
     place.is(&id, "done");
+    let log = place.agent(&id)["log"].clone();
     {
         let desk = place.office.desk(&id).unwrap();
         desk.lock().agent.status = crate::record::Status::Running;
@@ -582,6 +737,12 @@ fn agents_come_back_after_a_restart() {
         bin: place.bin.clone(),
         project: place.project.clone(),
     };
+    let agent = again.agent(&id);
+    assert_eq!(agent["log"], log);
+    assert_eq!(
+        (&agent["limit"], &agent["minutes"], &agent["task"]),
+        (&json!(2.5), &json!(7), &json!("Hello"))
+    );
     again.office.revive();
     again.until(&id, "done again", |_| again.texts(&id).len() == 4);
     assert!(again.texts(&id)[2].contains("restarted"));
@@ -602,6 +763,8 @@ fn a_new_agent_is_checked_first() {
     assert!(try_it(json!({ "text": " " })).contains("what the agent should do"));
     assert!(try_it(json!({ "folder": "app" })).contains("whole path"));
     assert!(try_it(json!({ "folder": "/no/such" })).contains("no such folder"));
+    let file = format!("{folder}/src/a.txt");
+    assert!(try_it(json!({ "folder": file })).contains("no such folder"));
     assert!(try_it(json!({ "model": "gpt" })).contains("not known"));
     assert!(try_it(json!({ "model": "local:x" })).contains("not in the list"));
     assert!(try_it(json!({ "effort": "huge" })).contains("effort"));
@@ -658,6 +821,8 @@ fn folders_and_tiles_tell_what_is_there() {
     };
     assert_eq!(inside(""), json!([format!("{folder}/src")]));
     assert_eq!(inside(".h"), json!([format!("{folder}/.hidden")]));
+    fs::create_dir(place.project.join("docs")).unwrap();
+    assert_eq!(inside("s"), json!([format!("{folder}/src")]));
 
     let id = place.start("wait here", false);
     place.works(&id);
@@ -787,6 +952,12 @@ fn a_local_model_is_tried_before_it_is_in_the_list() {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(everything()["locals"][0]["name"], "qwen3:8b");
+    let folder = place.project.display().to_string();
+    let with =
+        |model: &str| json!({ "do": "start", "text": "Hello", "folder": folder, "model": model });
+    let other = place.refused(with("local:another"));
+    assert!(other.contains("not in the list"));
+    place.ok(with("local:qwen3:8b"));
     assert!(place.refused(add("qwen3:8b", &url)).contains("already"));
     assert!(
         place

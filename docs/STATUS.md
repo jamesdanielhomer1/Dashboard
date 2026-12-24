@@ -57,11 +57,13 @@ The first version is complete. What comes after it is under "Not in this plan" i
 - Agents with Claude's own program (2.1.358) against a stand-in for the model: from a task to a
   merged branch, questions, a permission left open for five minutes, stopping, the queue, and a
   restart in the middle of work. In light, dark and phone width.
+- An agent with a real local model (Qwen3 4B in llama.cpp, without a graphics card): it read a file
+  and wrote another in its own copy, very slowly. It made no plan and did not end by itself, so
+  use a larger model. Qwen2.5 1.5B was turned down, because it could not use a tool.
 
 ## Not checked
 
-- An agent with a real model, from Claude or a local one. That needs a key, or a model server.
-
+- An agent with one of Claude's models. That needs a key.
 - Temperature against `sensors`, and processor use against `top`.
 - Pools and drives on real hardware: ZFS, Btrfs, RAID and `smartctl`. Tests cover what they print.
 - A program inside a container that ignores Ctrl+C and Ctrl+D, such as an editor, keeps running there when
