@@ -37,7 +37,8 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 
 ## Not checked
 
-- Workflow steps against real system services, ZFS or an AI agent, only against stand-ins.
+- Workflow steps against real system services or ZFS, only against stand-ins. AI steps ran through
+  the real Agents program, but with a stand-in for Claude's program.
 - Temperature against `sensors`, and processor use against `top`.
 - ZFS on a real pool. A test covers the adding up.
 - A real server. Everything ran in containers.

@@ -172,7 +172,7 @@ pub fn obstacles(
                 name if !card.has(name) => continue,
                 name if !control.works => format!("\"{name}\" does not work yet"),
                 TOKEN_BUDGET if !card.is(Kind::Ai) => "only AI steps have a token budget".into(),
-                READ_ONLY if kind.changes => {
+                READ_ONLY if kind.changes && !card.is(Kind::Ai) => {
                     "a step that changes the server cannot be read-only".into()
                 }
                 _ => continue,
@@ -1000,6 +1000,17 @@ mod tests {
         assert!(found[0].problem.contains("cannot be read-only"));
         assert_eq!(found[1].card, "a");
         made.cards[1].controls = vec![RETRY_LIMIT.into()];
+        assert_eq!(obstacles(&made, &|_| None), []);
+        // An AI step can look at files without changing them
+        let mut made = flow("a:code");
+        made.cards[0].controls.push(READ_ONLY.into());
+        assert_eq!(
+            obstacles(&made, &|_| None)[0].problem,
+            "A: fill in \"Folder\""
+        );
+        made.cards[0]
+            .settings
+            .insert("folder".into(), json!("site"));
         assert_eq!(obstacles(&made, &|_| None), []);
         assert!(!start("a:ask").is_kept());
     }

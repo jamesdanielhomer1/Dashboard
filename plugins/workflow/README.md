@@ -59,6 +59,7 @@ cards:
   program this is. It never uses sudo, so a step that needs root fails and says so.
 - A step starts when everything before it is done. What comes before it is its input: for a
   command on standard input, never as part of the command.
+- AI steps only read, except "Write code", which may change files in the folder on its card.
 - If a step fails or is declined, nothing after it runs. Other branches finish.
 - After a restart it goes on. A step that was changing something at that moment is marked
   "Not known" and asks a person. It is never repeated by itself.
@@ -80,6 +81,7 @@ seconds. Check the file first with `mainlib-workflow check`.
 ## Not there yet
 
 - AI steps need the Agents plugin, and render needs the Blender plugin. Their cards say so.
+- AI steps cannot run commands.
 - Chat, webhooks, and searching by meaning (embed).
 - The controls Role-based access, Local network only and Dry run first. A run with one is refused.
 - Steps that need the root helper, such as restarting a system service without rights to it.

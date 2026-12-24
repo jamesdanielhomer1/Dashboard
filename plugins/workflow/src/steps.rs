@@ -13,6 +13,7 @@ use std::{
     time::Duration,
 };
 
+use mainlib::dashboards::files::version;
 use nix::{
     sys::signal::{Signal, killpg},
     unistd::Pid,
@@ -21,7 +22,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    cards::{CardType, Kind, READ_ONLY, TIME_LIMIT, TOKEN_BUDGET},
+    cards::{CardType, Kind, TIME_LIMIT, TOKEN_BUDGET},
     workflow::Card,
 };
 
@@ -348,14 +349,14 @@ impl Server {
         self.program(&call.key, &mut command, &call.input)
     }
 
+    fn folder(&self, name: &str) -> PathBuf {
+        self.home.join(name.strip_prefix("~/").unwrap_or(name))
+    }
+
     /// Text files of a folder, one below the other, for the AI steps after it.
     fn index(&self, call: &Call) -> Result<String, String> {
         const ENDINGS: [&str; 8] = ["md", "txt", "yaml", "yml", "conf", "ini", "toml", "json"];
-        let folder = text(&call.card, "folder");
-        let folder = match folder.strip_prefix("~/") {
-            Some(rest) => self.home.join(rest),
-            None => self.home.join(folder),
-        };
+        let folder = self.folder(text(&call.card, "folder"));
         let mut open = vec![(folder.clone(), 0)];
         let mut files = Vec::new();
         while let Some((folder, depth)) = open.pop() {
@@ -410,16 +411,22 @@ impl Server {
             error: Option<String>,
         }
         let card = &call.card;
-        let request = json!({
-            "id": call.key,
+        let mut request = json!({
             "kind": card.kind,
             "prompt": format!("{}\n{}", card.title(), card.description).trim(),
             "input": call.input,
             "model": card.model,
-            "read_only": card.has(READ_ONLY),
+            // Only a card that changes files may, and only in its own folder
+            "read_only": !card.changes_server(),
             "token_budget": card.limit(TOKEN_BUDGET),
-            "time_limit": card.limit(TIME_LIMIT),
+            "time_limit": card.limit(TIME_LIMIT).map(|minutes| minutes * 60),
         });
+        if !text(card, "folder").is_empty() {
+            request["folder"] = json!(self.folder(text(card, "folder")));
+        }
+        // The Agents plugin keeps answers by id for good. Runs are numbered from 1 again if their
+        // database is lost, so the id also says what was asked.
+        request["id"] = json!(format!("{}-{}", call.key, version(&request.to_string())));
         let mut command = Command::new(&self.agents);
         let output = self.program(
             &call.key,
@@ -538,6 +545,7 @@ fn health_of(state: &str) -> Health {
 
 #[cfg(test)]
 mod tests {
+    use crate::cards::READ_ONLY;
     use std::{fs, sync::Arc, time::Instant};
 
     use super::*;
@@ -657,24 +665,44 @@ mod tests {
             Outcome::Failed("the Agents plugin gave no answer".into())
         );
         // What it was asked
-        let Outcome::Done(asked) = answer(
-            "read -r line && printf '{\"status\":\"done\",\"text\":%s}' \"$(printf %s \"$line\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/^/\"/; s/$/\"/')\"",
-        ) else {
-            panic!()
+        let echo = "read -r line && printf '{\"status\":\"done\",\"text\":%s}' \"$(printf %s \"$line\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/^/\"/; s/$/\"/')\"";
+        fs::write(home.join("step"), echo).unwrap();
+        let asked = |call: &Call| -> Value {
+            let Outcome::Done(asked) = server.run(call) else {
+                panic!()
+            };
+            serde_json::from_str(&asked).unwrap()
         };
-        let asked: Value = serde_json::from_str(&asked).unwrap();
+        let first = asked(&ai);
+        let id = first["id"].as_str().unwrap();
+        assert!(id.starts_with("1-a-1-"), "{id}");
+        assert!(id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+        assert_eq!(first, asked(&ai));
         assert_eq!(
-            (asked["id"].as_str(), asked["kind"].as_str()),
-            (Some("1-a-1"), Some("summary"))
+            (&first["kind"], &first["prompt"], &first["input"]),
+            (&json!("summary"), &json!("A"), &json!("the input"))
         );
+        assert_eq!(first["read_only"], true);
         assert_eq!(
-            (asked["prompt"].as_str(), asked["input"].as_str()),
-            (Some("A"), Some("the input"))
+            (&first["model"], &first["folder"]),
+            (&json!(""), &Value::Null)
         );
-        assert_eq!(
-            (&asked["read_only"], &asked["token_budget"]),
-            (&json!(false), &Value::Null)
+        assert_eq!(first["time_limit"], Value::Null);
+        assert_eq!(first["token_budget"], Value::Null);
+
+        let mut code = call(
+            "code",
+            json!({ "folder": "~/site", "minutes": 2, "tokens": 900 }),
         );
+        code.card.controls = vec![TIME_LIMIT.into(), TOKEN_BUDGET.into()];
+        let writes = asked(&code);
+        assert_ne!(writes["id"], first["id"]);
+        assert_eq!(writes["read_only"], false);
+        assert_eq!(writes["folder"], json!(home.join("site")));
+        assert_eq!(writes["time_limit"], 120);
+        assert_eq!(writes["token_budget"], 900);
+        code.card.controls = vec![READ_ONLY.into()];
+        assert_eq!(asked(&code)["read_only"], true);
     }
 
     #[test]

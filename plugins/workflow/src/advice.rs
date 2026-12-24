@@ -490,6 +490,12 @@ mod tests {
     #[test]
     fn what_ai_writes_is_checked() {
         let mut made = flow("a:code>d d:diff>u u:notify b:generate>s s:ask");
+        // It changes files, so it needs the same care as any step that changes the server
+        assert_eq!(
+            fixes(&made),
+            ["snap:a", "appr:a", "ver:a", "ver:b", "budget"]
+        );
+        made.cards[0].controls.push(READ_ONLY.into());
         assert_eq!(fixes(&made), ["ver:a", "ver:b", "budget"]);
         after_fix(&mut made, "ver:b");
         assert_eq!(lead_to(&made, "check-the-result"), ["b"]);

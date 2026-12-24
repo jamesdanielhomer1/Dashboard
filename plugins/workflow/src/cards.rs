@@ -156,9 +156,11 @@ pub static TYPES: [CardType; 41] = [
         Ai,
         "Write code",
         "Write a change",
-        "Edits files and explains the change",
+        "Edits files in one folder and explains the change",
     )
-    .gives("diff"),
+    .gives("diff")
+    .changes()
+    .with(&[needed("folder", "Folder", Accepts::Text)]),
     card(
         "verify",
         Ai,
