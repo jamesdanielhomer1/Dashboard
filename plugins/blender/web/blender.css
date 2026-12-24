@@ -72,8 +72,7 @@
 .bl-pair input[type="color"] { width: 100%; height: 36px; }
 .bl-about { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 
-.bl-list { max-height: 45%; overflow-y: auto; }
-.bl-inside > [data-key="list"] { flex: 0 1 auto; min-height: 120px; }
+.bl-list { max-height: 42%; overflow-y: auto; }
 .bl-list li { display: flex; border-bottom: 1px solid var(--line); }
 .bl-list li:last-child { border: 0; }
 .bl-row { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px; border: 0; background: none; text-align: left; outline-offset: -2px; }

@@ -51,6 +51,17 @@ function notice() {
   return null;
 }
 
+/** Scrolls the list to the object that was chosen, for example in the view, but not the page. */
+let seen = null;
+function showChosen() {
+  const list = parts.side.querySelector(".bl-list");
+  const line = list?.querySelector('[aria-pressed="true"]')?.parentElement;
+  if (!line) return;
+  const [box, own] = [list.getBoundingClientRect(), line.getBoundingClientRect()];
+  if (own.top < box.top) list.scrollTop -= box.top - own.top;
+  if (own.bottom > box.bottom) list.scrollTop += own.bottom - box.bottom;
+}
+
 function paint() {
   const now = Date.now();
   const words = notice();
@@ -71,6 +82,10 @@ function paint() {
   patch(parts.under, tabs("bottom", "Work", [["script", "Script"], ["log", "Log"], ["commands", "Commands"]], state.bottom));
   for (const [name, pane] of Object.entries(bottom.panes)) pane.hidden = name !== state.bottom;
   bottom.draw(patch);
+  if (seen !== state.chosen) {
+    seen = state.chosen;
+    showChosen();
+  }
 }
 
 /** Asks for something about a job. The number goes as text, as the action log wants it. */
