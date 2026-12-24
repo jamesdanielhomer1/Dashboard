@@ -764,8 +764,16 @@ async fn a_session_process_is_ended_even_if_nobody_waited_for_the_sign_in() {
     // The browser gives up before the answer
     let given_up = tokio::time::timeout(Duration::from_millis(100), site.login("alex", "x")).await;
     assert!(given_up.is_err());
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert!(site.app.started.lock().unwrap().contains(&7));
+    let started = async |is: &dyn Fn(&std::collections::BTreeSet<u32>) -> bool| {
+        for _ in 0..500 {
+            if is(&site.app.started.lock().unwrap()) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    };
+    assert!(started(&|uids| uids.contains(&7)).await);
     site.app.sessions.end_all_of("alex");
     tokio::spawn(end_sessions(site.app.clone()));
     // The first try fails, and it tries again
@@ -773,6 +781,5 @@ async fn a_session_process_is_ended_even_if_nobody_waited_for_the_sign_in() {
         let request = told.recv().await.unwrap();
         assert_eq!(request, json!({ "request": "end_session", "uid": 7 }));
     }
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(site.app.started.lock().unwrap().is_empty());
+    assert!(started(&|uids| uids.is_empty()).await);
 }
