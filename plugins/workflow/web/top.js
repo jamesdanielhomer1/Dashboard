@@ -6,14 +6,14 @@ import { icon, typeIcon } from "./icons.js";
 import { menuBelow } from "./menu.js";
 import { isOver, waitsFor } from "./model.js";
 import { button } from "./parts.js";
-import { app, create, open, redo, removeFile, runDo, save, select, undo } from "./state.js";
+import { app, create, open, redo, removeFile, runDo, save, select, titleOf, undo } from "./state.js";
 import { toggleYaml } from "./yaml.js";
 
 const files = h("nav", { class: "files", "aria-label": "Workflows" });
 const search = h("input", { class: "input", type: "search", placeholder: "Search cards", "aria-label": "Search cards", autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-controls": "hits" });
 const hits = h("ul", { class: "hits", id: "hits", role: "listbox", hidden: true });
 const buttons = h("div", { class: "buttons" });
-export const top = h("header", { class: "top-line" }, files, h("div", { class: "search", role: "search" }, icon("search"), search, h("kbd", {}, "/"), hits), buttons);
+export const top = h("header", { class: "top-line" }, files, h("div", { class: "wf-search", role: "search" }, icon("search"), search, h("kbd", {}, "/"), hits), buttons);
 
 /* ---- Search ---- */
 
@@ -32,7 +32,7 @@ function drawHits() {
   const open = search.value.trim() !== "" && document.activeElement === search;
   hits.hidden = !open;
   search.setAttribute("aria-expanded", open);
-  const row = (card, i) => h("li", { role: "option", "aria-selected": String(i === at), onpointerdown: (event) => (event.preventDefault(), choose(card)) }, h("span", { class: `mark ${app.types.get(card.type).kind}` }, typeIcon(app.types.get(card.type))), card.name);
+  const row = (card, i) => h("li", { role: "option", "aria-selected": String(i === at), onpointerdown: (event) => (event.preventDefault(), choose(card)) }, h("span", { class: `mark ${app.types.get(card.type).kind}` }, typeIcon(app.types.get(card.type))), titleOf(card));
   hits.replaceChildren(...(found.length ? found.map(row) : [h("li", { class: "muted" }, "No card has that name.")]));
 }
 

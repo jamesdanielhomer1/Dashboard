@@ -8,7 +8,7 @@ import { details, drawDetails } from "./details.js";
 import { icon, kindIcon, typeIcon } from "./icons.js";
 import { inputs, isOver, put, find, waitsFor } from "./model.js";
 import { button } from "./parts.js";
-import { app, canRedo, canUndo, change, closeRun, draft, listen, loadList, onChange, open, openFirst, redo, redraw, runDo, select, undo } from "./state.js";
+import { app, canRedo, canUndo, change, closeRun, draft, listen, loadList, onChange, open, openFirst, redo, redraw, runDo, select, titleOf, undo } from "./state.js";
 import { drawTop, run, showKeys, startSearch, top } from "./top.js";
 import { drawYaml, toggleYaml, yaml } from "./yaml.js";
 
@@ -24,7 +24,7 @@ const KINDS = [
   ["data", "Data", "What one step hands to the next."],
   ["touchpoint", "Touchpoints", "Start a run, or tell you how it went."],
 ];
-const palette = h("nav", { class: "palette box", "aria-label": "Add to the canvas" });
+const palette = h("nav", { class: "palette wf-box", "aria-label": "Add to the canvas" });
 const list = h("section", { class: "float list", hidden: true });
 let openKind = null;
 
@@ -57,7 +57,7 @@ function showList(id) {
   const [title, about, rows] = known
     ? [known[1], known[2], [...app.types.values()].filter((type) => type.kind === id).map((type) => row(type.label, type.missing ? `${type.about}. Cannot run here: ${type.missing}` : type.about, typeIcon(type), id, () => add(type), type))]
     : ["Controls", "Choose steps on the canvas, then what holds for them.", app.controls.filter((control) => control.works).map((control) => row(control.name, control.about, icon("lock"), "", () => addControl(control.name)))];
-  list.replaceChildren(h("header", {}, h("h2", {}, title), button("", "x", () => showList(null), "quiet", "Close")), h("p", { class: "muted" }, about), h("div", { class: "scroll" }, rows));
+  list.replaceChildren(h("header", {}, h("h2", {}, title), button("", "x", () => showList(null), "quiet", "Close")), h("p", { class: "muted" }, about), h("div", { class: "wf-scroll" }, rows));
 }
 
 function addControl(name) {
@@ -117,13 +117,13 @@ const runBar = h("div", { class: "float run-bar", role: "status", hidden: true }
 
 function answerText(card, step) {
   const edit = card.type === "edit";
-  const box = h("textarea", { class: "input", rows: edit ? 14 : 5, "aria-label": card.name });
+  const box = h("textarea", { class: "input", rows: edit ? 14 : 5, "aria-label": titleOf(card) });
   box.value = edit ? step.result || inputs(app.run, card.id).map(({ text }) => text).join("\n\n") : "";
   const send = async (close) => {
     close();
     await runDo("answer", { card: card.id, answer: { text: box.value } });
   };
-  openDialog(card.name, (close) => [card.description ? h("p", { class: "muted" }, card.description) : null, box, h("footer", {}, button("Later", null, close), button("Send", null, () => send(close), "main"))].filter(Boolean), { wide: edit });
+  openDialog(titleOf(card), (close) => [card.description ? h("p", { class: "muted" }, card.description) : null, box, h("footer", {}, button("Later", null, close), button("Send", null, () => send(close), "main"))].filter(Boolean), { wide: edit });
   box.focus();
 }
 
@@ -140,7 +140,7 @@ function drawRunBar() {
   if (card) {
     const step = run.steps[card.id];
     const more = others.length ? ` (${others.length} more after this)` : "";
-    const see = button(card.name, null, () => (select([card.id]), showCard(card.id), !side && toggleSide()), "link-like");
+    const see = button(titleOf(card), null, () => (select([card.id]), showCard(card.id), !side && toggleSide()), "link-like");
     if (step.state === "unknown") content = [h("span", {}, "The server stopped during ", see, ". Did it work?"), reply("It worked", "it_worked"), reply("Run it again", "again"), reply("Give up", "decline", "danger")];
     else {
       const options = card.settings?.options ?? [];
@@ -164,7 +164,7 @@ const middle = h("div", { class: "duo" }, yaml, canvas);
 const column = h("div", { class: "column" }, details, activity);
 // On a small screen these tiles lie over the canvas, and over the button that opened them
 details.firstChild.append(button("", "x", () => toggleSide(), "quiet close-side", "Close the details"));
-const frame = h("div", { class: "frame-all" }, palette, h("section", { class: "box stage", "aria-label": "Workflow" }, top, middle), column);
+const frame = h("div", { class: "frame-all" }, palette, h("section", { class: "wf-box stage", "aria-label": "Workflow" }, top, middle), column);
 canvas.append(list, start, notice, zoomBar, runBar);
 
 function toggleSide() {

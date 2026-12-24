@@ -4,14 +4,14 @@ import { h, toast } from "/dom.js";
 import { duplicate, group, remove, showCard, stateName } from "./canvas.js";
 import { icon, typeIcon } from "./icons.js";
 import { after, before, connect, disconnect, find, inputs, isArea, lines, put, sentence, when } from "./model.js";
-import { app, change, select, turn } from "./state.js";
+import { app, change, select, titleOf, turn } from "./state.js";
 import { button, tabs } from "./parts.js";
 
 const TABS = [["summary", "Summary"], ["content", "Content"], ["assets", "Assets"]];
 let tab = "summary";
 const head = h("div", { class: "tabs-line" });
 const pane = h("div", { class: "pane" });
-export const details = h("section", { class: "box", "aria-label": "Details" }, h("header", {}, head), pane);
+export const details = h("section", { class: "wf-box", "aria-label": "Details" }, h("header", {}, head), pane);
 
 const typeOf = (card) => app.types.get(card.type);
 const goTo = (id) => (select([id]), showCard(id));
@@ -90,10 +90,10 @@ function heading(card) {
 
 function lineRows(card) {
   const row = (words, other, from, to) =>
-    h("li", {}, h("button", { class: "link", onclick: () => goTo(other.id) }, `${words} ${other.name}`), button("", "x", () => change((flow) => disconnect(flow, from, to)), "quiet", `Remove the line ${words.toLowerCase()} ${other.name}`));
+    h("li", {}, h("button", { class: "link", onclick: () => goTo(other.id) }, `${words} ${titleOf(other)}`), button("", "x", () => change((flow) => disconnect(flow, from, to)), "quiet", `Remove the line ${words.toLowerCase()} ${titleOf(other)}`));
   const rows = [...before(app.flow, card.id).map((other) => row("From", other, other.id, card.id)), ...after(app.flow, card.id).map((other) => row("To", other, card.id, other.id))];
   const free = app.flow.cards.filter((other) => other.id !== card.id && !isArea(other) && !card.to?.includes(other.id));
-  const pick = h("select", { class: "input", "aria-label": "Connect to another card", onchange: () => change((flow) => connect(flow, card.id, pick.value)) }, h("option", { value: "" }, "Connect to"), free.map((other) => h("option", { value: other.id }, other.name)));
+  const pick = h("select", { class: "input", "aria-label": "Connect to another card", onchange: () => change((flow) => connect(flow, card.id, pick.value)) }, h("option", { value: "" }, "Connect to"), free.map((other) => h("option", { value: other.id }, titleOf(other))));
   return h("section", { class: "part-of" }, h("h3", {}, "Lines"), h("ul", { class: "rows" }, rows), pick);
 }
 
@@ -158,7 +158,7 @@ function cardPane(card) {
 }
 
 function linePane({ from, to }) {
-  const link = (id) => h("button", { class: "link", onclick: () => goTo(id) }, find(app.flow, id).name);
+  const link = (id) => h("button", { class: "link", onclick: () => goTo(id) }, titleOf(find(app.flow, id)));
   return [h("h2", {}, "Line"), h("p", {}, link(from), h("span", { class: "muted" }, " goes to "), link(to)), h("div", { class: "row" }, button("Remove line", "trash", remove, "danger"))];
 }
 
@@ -168,7 +168,7 @@ function startsItself() {
   const starts = app.flow.cards.filter((card) => ["sched", "alert"].includes(card.type));
   if (!starts.length || !app.file.id) return null;
   const { on } = app.file;
-  const what = starts.map((card) => card.name).join(" and ");
+  const what = starts.map(titleOf).join(" and ");
   if (!on) return h("section", { class: "part-of" }, h("h3", {}, "Starts by itself"), h("p", { class: "muted" }, `Off. ${what} will not start it until you turn this on. It then runs with your rights, also when you are signed out.`), h("div", { class: "row" }, button("Turn on", "clock", () => turn(true))));
   const older = on === "older";
   return h(
@@ -196,8 +196,8 @@ function contentPane() {
   const steps = app.order.map((id) => find(app.flow, id)).filter((card) => card && typeOf(card).kind !== "data");
   if (!steps.length) return h("p", { class: "muted" }, "No steps yet.");
   const row = (card) => {
-    const gives = after(app.flow, card.id).filter((other) => typeOf(other).kind === "data").map((other) => other.name);
-    return h("li", {}, h("button", { class: `step ${typeOf(card).kind}`, onclick: () => goTo(card.id) }, h("span", { class: "mark" }, typeIcon(typeOf(card))), h("span", {}, card.name, card.description ? h("small", {}, card.description) : null, gives.length ? h("small", {}, `Gives: ${gives.join(", ")}`) : null)));
+    const gives = after(app.flow, card.id).filter((other) => typeOf(other).kind === "data").map(titleOf);
+    return h("li", {}, h("button", { class: `step ${typeOf(card).kind}`, onclick: () => goTo(card.id) }, h("span", { class: "mark" }, typeIcon(typeOf(card))), h("span", {}, titleOf(card), card.description ? h("small", {}, card.description) : null, gives.length ? h("small", {}, `Gives: ${gives.join(", ")}`) : null)));
   };
   return [h("p", { class: "muted" }, "The steps in the order they run."), h("ol", { class: "rows" }, steps.map(row))];
 }
@@ -213,7 +213,7 @@ function assetsPane() {
     const row = ([value, ids]) => h("li", {}, h("button", { class: "link", onclick: () => (select(ids), showCard(ids[0])) }, icon(name), h("span", {}, value)), h("span", { class: "muted" }, ids.length === 1 ? "1 card" : `${ids.length} cards`));
     return h("section", { class: "part-of" }, h("h3", {}, title), h("ul", { class: "rows" }, [...found].map(row)));
   };
-  const parts = [part("Models", "brain", (card) => card.model), part("Runs on", "gear", (card) => card.runs_on), part("People", "user", (card) => card.who), part("Data", "db", (card) => typeOf(card).kind === "data" && card.name)].filter(Boolean);
+  const parts = [part("Models", "brain", (card) => card.model), part("Runs on", "gear", (card) => card.runs_on), part("People", "user", (card) => card.who), part("Data", "db", (card) => typeOf(card).kind === "data" && titleOf(card))].filter(Boolean);
   return parts.length ? parts : h("p", { class: "muted" }, "Nothing used yet.");
 }
 

@@ -5,7 +5,7 @@ import { h, toast } from "/dom.js";
 import { icon, svg, typeIcon } from "./icons.js";
 import { openMenu } from "./menu.js";
 import { addCard, addCopies, after, before, bounds, connect, disconnect, find, freeSpot, inside, isArea, lines, pathOf, removeCards, route, snap, viewOf } from "./model.js";
-import { app, change, select, selectLine } from "./state.js";
+import { app, change, select, selectLine, titleOf } from "./state.js";
 
 const [SMALLEST, LARGEST] = [0.15, 2];
 /** How far the pointer moves before a press becomes a drag. */
@@ -33,7 +33,7 @@ const typeOf = (card) => app.types.get(card.type);
 
 function pills(title, cards, mark) {
   if (!cards.length) return null;
-  return [h("small", {}, title), h("div", { class: "pills" }, cards.map((card) => h("span", { class: "pill data" }, typeIcon(typeOf(card)), h("span", {}, card.name), mark)))];
+  return [h("small", {}, title), h("div", { class: "pills" }, cards.map((card) => h("span", { class: "pill data" }, typeIcon(typeOf(card)), h("span", {}, titleOf(card)), mark)))];
 }
 
 function badge(card) {
@@ -68,8 +68,8 @@ function drawCard(card) {
   const obstacle = app.obstacles.find((one) => one.card === card.id);
   return h(
     "div",
-    { class: `node ${type.kind}`, "aria-label": `${type.label}: ${card.name}` },
-    h("div", { class: "head" }, h("span", { class: "mark" }, typeIcon(type)), h("div", {}, h("small", {}, type.label), h("strong", {}, card.name || type.label), card.description ? h("p", {}, card.description) : null)),
+    { class: `node ${type.kind}`, "aria-label": `${type.label}: ${titleOf(card)}` },
+    h("div", { class: "head" }, h("span", { class: "mark" }, typeIcon(type)), h("div", {}, h("small", {}, type.label), h("strong", {}, titleOf(card)), card.description ? h("p", {}, card.description) : null)),
     ins || outs ? h("div", { class: "part" }, ins, outs) : null,
     controls,
     step ? h("div", { class: "foot-line" }, h("span", {}, card.direction || "Internal"), h("span", {}, card.runs_on || card.model || "")) : null,

@@ -12,7 +12,7 @@ const RUN_STATES = { queued: "waiting its turn", running: "running", needs_you: 
 let tab = "insights";
 const head = h("div", { class: "tabs-line" });
 const pane = h("div", { class: "pane" });
-export const activity = h("section", { class: "box", "aria-label": "Activity" }, h("header", {}, head), pane);
+export const activity = h("section", { class: "wf-box", "aria-label": "Activity" }, h("header", {}, head), pane);
 /** Suggestions and loose ends that were put aside, until the page is loaded again. */
 const aside = new Set();
 
@@ -70,7 +70,7 @@ function log() {
   pick.value = run?.id ?? "";
   if (!run) return [pick];
   const lines = run.log.map(({ at, level, text }) => h("div", { class: level }, h("time", {}, new Date(at).toLocaleTimeString("en-GB")), h("span", {}, text)));
-  return [pick, h("div", { class: "log", role: "log", tabindex: 0, "aria-live": isOver(run) ? "off" : "polite" }, lines)];
+  return [pick, h("div", { class: "wf-log", role: "log", tabindex: 0, "aria-live": isOver(run) ? "off" : "polite" }, lines)];
 }
 
 /* ---- Commands ---- */
@@ -122,12 +122,12 @@ export function drawActivity() {
   tabs(head, list, tab, showTab);
   if (tab === "commands" && shown === "commands") return;
   // Only follow the log if its end was in view, so that nobody loses the line they read
-  const old = pane.querySelector(".log");
+  const old = pane.querySelector(".wf-log");
   const [top, atEnd] = [old?.scrollTop ?? 0, !old || old.scrollHeight - old.scrollTop - old.clientHeight < 30];
   const from = pane.scrollTop;
   pane.replaceChildren(...PANES[tab]().flat().filter(Boolean));
   if (shown === tab) pane.scrollTop = from;
   shown = tab;
-  const now = pane.querySelector(".log");
+  const now = pane.querySelector(".wf-log");
   if (now) now.scrollTop = atEnd ? now.scrollHeight : top;
 }

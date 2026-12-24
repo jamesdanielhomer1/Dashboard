@@ -37,6 +37,9 @@ export const app = {
 };
 
 let drawAll = () => {};
+/** A card without a name goes by its type. */
+export const titleOf = (card) => card.name || (app.types.get(card.type)?.label ?? card.type);
+
 export const onChange = (draw) => (drawAll = draw);
 export const redraw = () => drawAll();
 
