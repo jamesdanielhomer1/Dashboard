@@ -29,6 +29,8 @@ use crate::{
 
 /// The program that runs one AI step. The Agents plugin brings it.
 const AGENTS: &str = "/usr/local/bin/mainlib-agents";
+/// The program that runs one render. The Blender plugin brings it.
+const BLENDER: &str = "/usr/local/bin/mainlib-blender";
 /// How much output of a program is kept. The end matters most, so the start goes first.
 const LONGEST_OUTPUT: usize = 128 * 1024;
 /// How long a program that was asked to end may take.
@@ -73,6 +75,7 @@ pub trait Steps: Send + Sync {
 pub struct Server {
     home: PathBuf,
     agents: PathBuf,
+    blender: PathBuf,
     /// Where programs are looked for. The tests put stand-ins there.
     path: OsString,
     /// The programs that are running, by the step that started them.
@@ -137,6 +140,7 @@ impl Server {
         Self {
             home: home.into(),
             agents: AGENTS.into(),
+            blender: BLENDER.into(),
             path: env::var_os("PATH").unwrap_or_default(),
             running: Mutex::default(),
         }
@@ -434,14 +438,6 @@ impl Server {
     }
 
     fn ai(&self, call: &Call) -> Outcome {
-        #[derive(Deserialize)]
-        struct Answer {
-            status: String,
-            #[serde(default)]
-            text: Option<String>,
-            #[serde(default)]
-            error: Option<String>,
-        }
         let card = &call.card;
         let mut request = json!({
             "kind": card.kind,
@@ -459,12 +455,35 @@ impl Server {
         // The Agents plugin keeps answers by id for good. Runs are numbered from 1 again if their
         // database is lost, so the id also says what was asked.
         request["id"] = json!(format!("{}-{}", call.key, version(&request.to_string())));
-        let mut command = self.start(&self.agents);
-        let output = self.program(
-            &call.key,
-            command.arg("step"),
-            &(request.to_string() + "\n"),
-        );
+        self.other_plugin(&call.key, &self.agents, "Agents", &request)
+    }
+
+    /// Renders with the Blender plugin, which has its own queue. If the step is stopped, the
+    /// plugin cancels the render by itself.
+    fn render(&self, call: &Call) -> Outcome {
+        let card = &call.card;
+        let mut options = card.settings.clone();
+        options.retain(|name, _| ["engine", "samples", "size"].contains(&name.as_str()));
+        let mut request = json!({ "project": text(card, "project"), "options": options });
+        if !text(card, "frames").is_empty() {
+            request["frames"] = json!(text(card, "frames"));
+        }
+        request["id"] = json!(format!("{}-{}", call.key, version(&request.to_string())));
+        self.other_plugin(&call.key, &self.blender, "Blender", &request)
+    }
+
+    /// Lets the program of another plugin do a step: one line of JSON in, one line out.
+    fn other_plugin(&self, key: &str, program: &Path, name: &str, request: &Value) -> Outcome {
+        #[derive(Deserialize)]
+        struct Answer {
+            status: String,
+            #[serde(default)]
+            text: Option<String>,
+            #[serde(default)]
+            error: Option<String>,
+        }
+        let mut command = self.start(program);
+        let output = self.program(key, command.arg("step"), &(request.to_string() + "\n"));
         // Other lines may be warnings; the answer is the last one
         let line = output
             .as_ref()
@@ -479,7 +498,7 @@ impl Server {
             Err(_) => Outcome::Failed(
                 output
                     .err()
-                    .unwrap_or("the Agents plugin gave no answer".into()),
+                    .unwrap_or(format!("the {name} plugin gave no answer")),
             ),
         }
     }
@@ -497,7 +516,7 @@ impl Steps for Server {
             _ if card.kind == Kind::Ai && !self.agents.is_file() => {
                 Some("this needs the Agents plugin".into())
             }
-            "render" => Some("this needs the Blender plugin, which does not exist yet".into()),
+            "render" if !self.blender.is_file() => Some("this needs the Blender plugin".into()),
             "hook" => Some("the dashboard cannot pass on calls from other services yet".into()),
             "chat" => Some("workflows cannot be reached from a chat yet".into()),
             "test" | "update" => needs("docker", "Docker"),
@@ -513,6 +532,7 @@ impl Steps for Server {
         }
         let result = match call.card.kind.as_str() {
             _ if call.card.is(Kind::Ai) => return self.ai(call),
+            "render" => return self.render(call),
             "logs" => self.logs(call),
             "index" => self.index(call),
             "check" => self.check(call),
@@ -666,6 +686,46 @@ mod tests {
             let outcome = server.run(&call("index", json!({ "folder": folder })));
             assert!(matches!(outcome, Outcome::Failed(_)));
         }
+    }
+
+    #[test]
+    fn renders_ask_the_blender_plugin() {
+        let home = temp_dir();
+        let mut server = Server::new(&home);
+        server.blender = home.join("blender");
+        let mut render = call("render", json!({ "project": "robot", "frames": " 1-48 " }));
+        assert_eq!(
+            server.run(&render),
+            Outcome::Failed("this needs the Blender plugin".into())
+        );
+        // A shell in place of the program runs the file "step", which keeps what it was asked
+        server.blender = "/bin/sh".into();
+        let done = "cat > asked; echo '{\"status\":\"done\",\"text\":\"48 pictures\"}'";
+        fs::write(home.join("step"), done).unwrap();
+        let asked = |call: &Call| -> Value {
+            assert_eq!(server.run(call), Outcome::Done("48 pictures".into()));
+            serde_json::from_str(&fs::read_to_string(home.join("asked")).unwrap()).unwrap()
+        };
+        let first = asked(&render);
+        assert_eq!(
+            (&first["project"], &first["frames"], &first["options"]),
+            (&json!("robot"), &json!("1-48"), &json!({}))
+        );
+        assert!(first["id"].as_str().unwrap().starts_with("1-a-1-"));
+        assert_eq!(first, asked(&render));
+
+        render.card.settings.insert("samples".into(), json!(8));
+        render.card.settings.remove("frames");
+        let second = asked(&render);
+        assert_ne!(first["id"], second["id"]);
+        assert_eq!(second["options"], json!({ "samples": 8 }));
+        assert_eq!(second["frames"], Value::Null);
+
+        fs::write(home.join("step"), "true").unwrap();
+        assert_eq!(
+            server.run(&render),
+            Outcome::Failed("the Blender plugin gave no answer".into())
+        );
     }
 
     #[test]

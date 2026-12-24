@@ -138,7 +138,7 @@ fn parse(text: &str) -> Result<Command, Refusal> {
 }
 
 /// The value of `name=value`, in the form that requests have.
-fn value_of(name: &str, value: &str) -> Result<Value, Refusal> {
+pub fn value_of(name: &str, value: &str) -> Result<Value, Refusal> {
     let bad = |words: &str| Err(Refusal::new(format!("{name} looks like {words}.")).field(name));
     let numbers = |by: char| -> Option<Vec<Value>> {
         value.split(by).map(|n| Some(json!(number(n)?))).collect()

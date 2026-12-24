@@ -10,11 +10,11 @@ use std::{
     time::Duration,
 };
 
-use plugin_kit::{By, Caller, Kind, Message};
+use plugin_kit::{By, Caller, Kind, Message, Refusal};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::files::Files;
+use crate::{commands::value_of, files::Files};
 
 const NOT_THERE: &str = "The Blender plugin does not run for this person. \
      An administrator can look at: sudo mainlib plugin list";
@@ -65,10 +65,28 @@ struct Step {
     /// The same id is the same job, so asking again after a restart does not render twice.
     id: String,
     project: String,
+    /// As in a command, such as "1-48", or as in a request. The same goes for the options.
     #[serde(default)]
     frames: Value,
     #[serde(default)]
     options: Map<String, Value>,
+}
+
+impl Step {
+    fn request(&self) -> Result<Value, Refusal> {
+        let read = |name: &str, value: &Value| match value.as_str() {
+            Some(text) => value_of(name, text),
+            None => Ok(value.clone()),
+        };
+        let options = self.options.iter();
+        let options: Map<_, _> = options
+            .map(|(name, value)| Ok((name.clone(), read(name, value)?)))
+            .collect::<Result<_, Refusal>>()?;
+        Ok(
+            json!({ "do": "render", "id": self.project, "frames": read("frames", &self.frames)?,
+            "options": options, "key": self.id, "held": true }),
+        )
+    }
 }
 
 /// `mainlib-blender step`: one render for a workflow. It reads JSON, waits for the job, and
@@ -111,9 +129,8 @@ fn perform(socket: &Path, step: &Step) -> Result<String, String> {
         }
         Err(NOT_THERE.into())
     };
-    let render = json!({ "do": "render", "id": step.project, "frames": step.frames,
-        "options": step.options, "key": step.id, "held": true });
-    let mut job = patient(&render)?;
+    let request = step.request().map_err(|refusal| refusal.error)?;
+    let mut job = patient(&request)?;
     let wait = json!({ "get": "wait", "id": job["id"] });
     loop {
         match job["status"].as_str() {
@@ -138,7 +155,7 @@ fn perform(socket: &Path, step: &Step) -> Result<String, String> {
 mod tests {
     use std::os::unix::net::UnixListener;
 
-    use plugin_kit::{Answer, Program, Refusal};
+    use plugin_kit::{Answer, Program};
     use std::sync::{Arc, Mutex};
 
     use super::*;
@@ -160,7 +177,8 @@ mod tests {
         let says = Arc::new(Says(Mutex::new(answers), Mutex::default()));
         let program = says.clone();
         thread::spawn(move || plugin_kit::serve(&listener, program));
-        let step = json!({ "id": "run-1", "project": "robot", "frames": [1, 2] });
+        let step = json!({ "id": "run-1", "project": "robot", "frames": "1-2",
+            "options": { "size": "640x360", "samples": 8, "engine": "cycles" } });
         let step = serde_json::from_value(step).unwrap();
         (perform(&socket, &step), says)
     }
@@ -177,7 +195,18 @@ mod tests {
         assert_eq!(asked[0].0.by.kind, Kind::Agent);
         assert_eq!(asked[0].1["key"], "run-1");
         assert_eq!(asked[0].1["held"], true);
+        assert_eq!(asked[0].1["frames"], json!([1, 2]));
+        let options = json!({ "size": [640, 360], "samples": 8, "engine": "cycles" });
+        assert_eq!(asked[0].1["options"], options);
         assert_eq!(asked[2].1, json!({ "get": "wait", "id": 7 }));
+    }
+
+    #[test]
+    fn a_step_with_odd_frames_asks_for_nothing() {
+        let step = json!({ "id": "run-1", "project": "robot", "frames": "all" });
+        let step = serde_json::from_value(step).unwrap();
+        let why = perform(Path::new("/no/such.sock"), &step).unwrap_err();
+        assert!(why.contains("frames"), "{why}");
     }
 
     #[test]
