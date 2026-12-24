@@ -93,8 +93,10 @@ pub const UPDATES_EVERY: Duration = Duration::from_secs(30);
 pub const UPDATES_ASKED_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// Time for one answer of a package manager.
 pub const UPDATES_TIME: Duration = Duration::from_secs(60);
-/// Notes about a package can come from the internet.
-pub const NOTES_TIME: Duration = Duration::from_secs(25);
+/// Notes about a package can come from the internet. The page waits a minute, which has room for
+/// two answers and for waiting until others have theirs.
+pub const NOTES_TIME: Duration = Duration::from_secs(20);
+pub const NOTES_WAIT: Duration = Duration::from_secs(15);
 pub const NOTES_AT_ONCE: usize = 2;
 pub const NOTES_KEPT: usize = 500;
 /// Letters of a description and of notes that are shown.

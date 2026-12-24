@@ -45,7 +45,7 @@ function changes(one) {
     if (!read.has(key)) {
       show.replaceChildren(h("p", { class: "muted", role: "status" }, "Fetching the notes of its makers."));
       try {
-        read.set(key, (await api("GET", `updates/notes?name=${encodeURIComponent(one.name)}`)).notes);
+        read.set(key, (await api("GET", `updates/notes?name=${encodeURIComponent(one.name)}`, undefined, 60_000)).notes);
       } catch (error) {
         const again = h("button", { class: "button small", onclick: () => (show.replaceChildren(), load()) }, "Try again");
         show.replaceChildren(h("p", { class: "bad" }, `${error.message} ${error.hint}`), again);

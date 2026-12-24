@@ -52,7 +52,9 @@ impl Manager for Dnf {
         format.push_str(&format!("%{{description}}{END}"));
         let format = format!("--queryformat={format}");
         // -C reads the lists that the server already has, and fetches nothing.
-        let args = ["-q", "-C", "repoquery", "--upgrades", &format];
+        // Some places keep every version. Only the newest one gets installed.
+        let latest = "--latest-limit=1";
+        let args = ["-q", "-C", "repoquery", "--upgrades", latest, &format];
         let found = ask("dnf", &args, defaults::UPDATES_TIME)?.good("dnf")?;
         let mut packages = upgrades(&found);
         if packages.is_empty() {
@@ -69,7 +71,7 @@ impl Manager for Dnf {
             let (name, _) = package.name.rsplit_once('.').unwrap_or_default();
             package.name = name.into();
         }
-        packages.dedup_by(|a, b| a.name == b.name && a.new == b.new);
+        merge(&mut packages);
         Ok(Waiting { packages, held: 0 })
     }
 
@@ -114,6 +116,15 @@ fn upgrades(found: &str) -> Vec<Package> {
     }
     packages.sort_by(|a, b| a.name.cmp(&b.name));
     packages
+}
+
+/// One entry for each name. It closes a security hole if any of them does.
+fn merge(packages: &mut Vec<Package>) {
+    packages.dedup_by(|next, kept| {
+        let same = next.name == kept.name;
+        kept.security |= same && next.security;
+        same
+    });
 }
 
 /// Adds what is installed now, and which of them close a security hole.
@@ -184,6 +195,23 @@ mod tests {
     /// Version 4 begins a new line after each package, and version 5 does not.
     const FOUND: &str = "hello-tool\x1fnoarch\x1f1.2-1\x1f5789\x1fhttps://example.org\x1fSays hello\x1fA small tool\nthat says hello.\n\nAnother part.\x1e
 bash\x1fx86_64\x1f0:5.3-2\x1f\x1f\x1fA shell\x1f\x1e\n";
+
+    #[test]
+    fn two_kinds_of_one_package_are_one_update() {
+        let one = |name: &str, new: &str, security| Package {
+            name: name.into(),
+            new: new.into(),
+            security,
+            ..Package::default()
+        };
+        let mut packages = vec![
+            one("bash", "2", false),
+            one("glibc", "3", false),
+            one("glibc", "4", true),
+        ];
+        merge(&mut packages);
+        assert_eq!(packages, [one("bash", "2", false), one("glibc", "3", true)]);
+    }
 
     #[test]
     fn reads_what_waits() {

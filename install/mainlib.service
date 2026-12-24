@@ -29,7 +29,8 @@ ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
-ProtectKernelModules=yes
+# ProtectKernelModules= stays off: it hides which Linux versions are installed, which says whether
+# a restart is needed. What else it does is done by the lines above and below.
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes

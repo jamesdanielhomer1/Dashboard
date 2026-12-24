@@ -14,6 +14,8 @@ test("says how long something has been the way it is", () => {
 });
 
 test("says nothing when that is not known", () => {
+  assert.equal(words("paused"), "");
+  assert.equal(words("unknown"), "");
   assert.equal(words("running", 0), "");
   assert.equal(timeOf({ kind: "service", of: "gone", state: "running" }, feed, HOUR), "");
   assert.equal(timeOf({ state: "running" }, feed, HOUR), "");

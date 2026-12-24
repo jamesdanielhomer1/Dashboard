@@ -67,3 +67,28 @@ async fn notes_are_only_for_packages_that_wait() {
         assert_eq!(ask(name).await.0, 404, "{name}");
     }
 }
+
+#[tokio::test]
+async fn an_agent_gets_the_package_even_without_its_notes() {
+    let site = site().await;
+    let cookie = site.cookie("alex").await;
+    let ask = async || {
+        let sent = request(
+            "POST",
+            "/api/commands",
+            &cookie,
+            r#"{"text":"get update nano"}"#,
+        );
+        site.send(sent).await.1
+    };
+    let answer = ask().await;
+    assert_eq!(
+        (&answer["thing"]["new"], &answer["changes"]),
+        (&json!("2"), &Value::Null)
+    );
+    assert_eq!(answer["changes_error"], "this package manager is not known");
+    know(&site, "2", Some("Fixes a crash."));
+    let answer = ask().await;
+    assert_eq!(answer["changes"], "Fixes a crash.");
+    assert!(answer["changes_error"].is_null());
+}

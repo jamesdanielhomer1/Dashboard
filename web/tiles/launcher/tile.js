@@ -11,12 +11,14 @@ const FILE = "/etc/mainlib/services.yaml";
 /** One or two letters to know it by. */
 export const lettersOf = ({ icon, name }) => icon ?? name.slice(0, 2);
 
-/** "Up 3d 4h", or how long it has been anything else. */
+const WORDS = { running: "Up", healthy: "Up", unhealthy: "Up", starting: "Starting for", stopped: "Off for", failed: "Off for", finished: "Finished" };
+
+/** "Up 3d 4h". Nothing if the server does not know, such as how long a container is paused. */
 export function timeOf({ kind, of, state }, feed, now) {
   const since = kind && find(feed, `${kind}:${of}`)?.since;
   if (!since || now < since) return "";
-  const words = { running: "Up", healthy: "Up", unhealthy: "Up", stopped: "Off for", failed: "Off for", finished: "Finished" }[state] ?? `${state[0].toUpperCase()}${state.slice(1)} for`;
-  return `${words} ${duration(now - since)}${state === "finished" ? " ago" : ""}`;
+  if (!WORDS[state]) return "";
+  return `${WORDS[state]} ${duration(now - since)}${state === "finished" ? " ago" : ""}`;
 }
 
 function row(item, page) {

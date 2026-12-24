@@ -76,7 +76,14 @@ pub async fn get(app: &App, caller: &Caller, line: &Line) -> Answer {
     };
     let mut answer = json!({ "thing": thing });
     if kind.trim_end_matches('s') == "update" {
-        answer["changes"] = updates::notes(app, name).await?;
+        // The rest is known without them.
+        match updates::notes(app, name).await {
+            Ok(notes) => answer["changes"] = notes,
+            Err(error) => {
+                answer["changes"] = Value::Null;
+                answer["changes_error"] = error.body["hint"].clone();
+            }
+        }
     }
     if let Some((kind, name)) = actions::parse_thing(&format!("{kind}:{name}")) {
         answer["actions"] = actions::offers(app, caller.asker.uid, kind, name).await?;

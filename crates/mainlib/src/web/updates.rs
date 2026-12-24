@@ -41,7 +41,11 @@ pub async fn notes(app: &App, name: &str) -> Result<Value, ApiError> {
     if let Some(known) = app.notes.known.lock().unwrap().get(&key) {
         return Ok(json!(known));
     }
-    let _room = app.notes.room.acquire().await;
+    let room = tokio::time::timeout(defaults::NOTES_WAIT, app.notes.room.acquire()).await;
+    let _room = room.map_err(|_| {
+        let words = "Others are being fetched already.";
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, words).hint("Try again in a moment.")
+    })?;
     let manager = details["manager"].as_str().unwrap_or_default().to_string();
     let found = tokio::task::spawn_blocking(move || updates::notes(&manager, &package)).await;
     let found = found.map_err(|error| error.to_string()).flatten();

@@ -115,9 +115,10 @@ export function createGrid(main, page) {
     holder.addEventListener("click", (event) => {
       const click = !edit && openTile(L.placeOf(root, id))?.on_click;
       // What can be used in a tile keeps its own clicks.
-      const own = event.target.closest("a, button, input, select, textarea, summary, tr, [tabindex]");
-      const free = !own || own === holder || !holder.contains(own);
-      if (click && free && getSelection().isCollapsed) page.follow(click, id);
+      // The path also knows what is gone by now, because pressing it drew the tile again.
+      const path = event.composedPath();
+      const own = path.slice(0, path.indexOf(holder)).some((el) => el.matches?.("a, button, input, select, textarea, label, summary, tr"));
+      if (click && !own && getSelection().isCollapsed) page.follow(click, id);
     });
     const it = { id, el, head, note, holder, status: h("span", { class: "fault" }), tile: null, signature: "" };
     shown.set(id, it);
