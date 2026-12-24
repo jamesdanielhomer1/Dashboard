@@ -234,7 +234,7 @@ fn relay(mut journal: Command, one_service: bool, mut stream: &UnixStream) {
             for line in BufReader::new(notes.unwrap()).lines().map_while(Result::ok) {
                 if logs::sees_nothing(&line) {
                     // It stops at once, and would do so again until the person signs in anew.
-                    let _ = say(&Line::end("There are no lines of your own."));
+                    let _ = say(&Line::end(logs::NOTHING));
                 } else if let Some(note) = logs::journal_note(&line) {
                     let _ = say(&Line::note(note));
                 }
@@ -383,7 +383,8 @@ mod tests {
         work.join().unwrap();
         // Said once, and the page does not ask again.
         assert_eq!(lines.len(), 1);
-        assert!(serde_json::from_str::<Line>(&lines[0]).unwrap().end);
+        let last: Line = serde_json::from_str(&lines[0]).unwrap();
+        assert!(last.end && last.text.contains("group systemd-journal"));
         let (ours, theirs) = UnixStream::pair().unwrap();
         relay(Command::new("/no/such/program"), true, &theirs);
         drop(theirs);

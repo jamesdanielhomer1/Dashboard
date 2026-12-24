@@ -307,6 +307,16 @@ mod tests {
     }
 
     #[test]
+    fn a_person_is_named_as_linux_names_them() {
+        let allow = find("person.allow").unwrap();
+        assert!(allow.takes("ann.b"));
+        // A unit may be called this, a person may not.
+        for name in ["a:b", "-a", ""] {
+            assert!(!allow.takes(name), "{name}");
+        }
+    }
+
+    #[test]
     fn what_changes_nothing_says_why() {
         let why = |name, state, boot| find(name).unwrap().pointless("films", state, boot);
         assert_eq!(why("container.start", "stopped", ""), None);
@@ -383,6 +393,9 @@ mod tests {
             ("container.pause", "freezes"),
             ("service.disable", "keeps running now"),
             ("server.reboot", "comes back"),
+            ("plugin.off", "stops for everyone"),
+            ("plugin.remove", "goes away for everyone"),
+            ("person.refuse", "is signed out"),
         ] {
             assert!(warning(op, "x").unwrap().contains(words), "{op}");
         }

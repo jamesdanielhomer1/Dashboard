@@ -122,6 +122,9 @@ pub fn journal_note(text: &str) -> Option<&str> {
     (!text.is_empty() && !known.iter().any(|start| text.starts_with(start))).then_some(text)
 }
 
+/// Said when a person has no lines of their own, and may not read those of others.
+pub const NOTHING: &str = "There are no lines of your own. To see all of them, an administrator can add you to the group systemd-journal; then sign in again.";
+
 /// Whether `journalctl` says that it found nothing that this person may read, and stops.
 pub fn sees_nothing(text: &str) -> bool {
     text.contains("No journal files were opened")
