@@ -194,6 +194,16 @@ mod tests {
         assert!(error.contains("Put Blender in /opt"), "{error}");
     }
 
+    #[test]
+    fn a_new_version_of_blender_is_noticed() {
+        let program = temp_dir().join("blender");
+        fs::write(&program, "one").unwrap();
+        let before = mark(&program);
+        assert_eq!(before, mark(&program));
+        fs::write(&program, "another").unwrap();
+        assert_ne!(before, mark(&program));
+    }
+
     fn learned(reports: &[Value]) -> (Ability, Option<String>) {
         let (mut ability, mut trying) = (Ability::default(), None);
         for report in reports {
@@ -213,11 +223,15 @@ mod tests {
             works("cpu"),
             trying("OPTIX"),
             works("OPTIX"),
+            trying("HIP"),
+            works("HIP"),
+            trying("cpu"),
+            works("cpu"),
             trying("CUDA"),
         ]);
         assert_eq!(left.as_deref(), Some("CUDA"));
         let kinds: Vec<_> = ability.devices.iter().map(|d| d.kind.as_str()).collect();
-        assert_eq!(kinds, ["OPTIX", "cpu"]);
+        assert_eq!(kinds, ["OPTIX", "HIP", "cpu", "cpu"]);
         assert!(!ability.is_too_old());
         for (version, old) in [
             ("4.1.9", true),

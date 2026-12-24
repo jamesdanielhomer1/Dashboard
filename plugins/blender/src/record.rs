@@ -439,6 +439,11 @@ pub mod tests {
             (json!({"change": "add", "shape": "cube"}), "Add cube"),
             (json!({"change": "set", "object": "A"}), "Change A"),
             (json!({"change": "delete", "object": "A"}), "Delete A"),
+            (json!({"change": "duplicate", "object": "A"}), "Duplicate A"),
+            (
+                json!({"change": "use-camera", "object": "A"}),
+                "Use A as the camera",
+            ),
         ] {
             edit.content = json!([change]);
             assert_eq!(edit.words(), words);
@@ -462,6 +467,8 @@ pub mod tests {
             (json!({"scale": 101}), "scale"),
             (json!({"samples": 0}), "samples"),
             (json!({"samples": 1.5}), "samples"),
+            (json!({"device": "abacus"}), "device"),
+            (json!({"format": "bmp"}), "format"),
             (json!({"denoise": "yes"}), "denoise"),
             (json!({"output": "/etc"}), "output"),
         ] {
@@ -493,6 +500,10 @@ pub mod tests {
             {"change": "add", "shape": "sun"},
             {"change": "key", "object": "A", "frame": 0},
             {"change": "frames", "end": 9},
+            {"change": "delete", "object": "A"},
+            {"change": "duplicate", "object": "A"},
+            {"change": "clear-keys", "object": "A"},
+            {"change": "use-camera", "object": "A".repeat(255)},
         ]);
         check_changes(&good).unwrap();
         for bad in [
@@ -508,9 +519,21 @@ pub mod tests {
             json!([{"change": "add", "shape": "teapot"}]),
             json!([{"change": "delete", "object": "A", "location": [0, 0, 0]}]),
             json!([{"change": "key", "object": "A"}]),
+            json!([{"change": "key", "object": "A", "frame": -1}]),
+            json!([{"change": "frames", "end": 2_000_000}]),
+            json!([{"change": "set", "object": "A".repeat(256)}]),
+            json!([{"change": "set", "object": "A\nB"}]),
+            json!([{"change": "set", "object": "A", "material": 1}]),
+            json!([{"change": "set", "object": "A", "metallic": 1.1}]),
+            json!([{"change": "set", "object": "A", "roughness": -0.1}]),
+            json!([{"change": "set", "object": "A", "glow": -1}]),
+            json!([{"change": "set", "object": "A", "power": -1}]),
+            json!([{"change": "set", "object": "A", "lens": 0}]),
         ] {
             assert!(check_changes(&bad).is_err(), "{bad}");
         }
+        let most = vec![json!({"change": "frames"}); MOST_CHANGES];
+        check_changes(&most.into()).unwrap();
         let many = vec![json!({"change": "frames"}); MOST_CHANGES + 1];
         assert!(check_changes(&many.into()).is_err());
     }
