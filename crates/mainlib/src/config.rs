@@ -293,4 +293,16 @@ mod tests {
         fs::write(dir.join("config.yaml"), "allowed_users: [root]").unwrap();
         assert!(LiveConfig::load(&dir.join("config.yaml"), &dir).is_err());
     }
+
+    #[test]
+    fn the_line_of_a_mistake_is_named_once() {
+        for text in [
+            GOOD.replace("127.0.0.1:8443", "everywhere"),
+            format!("{GOOD}alowed_users: [root]\n"),
+            format!("{GOOD}names: [\n"),
+        ] {
+            let error = Config::parse(&text).unwrap_err().to_lowercase();
+            assert_eq!(error.matches("line ").count(), 1, "{error}");
+        }
+    }
 }

@@ -203,6 +203,7 @@ fn an_agent_answers_and_remembers_what_it_cost() {
         agent["cost"]
     );
     let args = place.file("args");
+    assert!(args.contains("-p --output-format stream-json --verbose --include-partial-messages"));
     let lines: Vec<_> = args.lines().filter(|l| l.contains("--model")).collect();
     assert!(lines[0].contains("--session-id") && lines[0].contains("--max-budget-usd 5.0000"));
     assert!(lines[1].contains("--resume") && lines[1].contains("--max-budget-usd 4.9000"));
@@ -645,6 +646,14 @@ fn folders_and_tiles_tell_what_is_there() {
     assert_eq!(about(&place)["trusted"], true);
     let offered = place.ok(json!({ "get": "folders", "folder": format!("{folder}/s") }));
     assert_eq!(offered["folders"], json!([format!("{folder}/src")]));
+    fs::create_dir(place.project.join(".hidden")).unwrap();
+    fs::write(place.project.join("a-file"), "").unwrap();
+    let inside = |typed: &str| {
+        let typed = format!("{folder}/{typed}");
+        place.ok(json!({ "get": "folders", "folder": typed }))["folders"].clone()
+    };
+    assert_eq!(inside(""), json!([format!("{folder}/src")]));
+    assert_eq!(inside(".h"), json!([format!("{folder}/.hidden")]));
 
     let id = place.start("wait here", false);
     place.works(&id);
@@ -665,6 +674,16 @@ fn folders_and_tiles_tell_what_is_there() {
         (Some(50), Some(id.as_str()))
     );
     assert_eq!(tile["tasks"][0]["status"], "done");
+    let one = |agent: &str| place.ok(json!({ "tile": "task", "settings": { "agent": agent } }));
+    assert_eq!(
+        (&one("")["open"], &one(&id)["open"]),
+        (&json!(id), &json!(id))
+    );
+    place.ok(json!({ "do": "step-skip", "id": id, "step": "s2", "on": true }));
+    let left = one("");
+    assert_eq!(left["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(left["progress"], 100);
+    place.ok(json!({ "do": "step-skip", "id": id, "step": "s2", "on": false }));
     let all = place.ok(json!({ "tile": "state", "settings": {} }));
     assert_eq!(all["tasks"][0]["status"], "running");
     let other = place.ok(json!({ "tile": "task", "settings": { "agent": "zzz" } }));

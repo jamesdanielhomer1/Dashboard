@@ -140,6 +140,12 @@ pub fn output_args() -> Vec<String> {
     args.map(String::from).to_vec()
 }
 
+/// What the program must not take over from this one: other accounts, and systemd's sockets.
+fn stays_out(variable: &str) -> bool {
+    let starts = ["CLAUDE", "ANTHROPIC", "LISTEN_"];
+    starts.iter().any(|start| variable.starts_with(start))
+}
+
 /// Claude's program with a clean environment and the right account: the person's key, or
 /// their own server for a local model.
 pub fn command(
@@ -151,11 +157,7 @@ pub fn command(
 ) -> Result<Command, String> {
     let mut command = Command::new(program);
     for (name, _) in env::vars_os() {
-        let text = name.to_string_lossy();
-        if text.starts_with("CLAUDE")
-            || text.starts_with("ANTHROPIC")
-            || text.starts_with("LISTEN_")
-        {
+        if stays_out(&name.to_string_lossy()) {
             command.env_remove(&name);
         }
     }
@@ -299,5 +301,13 @@ mod tests {
         fs::set_permissions(dir.join("b/claude"), fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(find(&path), Some(dir.join("b/claude")));
         assert!(persons_path(Path::new("/home/alex")).ends_with("/home/alex/.local/bin"));
+    }
+
+    #[test]
+    fn other_accounts_stay_out() {
+        for name in ["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "LISTEN_FDS"] {
+            assert!(stays_out(name), "{name}");
+        }
+        assert!(!stays_out("LANG") && !stays_out("MY_CLAUDE"));
     }
 }

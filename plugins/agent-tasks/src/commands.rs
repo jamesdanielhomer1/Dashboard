@@ -278,6 +278,10 @@ mod tests {
             "step-skip id=a1 step=s2 on=false",
             json!({ "do": "step-skip", "id": "a1", "step": "s2", "on": false }),
         );
+        is(
+            "trust folder=C:\\a on=yes",
+            json!({ "do": "trust", "folder": "C:\\a", "on": true }),
+        );
         is("chats find=\"\"", json!({ "get": "chats", "find": "" }));
     }
 

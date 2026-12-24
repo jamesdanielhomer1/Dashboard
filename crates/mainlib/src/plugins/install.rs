@@ -734,4 +734,52 @@ mod tests {
                 .contains("already has")
         );
     }
+
+    #[test]
+    fn a_person_reads_what_a_plugin_does_before_they_agree() {
+        let has = |text: &str, all: &[&str]| {
+            for words in all {
+                assert!(text.contains(words), "no {words:?} in {text}");
+            }
+        };
+        let people = ["alex".to_string(), "sam".to_string()];
+        let old = Manifest::parse(GOOD).unwrap();
+        let text = review(&old, &people, None);
+        has(
+            &text,
+            &["Notes 1.0.0: Keeps notes", "For: alex, sam", "Adds a tab"],
+        );
+        has(
+            &text,
+            &["Adds the tile notes/last", "Runs the program mainlib-notes"],
+        );
+        has(&text, &["from its first use", "cannot use the network"]);
+        assert!(!text.contains("starts again"));
+
+        let new = GOOD.replace(
+            "version: 1.0.0",
+            "version: 1.1.0\nalways: true\nnetwork: true",
+        );
+        let text = review(&Manifest::parse(&new).unwrap(), &people, Some(&old));
+        has(&text, &["Update Notes from 1.0.0 to 1.1.0", "all the time"]);
+        has(&text, &["may use the network", "starts again"]);
+    }
+
+    #[test]
+    fn help_and_mistakes_explain_the_commands() {
+        let server = Server::new();
+        assert_eq!(server.run("help").unwrap(), HELP);
+        let nothing = command(
+            &[],
+            &server.places,
+            &Outside {
+                systemctl: &|_| Ok(()),
+                uid_of: &|_| None,
+                agrees: &|_| false,
+            },
+            None,
+        );
+        assert_eq!(nothing.unwrap(), HELP);
+        assert!(server.run("dance").unwrap_err().contains(HELP));
+    }
 }
