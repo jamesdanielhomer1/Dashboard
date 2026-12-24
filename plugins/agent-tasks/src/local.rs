@@ -308,7 +308,7 @@ mod tests {
         let here = model("m", &format!("http://localhost:{port}"));
         assert_eq!(address(&here).unwrap(), format!("http://127.0.0.1:{port}"));
         assert_eq!(is_there(&here), Ok(()));
-        drop(server);
+        crate::testing::close(server);
         assert!(is_there(&here).unwrap_err().contains("Nothing answers"));
     }
 

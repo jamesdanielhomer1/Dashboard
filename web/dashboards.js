@@ -2,7 +2,9 @@
 // mode. The dashboards are files on the server, which others may change at the same time.
 
 import { accountButton } from "./account.js";
+import { createDesk, openCommands } from "./agents.js";
 import { api } from "./api.js";
+import { act } from "./doing.js";
 import { ask, askText, h, icon, openDialog, setText, toast } from "./dom.js";
 import { startEditor } from "./editor.js";
 import { duration } from "./format.js";
@@ -10,13 +12,21 @@ import { createGrid } from "./grid.js";
 import * as L from "./layout.js";
 import { connect, Feed } from "./live.js";
 import { createFrames, openPlugins, plugins, readPlugins } from "./plugins.js";
-import { ACTIVE_EVERY, FILES_EVERY } from "./settings.js";
+import { entriesOf, openSearch } from "./search.js";
+import { ACTIVE_EVERY, EDITING_EVERY, FILES_EVERY } from "./settings.js";
 import { modeButton, openThemes, useTheme } from "./theme.js";
+import { KIND_NAMES, split } from "./things.js";
+import { startTile, titleOf } from "./tiles/frame.js";
+import { closeTerminals } from "./tiles/terminal/tile.js";
 
 const KEYS = [
+  ["/ or Ctrl K", "Search. Enter opens the web page of a service"],
   ["1 to 9", "Open a dashboard or plugin"],
   ["P", "Plugins"],
   ["E", "Start or finish editing"],
+  ["C", "Commands"],
+  ["T", "A terminal"],
+  ["Shift Escape", "Leave a terminal"],
   ["Z", "Show one tile in full screen, or all again"],
   ["Escape", "Leave full screen, or close the panel"],
   ["Arrows", "While editing: go to another tile, or move the edge you are on"],
@@ -50,26 +60,47 @@ export function showDashboards(root, server, ended) {
   const nav = h("nav", { "aria-label": "Dashboards" });
   const bar = h("div", { class: "editbar", role: "toolbar", "aria-label": "Editing", hidden: true });
   const notices = h("div", { class: "notices", role: "status" });
+  const requests = h("div", { class: "requests", role: "region", "aria-label": "Requests of agents" });
   const main = h("main");
   const aside = h("aside", { hidden: true });
   const link = h("span", { role: "status" });
   const up = h("span");
   const pen = h("button", { class: "button", "aria-label": "Edit", onclick: () => edit() }, icon("pen"), h("span", {}, "Edit"));
+  const find = h("button", { class: "button square", "aria-label": "Search", title: "Search (/)", onclick: search }, icon("search"));
+  const commands = h("button", { class: "button square", "aria-label": "Commands", title: "Commands (C)", onclick: () => openCommands(feed.desk) }, icon("bolt"));
   const look = h("button", { class: "button square", "aria-label": "Look", title: "Look", onclick: themes }, icon("brush"));
   const frames = createFrames(server.user, byNumber);
   root.replaceChildren(
     h(
       "div",
       { class: "shell" },
-      h("header", { class: "top" }, nav, h("div", { class: "right" }, pen, look, modeButton(() => (update(), frames.relook())), accountButton(server, ended))),
+      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, pen, commands, look, modeButton(() => (update(), frames.relook())), accountButton(server, ended))),
       bar,
       notices,
+      requests,
       h("div", { class: "middle" }, main, frames.el, aside),
       h("footer", { class: "foot" }, h("span", {}, `${server.user}@${server.system.hostname}`), up, h("button", { onclick: openPlugins }, "Plugins"), h("button", { onclick: showKeys }, "Keys"), link),
     ),
   );
-  const grid = createGrid(main, { feed, server, stale, openPlugin: (id, what) => goPlugin(id, what) });
+  /** What the tiles share. Selecting a thing in one tile shows it in others. */
+  const page = {
+    feed,
+    server,
+    stale,
+    picked: null,
+    pick(of) {
+      page.picked = of;
+      grid.update();
+    },
+    /** Says that someone is there, for what keeps its keys to itself. */
+    active: () => active(),
+    openTerminal,
+    openPlugin: (id, what) => goPlugin(id, what),
+  };
+  const grid = createGrid(main, page);
   const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
+
+  const desk = createDesk(requests, feed, (id) => leaveFor(id));
 
   /* ----- the files ----- */
 
@@ -147,6 +178,7 @@ export function showDashboards(root, server, ended) {
     if (unreachable === words) return;
     unreachable = words;
     editor?.stop(true);
+    if (editor) sayEditing(null);
     editor = null;
     list = { dashboards: [], themes: [], theme: null, ignored: [] };
     show({ id: "", version: "", ...error.body.overview });
@@ -377,11 +409,76 @@ export function showDashboards(root, server, ended) {
     openThemes(list, (answer) => (answer ? take(answer) : refresh()));
   }
 
+  /* ----- search ----- */
+
+  function search() {
+    const commands = () => [
+      ...list.dashboards.map((d) => ({ name: d.name, about: "Dashboard", run: () => leaveFor(d.id) })),
+      ...(here && !unreachable && !editor ? [{ name: "Edit this dashboard", run: edit }] : []),
+      ...(unreachable ? [] : [{ name: "New dashboard", run: create }, { name: "Look and themes", run: themes }]),
+      { name: "Log of everything", about: "Log", run: () => openThing("all") },
+      { name: "Log of the kernel", about: "Log", run: () => openThing("kernel") },
+      { name: "Commands", about: "What agents can send, typed by hand", run: () => openCommands(feed.desk) },
+      ...(server.terminal ? [{ name: "Terminal", about: "A shell on this server", run: () => openTerminal() }] : []),
+      { name: "Restart the server", about: "Asks first", run: () => actOn("server", "server.reboot") },
+      { name: "Shut down the server", about: "Asks first", run: () => actOn("server", "server.shutdown") },
+      { name: "Keys", about: "What each key does", run: showKeys },
+    ];
+    openSearch(() => entriesOf(feed, openThing, commands(), undefined, (of) => actOn(of, `${split(of)[0]}.start`)));
+  }
+
+  /** One thing or one log in a window, for when no tile shows it. Tiles that follow the selection go along. */
+  function openThing(of) {
+    const [kind, name] = split(of);
+    if (name) page.pick(of);
+    const tiles = [
+      ...(name ? [startTile({ type: "detail", of }, page)] : []),
+      ...(kind === "pool" || kind === "drive" ? [] : [startTile({ type: "logs", source: of }, page)]),
+    ];
+    const { dialog } = openDialog(name ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), () => h("div", { class: "thing" }, tiles.map((tile) => tile.el)), { wide: true });
+    const timer = setInterval(() => tiles.forEach((tile) => tile.update()), 1000);
+    dialog.addEventListener("close", () => {
+      clearInterval(timer);
+      for (const tile of tiles) tile.stop();
+    });
+  }
+
+  /** Runs an action from the search box, after asking the server what it means. */
+  async function actOn(of, op) {
+    try {
+      const { actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`);
+      const offer = actions.find((one) => one.op === op);
+      if (offer.why) toast(offer.why);
+      else await act({ ...offer, target: split(of)[1] ?? "" });
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  /** A terminal in a window. Closing the window keeps the shell for the next time. */
+  function openTerminal(container = "") {
+    const tile = startTile({ type: "terminal", start: true, ...(container ? { container } : {}) }, page);
+    const { dialog } = openDialog(container ? `Terminal in ${container}` : "Terminal", () => h("div", { class: "thing terminal-window" }, tile.el), { wide: true });
+    // Escape belongs to the shell while someone types there.
+    dialog.addEventListener("cancel", (event) => document.activeElement?.matches(".keys-in") && event.preventDefault());
+    dialog.addEventListener("close", () => tile.stop());
+  }
+
   /* ----- editing ----- */
+
+  /** Tells the server that someone edits, so that agents wait. */
+  let editing = null;
+  function sayEditing(id) {
+    clearInterval(editing);
+    editing = id && setInterval(() => sayEditing(id), EDITING_EVERY);
+    api("PUT", "editing", { dashboard: id }).catch(() => {});
+  }
 
   function edit() {
     if (editor || !here || plugin || unreachable) return;
+    sayEditing(here.id);
     editor = startEditor(here, {
+      feed,
       grid,
       bar,
       aside,
@@ -401,6 +498,7 @@ export function showDashboards(root, server, ended) {
     if (!editor) return;
     editor.stop();
     editor = null;
+    sayEditing(null);
     drawTabs();
   }
 
@@ -425,6 +523,7 @@ export function showDashboards(root, server, ended) {
 
   function update() {
     drawNotices();
+    if (feed.desk) desk.take(feed.desk);
     setText(link, feed.last === 0 ? "Connecting" : stale() ? "Connection lost, trying again" : "Live");
     link.className = stale() ? "lost" : "live";
     const { started } = server.system;
@@ -471,6 +570,13 @@ export function showDashboards(root, server, ended) {
   for (const sign of signs) addEventListener(sign, active, { passive: true });
 
   async function keys(event) {
+    const typing = event.target.matches?.("input, select, textarea");
+    const wantsSearch = event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey) && !event.altKey;
+    if ((wantsSearch || (event.key === "/" && !typing)) && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      search();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
     if (document.querySelector("dialog[open]") || event.target.matches?.("input, select, textarea")) {
       if (event.key === "Escape" && editor && !document.querySelector("dialog[open]")) editor.escape();
@@ -481,6 +587,13 @@ export function showDashboards(root, server, ended) {
       if (grid.zoomed) grid.zoom();
       else editor?.escape();
     } else if (key === "z" && !editor) grid.zoom();
+    else if (key === "c" && !editor) {
+      event.preventDefault();
+      openCommands(feed.desk);
+    } else if (key === "t" && !editor && server.terminal) {
+      event.preventDefault();
+      openTerminal();
+    }
     else if (key === "e") {
       event.preventDefault();
       if (!editor) edit();
@@ -515,9 +628,11 @@ export function showDashboards(root, server, ended) {
     removeEventListener("keydown", keys);
     removeEventListener("popstate", moved);
     editor?.stop(true);
+    clearInterval(editing);
     grid.stop();
     frames.stop();
     for (const dialog of document.querySelectorAll("dialog")) dialog.close();
+    closeTerminals();
     useTheme(null);
   };
 }

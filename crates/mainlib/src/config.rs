@@ -9,7 +9,7 @@ use std::{
     time::SystemTime,
 };
 
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::Deserialize;
 
 use crate::defaults;
 
@@ -28,29 +28,23 @@ pub struct Config {
     /// Other names people use to open the dashboard, such as `dash.example.com`.
     #[serde(default)]
     pub names: Vec<String>,
+    /// Whether people can open a terminal.
+    #[serde(default = "yes")]
+    pub terminal: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn session_minutes() -> u64 {
     defaults::SESSION_MINUTES
 }
 
-/// Reads YAML text. The error is one plain sentence, with the line if known.
-pub fn parse_yaml<T: DeserializeOwned>(text: &str) -> Result<T, String> {
-    serde_saphyr::from_str(text).map_err(|error| {
-        let error = error.without_snippet();
-        let message = error.to_string();
-        let message = message.lines().next().unwrap_or_default();
-        match error.location() {
-            Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
-            _ => message.to_string(),
-        }
-    })
-}
-
 impl Config {
     /// Reads and checks YAML text. The error is one plain sentence, with the line if known.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self = parse_yaml(text)?;
+        let config: Self = from_yaml(text)?;
         config.check()?;
         Ok(config)
     }
@@ -87,6 +81,19 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// Reads YAML text. The error is one plain sentence, with the line if known.
+pub fn from_yaml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
+    serde_saphyr::from_str(text).map_err(|error| {
+        let error = error.without_snippet();
+        let message = error.to_string();
+        let message = message.lines().next().unwrap_or_default();
+        match error.location() {
+            Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
+            _ => message.to_string(),
+        }
+    })
 }
 
 /// Whether Linux refuses to open both. `0.0.0.0` is every IPv4 address, `[::]` every address.
@@ -303,6 +310,19 @@ mod tests {
         ] {
             let error = Config::parse(&text).unwrap_err().to_lowercase();
             assert_eq!(error.matches("line ").count(), 1, "{error}");
+        }
+    }
+
+    #[test]
+    fn a_line_is_named_once() {
+        for text in [
+            "version: 1\nnope: 2\n",
+            "version: 1\nlisten: [\n",
+            "version: x\n",
+        ] {
+            let error = Config::parse(text).unwrap_err();
+            let named = error.to_lowercase().matches("line ").count();
+            assert_eq!(named, 1, "{error}");
         }
     }
 }

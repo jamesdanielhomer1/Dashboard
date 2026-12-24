@@ -10,27 +10,38 @@ use std::{
 
 use axum_server::tls_rustls::RustlsConfig;
 use mainlib::{
+    act,
+    agents::{self, Agents},
     cert,
     config::{Config, LiveConfig},
     dashboards::{self, files::Kind},
-    defaults, helper,
+    defaults,
+    helper::{self, HelperClient},
     hub::Hub,
+    people,
     plugins::{
         install,
         live::{Places, Plugins},
     },
+    runs,
     session::{self, SessionClient},
     sources,
     store::Store,
-    system,
-    web::{self, App},
+    system, tool, watch,
+    web::{self, App, Ways},
 };
 
 const HELP: &str = "Dashboard for one Linux server.
 
   mainlib web                 run the web service (systemd starts this)
   mainlib helper              answer one request as root (systemd starts this)
+  mainlib watch               look at containers and drives as root (systemd starts this)
   mainlib session             look after one person's dashboards (systemd starts this)
+  mainlib act                 do things as one person (systemd starts this)
+  mainlib run COMMAND...      send a command, for agents; its key is in MAINLIB_KEY.
+                              With - at the end, more lines come from standard input
+  mainlib mcp                 the same for agents that speak MCP
+  mainlib agent list          who has a key. Also, as root: add NAME, key NAME, remove NAME
   mainlib check-config        say whether the settings file is right
   mainlib addresses           list the addresses in the settings file
   mainlib make-cert NAME...   make an HTTPS certificate for these names and addresses
@@ -42,7 +53,10 @@ const HELP: &str = "Dashboard for one Linux server.
   mainlib version
 
 Options, all with a default:
-  --config FILE  --data DIR  --tls DIR  --socket FILE  --sessions DIR  --plugins DIR";
+  --config FILE  --data DIR  --tls DIR  --socket FILE  --sessions DIR  --plugins DIR
+  --watcher FILE  --services FILE  --commands FILE
+For agent add:
+  --user NAME  --rights look|ask|change";
 
 struct Options {
     config: PathBuf,
@@ -51,6 +65,11 @@ struct Options {
     socket: PathBuf,
     sessions: PathBuf,
     plugins: Places,
+    watcher: PathBuf,
+    services: PathBuf,
+    commands: PathBuf,
+    user: Option<String>,
+    rights: Option<String>,
     rest: Vec<String>,
 }
 
@@ -62,6 +81,11 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         socket: defaults::HELPER_SOCKET.into(),
         sessions: defaults::SESSION_FOLDER.into(),
         plugins: Places::default(),
+        watcher: defaults::WATCH_SOCKET.into(),
+        services: defaults::SERVICES_FILE.into(),
+        commands: defaults::COMMAND_SOCKET.into(),
+        user: None,
+        rights: None,
         rest: Vec::new(),
     };
     while let Some(arg) = args.next() {
@@ -71,8 +95,14 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--data" => options.data = Some(value()?.into()),
             "--tls" => options.tls = value()?.into(),
             "--socket" => options.socket = value()?.into(),
+            "--watcher" => options.watcher = value()?.into(),
+            "--services" => options.services = value()?.into(),
+            "--commands" => options.commands = value()?.into(),
+            "--user" => options.user = Some(value()?),
+            "--rights" => options.rights = Some(value()?),
             "--sessions" => options.sessions = value()?.into(),
             "--plugins" => options.plugins = Places::under(Path::new(&value()?)),
+            "-" => options.rest.push(arg),
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             _ => options.rest.push(arg),
         }
@@ -93,6 +123,11 @@ fn main() -> ExitCode {
             helper::run(&options.config, &data)
         }
         "session" => session::run(),
+        "watch" => watch::run(),
+        "act" => act::run(),
+        "run" => run_command(&options),
+        "mcp" => tool::mcp(&options.commands, &agent_key()?),
+        "agent" => agent(&options),
         "schema" => {
             println!("{:#}", dashboards::layout::schema());
             Ok(())
@@ -135,6 +170,66 @@ fn finish(result: Result<(), String>) -> ExitCode {
     }
 }
 
+fn agent_key() -> Result<String, String> {
+    std::env::var("MAINLIB_KEY").map_err(|_| "put the key of the agent in MAINLIB_KEY".into())
+}
+
+/// Prints the answer as JSON. The program fails if the command did.
+fn run_command(options: &Options) -> Result<(), String> {
+    let mut words = options.rest.clone();
+    let more = words.last().is_some_and(|word| word == "-");
+    if more {
+        words.pop();
+    }
+    if words.is_empty() {
+        return Err("say what to do, for example: mainlib run help".into());
+    }
+    let mut text = tool::line_of(&words);
+    if more {
+        let body = std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?;
+        text = format!("{text}\n{body}");
+    }
+    let answer = tool::send(&options.commands, &agent_key()?, &text, false)?;
+    println!("{answer:#}");
+    if answer["ok"] == true {
+        return Ok(());
+    }
+    Err("the command was not carried out".into())
+}
+
+fn agent(options: &Options) -> Result<(), String> {
+    let agents = Agents {
+        file: defaults::AGENTS_FILE.into(),
+        keys: defaults::AGENT_KEYS.into(),
+    };
+    let sudo = std::env::var("SUDO_USER").ok();
+    let user = options.user.clone().or(sudo);
+    let said = agents::tool(
+        &agents,
+        &options.rest,
+        user.as_deref(),
+        options.rights.as_deref(),
+        |name| helper::uid_of(name).is_some(),
+    )?;
+    println!("{said}");
+    if options.rest.first().is_some_and(|word| word == "add")
+        && let Some(user) = user
+        && read_config(&options.config).is_ok_and(|config| !config.allowed_users.contains(&user))
+    {
+        println!("\n{user} may not sign in yet. Add them to allowed_users in the settings file.");
+    }
+    Ok(())
+}
+
+/// The socket for the command line tool. Everyone can connect; the key decides.
+fn command_socket(file: &Path) -> std::io::Result<tokio::net::UnixListener> {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(file);
+    let listener = tokio::net::UnixListener::bind(file)?;
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o666))?;
+    Ok(listener)
+}
+
 fn read_config(file: &Path) -> Result<Config, String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     Config::parse(&text)
@@ -164,20 +259,35 @@ fn run_web(options: Options) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
+    let mut sources = sources::all(root);
+    sources.extend(runs::all(root, &options.watcher, &options.services));
     runtime
         .block_on(async {
             let listen = config.current().listen.clone();
             let app = App::new(
                 config,
                 Store::new(&data),
-                Hub::start(sources::all(root)),
-                options.socket,
-                SessionClient {
-                    folder: options.sessions,
+                Hub::start(sources),
+                Ways {
+                    helper: HelperClient {
+                        socket: options.socket,
+                    },
+                    files: SessionClient {
+                        folder: options.sessions,
+                    },
+                    watcher: options.watcher,
+                    groups_of: people::groups_of,
                 },
                 system::read(root),
                 Plugins::load(options.plugins),
             );
+            match command_socket(&options.commands) {
+                Ok(listener) => {
+                    tokio::spawn(web::serve_local(app.clone(), listener));
+                }
+                // Everything else works without it.
+                Err(error) => eprintln!("{}: {error}", options.commands.display()),
+            }
             for address in listen {
                 tokio::spawn(keep_open(app.clone(), address, tls.clone()));
             }
@@ -229,5 +339,40 @@ async fn keep_open(app: Arc<App>, address: SocketAddr, tls: RustlsConfig) {
             }
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Result<Options, String> {
+        options(text.split_whitespace().map(str::to_string))
+    }
+
+    #[test]
+    fn every_option_goes_to_its_own_place() {
+        let text = "--config a --data b --tls c --socket d --sessions e --watcher f \
+            --services g --commands h --user i --rights j run state -";
+        let Ok(all) = read(text) else {
+            panic!("refused");
+        };
+        let paths = [
+            &all.config,
+            all.data.as_ref().unwrap(),
+            &all.tls,
+            &all.socket,
+            &all.sessions,
+            &all.watcher,
+            &all.services,
+            &all.commands,
+        ];
+        let paths: Vec<_> = paths.iter().map(|path| path.to_str().unwrap()).collect();
+        assert_eq!(paths, ["a", "b", "c", "d", "e", "f", "g", "h"]);
+        assert_eq!(all.user.as_deref(), Some("i"));
+        assert_eq!(all.rights.as_deref(), Some("j"));
+        assert_eq!(all.rest, ["run", "state", "-"]);
+        assert!(read("--data").is_err_and(|error| error.contains("needs a value")));
+        assert!(read("--what").is_err_and(|error| error.contains("unknown option")));
     }
 }

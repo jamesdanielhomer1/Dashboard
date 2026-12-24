@@ -964,7 +964,7 @@ fn a_local_model_is_tried_before_it_is_in_the_list() {
             .refused(add("far", "http://8.8.8.8"))
             .contains("own network")
     );
-    drop(server);
+    crate::testing::close(server);
     assert!(place.refused(add("gone", &url)).contains("Nothing answers"));
     place.ok(json!({ "do": "model-remove", "name": "qwen3:8b" }));
     assert_eq!(everything()["locals"], json!([]));

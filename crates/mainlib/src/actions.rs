@@ -1,0 +1,330 @@
+//! What can be done to the server: the one list of actions, the command behind each, and what
+//! people are told before it runs. To add one, add it to `OPS`.
+
+use serde::Serialize;
+
+use crate::logs::is_name;
+
+/// What an action is done to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Container,
+    Service,
+    Timer,
+    Server,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Op {
+    /// `container.restart`: the same name in the YAML, the API, the commands and the log.
+    pub name: &'static str,
+    pub kind: Kind,
+    pub label: &'static str,
+    /// `films is already being restarted.`
+    #[serde(skip)]
+    pub doing: &'static str,
+    /// The program and its words. The target comes last.
+    #[serde(skip)]
+    command: &'static [&'static str],
+    /// States in which it does something, or an empty list for all of them.
+    #[serde(skip)]
+    fits: &'static [&'static str],
+    /// Whether something stops working. Then a person has to confirm it.
+    pub disruptive: bool,
+}
+
+const OFF: &[&str] = &["stopped", "finished", "failed"];
+/// A service that finished did its work and still counts as on.
+const SERVICE_OFF: &[&str] = &["stopped", "failed"];
+const SERVICE_ON: &[&str] = &["running", "starting", "restarting", "stopping", "finished"];
+const ON: &[&str] = &[
+    "running",
+    "starting",
+    "restarting",
+    "unhealthy",
+    "paused",
+    "stopping",
+];
+const AWAKE: &[&str] = &["running", "unhealthy", "starting"];
+
+const fn op(
+    name: &'static str,
+    kind: Kind,
+    [label, doing]: [&'static str; 2],
+    command: &'static [&'static str],
+    fits: &'static [&'static str],
+    disruptive: bool,
+) -> Op {
+    Op {
+        name,
+        kind,
+        label,
+        doing,
+        command,
+        fits,
+        disruptive,
+    }
+}
+
+use Kind::{Container, Server, Service, Timer};
+
+#[rustfmt::skip]
+pub const OPS: [Op; 13] = [
+    op("container.start", Container, ["Start", "started"], &["docker", "start"], OFF, false),
+    op("container.stop", Container, ["Stop", "stopped"], &["docker", "stop"], ON, true),
+    op("container.restart", Container, ["Restart", "restarted"], &["docker", "restart"], ON, true),
+    op("container.pause", Container, ["Pause", "paused"], &["docker", "pause"], AWAKE, true),
+    op("container.unpause", Container, ["Go on", "woken up"], &["docker", "unpause"], &["paused"], false),
+    op("service.start", Service, ["Start", "started"], &["systemctl", "start"], SERVICE_OFF, false),
+    op("service.stop", Service, ["Stop", "stopped"], &["systemctl", "stop"], SERVICE_ON, true),
+    op("service.restart", Service, ["Restart", "restarted"], &["systemctl", "restart"], SERVICE_ON, true),
+    op("service.enable", Service, ["Start with the server", "switched on"], &["systemctl", "enable"], &["disabled"], false),
+    op("service.disable", Service, ["Do not start with the server", "switched off"], &["systemctl", "disable"], &["enabled"], true),
+    // The work can take hours, so nothing waits for its end.
+    op("timer.run", Timer, ["Run now", "started"], &["systemctl", "start", "--no-block"], &[], false),
+    op("server.reboot", Server, ["Restart the server", "restarted"], &["systemctl", "reboot"], &[], true),
+    op("server.shutdown", Server, ["Shut down", "shut down"], &["systemctl", "poweroff"], &[], true),
+];
+
+const UNITS: [&str; 6] = [".target", ".socket", ".mount", ".path", ".slice", ".swap"];
+
+pub fn find(name: &str) -> Option<&'static Op> {
+    OPS.iter().find(|op| op.name == name)
+}
+
+impl Op {
+    /// Turns the server off, if only for a moment. A person always decides this.
+    pub fn is_grave(&self) -> bool {
+        self.kind == Server
+    }
+
+    /// Whether `target` could be the name of such a thing. The server alone has none.
+    pub fn takes(&self, target: &str) -> bool {
+        match self.kind {
+            Server => target.is_empty(),
+            _ => is_name(target),
+        }
+    }
+
+    /// The program and its arguments. Nothing for a name that is not one.
+    pub fn command(&self, target: &str) -> Option<Vec<String>> {
+        if !self.takes(target) {
+            return None;
+        }
+        let mut words: Vec<_> = self.command.iter().map(|word| word.to_string()).collect();
+        match self.kind {
+            Server => {}
+            Container => words.push(target.into()),
+            // A timer can start other things than services, and those come with their full name.
+            Timer if UNITS.iter().any(|kind| target.ends_with(kind)) => words.push(target.into()),
+            Service | Timer => words.push(format!("{target}.service")),
+        }
+        Some(words)
+    }
+
+    /// Why it makes no sense now, or nothing if it does. `state` is how the thing is, and `boot`
+    /// is whether a service starts with the server.
+    pub fn pointless(&self, target: &str, state: &str, boot: &str) -> Option<String> {
+        let own = target == "mainlib" || target.starts_with("mainlib-");
+        if self.kind == Service && own && !self.name.ends_with("able") {
+            return Some(
+                "This is the dashboard itself, so it cannot see how this ends. Use a terminal over SSH.".into(),
+            );
+        }
+        if self.fits.is_empty() {
+            return None;
+        }
+        if self.name.ends_with("able") {
+            return match boot {
+                boot if self.fits.contains(&boot) => None,
+                "enabled" => Some("It already starts with the server.".into()),
+                "disabled" => Some("It does not start with the server.".into()),
+                _ => Some("Something else decides when it starts.".into()),
+            };
+        }
+        // An unknown state is no reason to refuse.
+        let known = OFF.contains(&state) || ON.contains(&state);
+        (known && !self.fits.contains(&state)).then(|| format!("It is {state}."))
+    }
+
+    /// What a person is told before it runs. Nothing if there is nothing to warn about.
+    pub fn warning(&self, target: &str) -> Option<String> {
+        if !self.disruptive {
+            return None;
+        }
+        let mut words = match self.name {
+            "container.stop" | "service.stop" => {
+                format!("{target} stops, and stays off until someone starts it.")
+            }
+            "container.restart" | "service.restart" => {
+                format!("{target} stops for a moment and starts again.")
+            }
+            "container.pause" => format!("{target} freezes until someone lets it go on."),
+            "service.disable" => {
+                format!("{target} keeps running now, but does not start with the server any more.")
+            }
+            "server.reboot" => {
+                "Everything on this server stops and starts again. This page comes back by itself."
+                    .into()
+            }
+            _ => "Everything on this server stops. Someone has to switch it on again.".into(),
+        };
+        if self.kind == Service && !self.name.ends_with("able") {
+            let part = |names: &[&str]| names.iter().any(|name| target.starts_with(name));
+            if part(&["docker", "containerd"]) {
+                words.push_str(" The containers stop with it.");
+            } else if part(&[
+                "ssh",
+                "NetworkManager",
+                "systemd-networkd",
+                "networking",
+                "tailscaled",
+                "wg-quick",
+                "openvpn",
+                "wpa_supplicant",
+            ]) {
+                words
+                    .push_str(" If you reach this server through it, you may lose the connection.");
+            }
+        }
+        Some(words)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(name: &str, target: &str) -> Option<String> {
+        find(name)?.command(target).map(|words| words.join(" "))
+    }
+
+    #[test]
+    fn each_action_is_one_fixed_command() {
+        for (name, target, command) in [
+            ("container.restart", "films", "docker restart films"),
+            ("service.stop", "a@b", "systemctl stop a@b.service"),
+            (
+                "timer.run",
+                "backup",
+                "systemctl start --no-block backup.service",
+            ),
+            (
+                "timer.run",
+                "backup.target",
+                "systemctl start --no-block backup.target",
+            ),
+            ("server.reboot", "", "systemctl reboot"),
+            ("server.shutdown", "", "systemctl poweroff"),
+        ] {
+            assert_eq!(words(name, target).as_deref(), Some(command));
+        }
+        for (name, target) in [
+            ("container.restart", ""),
+            ("container.restart", "--all"),
+            ("container.restart", "a b"),
+            ("service.stop", "../x"),
+            ("service.stop", "a;id"),
+            ("server.reboot", "now"),
+            ("server.explode", ""),
+        ] {
+            assert_eq!(words(name, target), None, "{name} {target:?}");
+        }
+        for op in &OPS {
+            assert!(
+                op.name
+                    .starts_with(&format!("{:?}.", op.kind).to_lowercase())
+            );
+        }
+    }
+
+    #[test]
+    fn what_changes_nothing_says_why() {
+        let why = |name, state, boot| find(name).unwrap().pointless("films", state, boot);
+        assert_eq!(why("container.start", "stopped", ""), None);
+        assert_eq!(
+            why("container.start", "running", "").unwrap(),
+            "It is running."
+        );
+        assert_eq!(
+            why("container.stop", "stopped", "").unwrap(),
+            "It is stopped."
+        );
+        assert_eq!(why("container.unpause", "paused", ""), None);
+        assert!(why("container.pause", "paused", "").is_some());
+        assert_eq!(why("container.stop", "something new", ""), None);
+        assert_eq!(why("service.enable", "running", "disabled"), None);
+        assert!(
+            why("service.enable", "running", "enabled")
+                .unwrap()
+                .contains("already")
+        );
+        let off = "It does not start with the server.";
+        assert_eq!(
+            why("service.disable", "running", "disabled").as_deref(),
+            Some(off)
+        );
+        assert!(
+            why("service.disable", "running", "static")
+                .unwrap()
+                .contains("Something else")
+        );
+        assert_eq!(why("timer.run", "", ""), None);
+        assert_eq!(why("server.reboot", "", ""), None);
+    }
+
+    #[test]
+    fn the_dashboard_does_not_stop_itself() {
+        let own = |name, target| find(name).unwrap().pointless(target, "running", "enabled");
+        assert!(own("service.restart", "mainlib").unwrap().contains("SSH"));
+        assert!(own("service.stop", "mainlib-act@1000").is_some());
+        assert_eq!(own("service.stop", "mainliberty"), None);
+        assert_eq!(own("service.disable", "mainlib"), None);
+        assert_eq!(own("container.stop", "mainlib"), None);
+    }
+
+    #[test]
+    fn people_hear_what_stops() {
+        let warning = |name, target| find(name).unwrap().warning(target);
+        for op in &OPS {
+            assert_eq!(op.warning("x").is_some(), op.disruptive, "{}", op.name);
+        }
+        assert!(
+            warning("service.stop", "docker")
+                .unwrap()
+                .contains("containers stop")
+        );
+        assert!(
+            warning("service.restart", "sshd")
+                .unwrap()
+                .contains("lose the connection")
+        );
+        assert!(
+            !warning("service.disable", "docker")
+                .unwrap()
+                .contains("containers")
+        );
+        assert!(
+            !warning("container.stop", "docker")
+                .unwrap()
+                .contains("containers")
+        );
+        for (op, words) in [
+            ("container.stop", "stays off"),
+            ("service.stop", "stays off"),
+            ("container.pause", "freezes"),
+            ("service.disable", "keeps running now"),
+            ("server.reboot", "comes back"),
+        ] {
+            assert!(warning(op, "x").unwrap().contains(words), "{op}");
+        }
+        assert!(
+            warning("server.shutdown", "")
+                .unwrap()
+                .contains("switch it on")
+        );
+        assert!(find("server.shutdown").unwrap().is_grave());
+        assert!(!find("service.stop").unwrap().is_grave());
+    }
+}

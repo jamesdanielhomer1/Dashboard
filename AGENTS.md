@@ -13,6 +13,17 @@ web files and no web libraries.
 | `.../config.rs` | The settings file, and keeping the last good one |
 | `.../helper.rs`, `pam.rs` | The root helper: its fixed list of requests, and the password check |
 | `.../session.rs` | The session process: runs as the signed-in person and looks after their files |
+| `.../act.rs` | The act process: runs actions and terminals with the rights of the signed-in person, and asks sudo for more |
+| `.../actions.rs`, `web/actions.rs` | The one list of actions and the command behind each; running one exactly once |
+| `.../terminal.rs`, `web/terminal.rs` | A shell and its screen size; joining it to a page |
+| `.../agents.rs`, `web/keys.rs` | Agents and their keys, in `/etc/mainlib/agents.yaml` and `agent-keys/` |
+| `.../web/commands.rs`, `commands/` | The commands that people type and agents send |
+| `.../web/desk.rs` | Requests of agents that wait for a person, their changes, and notes |
+| `.../tool.rs` | `mainlib run` and `mainlib mcp`, for agents on this server |
+| `.../watch.rs`, `watch/` | The watcher: looks at Docker, pools and drives as root, and changes nothing |
+| `.../runs.rs`, `runs/` | What runs here: services and timers, web pages, and the list for Your services |
+| `.../logs.rs`, `web/logs.rs` | One line of a log, whatever wrote it; following a log for a page |
+| `.../command.rs` | Runs a program such as `systemctl`, without a shell and with a time limit |
 | `.../dashboards/layout.rs` | What a dashboard file may contain: every tile type and setting |
 | `.../dashboards/theme.rs` | The same for themes, and a person's own choices |
 | `.../dashboards/rewrite.rs` | Puts a changed layout into a file and keeps its comments |
@@ -36,6 +47,11 @@ web files and no web libraries.
 | `web/grid.js` | Shows a layout, and lets tiles be dragged |
 | `web/editor.js`, `yaml.js` | Edit mode and its panel; the box for writing YAML |
 | `web/plugins.js`, `kit.js` | Frames for the pages of plugins; what those pages import |
+| `web/things.js`, `table.js` | Containers, services, pools and drives as the tiles share them; a table of them |
+| `web/search.js` | The search box |
+| `web/doing.js` | Buttons that do something: asking first, the password for sudo, no second click |
+| `web/agents.js` | Requests with Allow and Decline, changes with Undo, and the Commands window |
+| `web/term.js` | What a terminal shows, as plain data; tested alone |
 | `web/theme.js` | Light and dark, and themes |
 | `crates/mainlib/tests/` | The program run as systemd and the installer run it |
 | `install/` | Installer, systemd units, example settings, and `test/` to try it on other Linuxes |
@@ -60,7 +76,12 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
 - **One failure never breaks the rest.** Give anything that can hang or crash its own limit, and
   show its error where it belongs.
 - **The web service gets no extra rights.** What needs root is a new request in `helper.rs`,
-  which checks every value itself. Never pass it a command to run.
+  which checks every value itself. Never pass it a command to run. What only needs a look as root
+  goes in `watch.rs`, which never changes anything.
+- **What a person does runs in their act process**, as them. It takes the name of an action from the
+  list in `actions.rs`, never a command. More rights come from sudo, which decides itself.
+- **An agent gets no more than its person**, and what it wants to do to the server waits for a person
+  unless `agents.yaml` says otherwise. Buttons, API and commands all go through `perform()`.
 - **A person's files are only touched by their session process**, never by the web service or as
   root. It reads YAML too, so a file that breaks the reader breaks nothing else.
 - **What a person wrote in a file stays.** Change only the lines that must change, and refuse
@@ -80,7 +101,8 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
 
 **Add a data source.** Copy `sources/load.rs`. Change the name, the metrics and `read()`. Add it to
 `all()` and its metrics to `METRICS` in `sources/mod.rs`. Give each metric a name, unit and limits
-in `web/settings.js`. If the hardware may be missing, return `Reading::Absent`.
+in `web/settings.js`. If the hardware may be missing, return `Reading::Absent`. A source that is a
+list has no metrics: copy `runs/services.rs`, and name it in `SOURCES` in `web/settings.js`.
 
 **Add a tile type.** Copy a folder in `web/tiles/`. Add it to `web/tiles/index.js` and to
 `crates/mainlib/src/assets.rs`. Add its name and settings to `TILE_TYPES` in
@@ -92,6 +114,17 @@ Nothing in `crates/mainlib` or `web/` has to change for it.
 **Change someone's dashboard as an agent.** Edit the YAML in `~/.config/mainlib/dashboards/` as that
 person. `mainlib schema` prints what is allowed and `mainlib check-dashboard FILE` checks it. The
 page shows the change within a few seconds, and keeps the last good version if there is a mistake.
+
+**Add an action.** Add a line to `OPS` in `actions.rs`: its name, words, command, the states in which it
+makes sense, and whether it is disruptive. A disruptive one needs a sentence in `warning()`. The
+buttons, the editor, the check of the YAML and the commands all come from that list.
+
+**Add a command.** Add a line to `COMMANDS` in `web/commands.rs` and say what it touches, which decides
+what an agent needs. Then answer it in `commands/`. Add it to the test that sends every command.
+
+**Use the dashboard as an agent.** A person runs `sudo mainlib agent add NAME` and gives you the key.
+Then `MAINLIB_KEY=… mainlib run help` lists everything, and `mainlib mcp` offers the same over MCP.
+From another computer, send `{"text": "help"}` to `/api/commands` with `Authorization: Bearer KEY`.
 
 **Add a request to the API.** Add a route in `router()` in `web.rs`. Start its function with
 `app.session(...)`, and answer errors with `ApiError`. Add it to the test that tries everything

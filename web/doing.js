@@ -1,0 +1,140 @@
+// Doing things to the server: the buttons, the questions before, and the password for sudo.
+// The server decides what is allowed; this only shows it.
+
+import { api } from "./api.js";
+import { h, icon, openDialog, toast } from "./dom.js";
+
+/** What runs right now, by action and name, so that a second click does nothing. */
+const running = new Set();
+
+/** Buttons for the same thing can be in several tiles, and all of them wait. */
+function mark(name, on) {
+  if (on) running.add(name);
+  else running.delete(name);
+  for (const button of document.querySelectorAll("[data-doing]")) if (button.dataset.doing === name) button.disabled = on;
+}
+
+/** Asks for one thing at a time. `fill(answer)` gives what is in the window. */
+function question(title, fill) {
+  return new Promise((resolve) => {
+    let given = null;
+    const { dialog } = openDialog(title, (close) => fill((value) => ((given = value), close())));
+    dialog.addEventListener("close", () => resolve(given));
+  });
+}
+
+const confirm = (label, warning) =>
+  question("Are you sure?", (answer) => [
+    h("p", {}, warning),
+    h("footer", {}, h("button", { class: "button", onclick: () => answer(false) }, "Cancel"), h("button", { class: "button danger", onclick: () => answer(true) }, label)),
+  ]);
+
+/** Asks for the password of the person, for sudo. It is kept nowhere. */
+function askPassword(label, problem) {
+  return question(label, (answer) => {
+    const input = h("input", { class: "input", id: "sudo", type: "password", autocomplete: "current-password", required: true, autofocus: true });
+    const done = (event) => {
+      event.preventDefault();
+      answer(input.value);
+      input.value = "";
+    };
+    return h(
+      "form",
+      { class: "asks", onsubmit: done },
+      problem && h("p", { class: "message", role: "alert" }, problem),
+      h("label", { for: "sudo" }, "Your password on this server"),
+      input,
+      h("p", { class: "muted" }, "It goes straight to sudo and is not kept."),
+      h("footer", {}, h("button", { class: "button", type: "button", onclick: () => answer(null) }, "Cancel"), h("button", { class: "button main" }, "Go on")),
+    );
+  });
+}
+
+/**
+ * Sends something that may need a password, until it is done or the person stops.
+ * `send(password)` gives a promise of the answer. Gives null if nothing happened.
+ */
+export async function withPassword(label, send) {
+  let password;
+  let problem = "";
+  for (;;) {
+    let answer;
+    try {
+      answer = await send(password);
+    } catch (error) {
+      if (error.body?.needs !== "password") throw error;
+      if (password !== undefined) problem = error.message;
+      password = await askPassword(label, problem);
+      if (password === null) return null;
+      continue;
+    }
+    // It takes long. Asking again with the same id gives the end, and runs nothing twice.
+    if (answer.done !== false) return answer;
+    password = undefined;
+  }
+}
+
+/** Runs an action after the questions it needs. `offer` is what the server said about it. */
+export async function act({ op, target, label, warning }) {
+  const name = `${op} ${target}`;
+  if (running.has(name)) return;
+  mark(name, true);
+  try {
+    const words = target ? `${label}: ${target}` : label;
+    if (warning && !(await confirm(label, warning))) return;
+    const id = crypto.randomUUID();
+    const answer = await withPassword(words, (password) => api("POST", "actions", { id, op, target, confirm: Boolean(warning), password }));
+    if (answer) toast(answer.text);
+  } catch (error) {
+    toast(`${error.message} ${error.hint ?? ""}`);
+  } finally {
+    mark(name, false);
+  }
+}
+
+/** What the server said about each thing lately: thing → { text, offers, at }. */
+const known = new Map();
+const KEEP = 20_000;
+
+/**
+ * What can be done to a thing such as "container:films", or null until the server answered.
+ * `state` is how the thing is now; when it changes, the server is asked again.
+ * `changed()` runs when there is news.
+ */
+export function offersFor(of, state, changed) {
+  const old = known.get(of);
+  if (old && old.state === state && performance.now() - old.at < KEEP) return old.offers;
+  const mine = { state, offers: old?.offers ?? null, at: performance.now() };
+  known.set(of, mine);
+  api("GET", `actions?of=${encodeURIComponent(of)}`)
+    .then(({ actions }) => (mine.offers = actions))
+    .catch(() => {})
+    .finally(changed);
+  return mine.offers;
+}
+
+/** The button of one action. */
+export function actionButton(offer, target, { label = offer.label, small = true } = {}) {
+  const name = `${offer.op} ${target}`;
+  const able = offer.ready === "yes" || offer.ready === "sudo";
+  return h(
+    "button",
+    {
+      class: `button ${small ? "small" : ""} ${offer.op.startsWith("server.") ? "danger" : ""}`,
+      disabled: !able || running.has(name),
+      title: offer.why ?? (offer.ready === "sudo" ? "Uses sudo, which may ask for your password" : null),
+      "data-op": offer.op,
+      "data-doing": able ? name : null,
+      onclick: () => act({ ...offer, target }),
+    },
+    offer.ready === "sudo" && icon("key"),
+    label,
+  );
+}
+
+/** The buttons for one thing: those that make sense now. Says why if the person may do none. */
+export function actionBar(offers, target) {
+  const now = offers.filter((offer) => offer.ready !== "later");
+  const barred = now.length > 0 && now.every((offer) => offer.ready === "no");
+  return h("div", { class: "doing", role: "group", "aria-label": "Actions" }, now.map((offer) => actionButton(offer, target)), barred && h("p", { class: "muted" }, `You cannot do this: ${now[0].why}.`));
+}
