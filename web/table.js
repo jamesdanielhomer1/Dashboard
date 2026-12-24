@@ -53,7 +53,7 @@ export function createTable(body, page, { label, columns, kind, texts }) {
   }
 
   function fill(row, item) {
-    const at = [...row.querySelectorAll("a, button")].indexOf(document.activeElement);
+    const at = [...row.querySelectorAll("a, button, input")].indexOf(document.activeElement);
     const of = kind && `${kind}:${item.name}`;
     const cells = columns.map((column, i) => {
       const content = column.of(item);
@@ -61,7 +61,7 @@ export function createTable(body, page, { label, columns, kind, texts }) {
       return h("td", { class: column.class }, first ? h("div", { class: "named" }, dotOf(item.state), h("button", { class: "pick", onclick: () => page.pick(of) }, content)) : content);
     });
     row.replaceChildren(...cells);
-    if (at >= 0) row.querySelectorAll("a, button")[at]?.focus({ preventScroll: true });
+    if (at >= 0) row.querySelectorAll("a, button, input")[at]?.focus({ preventScroll: true });
   }
 
   function draw() {
@@ -100,7 +100,11 @@ export function createTable(body, page, { label, columns, kind, texts }) {
       const picked = kind && page.picked === `${kind}:${item.name}`;
       one.row.classList.toggle("picked", Boolean(picked));
       if (kind) one.row.querySelector(".pick").setAttribute("aria-pressed", String(Boolean(picked)));
-      if (rows.children[i] !== one.row) rows.insertBefore(one.row, rows.children[i] ?? null);
+      if (rows.children[i] === one.row) return;
+      // A row that moves loses the focus, so it is given back.
+      const focused = one.row.contains(document.activeElement) ? document.activeElement : null;
+      rows.insertBefore(one.row, rows.children[i] ?? null);
+      focused?.focus({ preventScroll: true });
     });
     table.hidden = list.length === 0;
     note.textContent = list.length ? "" : items.length ? "Nothing fits the filter." : empty;

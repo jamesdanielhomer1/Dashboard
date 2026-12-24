@@ -164,7 +164,7 @@ export function openers(page, of, state) {
   const [kind, name] = split(of);
   const address = launcherOf(page.feed).list.filter((item) => `${item.kind}:${item.of}` === of).flatMap((item) => item.pages).map((one) => addressOf(one)).find(Boolean);
   return [
-    address && { name: "Open web UI", icon: "out", run: () => window.open(address, "_blank", "noopener,noreferrer") },
+    address && { name: "Open web UI", icon: "out", to: address, run: () => window.open(address, "_blank", "noopener,noreferrer") },
     kind === "container" && page.server.terminal && page.openTerminal && { name: "Console", icon: "terminal", disabled: !["running", "unhealthy"].includes(state), run: () => page.openTerminal(name) },
     ["container", "service"].includes(kind) && { name: "Logs", icon: "log", run: () => page.openLog(of) },
   ].filter(Boolean);
@@ -177,7 +177,7 @@ export async function thingMenu(page, of, at) {
   const box = at instanceof Element ? at.getBoundingClientRect() : null;
   let actions = [];
   try {
-    ({ actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`));
+    if (["container", "service"].includes(split(of)[0])) ({ actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`));
   } catch (error) {
     toast(`${error.message} ${error.hint ?? ""}`);
   }

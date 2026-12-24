@@ -418,20 +418,32 @@ async fn points(
     Ok(points)
 }
 
+#[derive(Deserialize)]
+struct LogQuery {
+    /// Only what this person did themselves. Without it, root sees what everyone did.
+    #[serde(default)]
+    mine: bool,
+}
+
 /// The newest action log lines this person may see.
-async fn log(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+async fn log(
+    State(app): State<Arc<App>>,
+    Query(query): Query<LogQuery>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let (_, session) = app.session(&headers, false)?;
-    let lines = app
-        .store
-        .log_for(&session.user, 100)
-        .await
-        .map_err(|error| {
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The action log could not be read.",
-            )
-            .hint(&error)
-        })?;
+    let lines = if query.mine {
+        app.store.own_log(&session.user, 100).await
+    } else {
+        app.store.log_for(&session.user, 100).await
+    };
+    let lines = lines.map_err(|error| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The action log could not be read.",
+        )
+        .hint(&error)
+    })?;
     Ok(Json(json!({ "ok": true, "lines": lines })))
 }
 

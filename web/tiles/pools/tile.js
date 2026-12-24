@@ -26,7 +26,7 @@ function row(pool, page) {
       wordOf(state),
     ),
     why && h("p", { class: "bad" }, why),
-    size ? spaceOf(used ?? 0, free, size) : null,
+    size ? spaceOf(used, free, size) : null,
     words && h("p", { class: "muted" }, words),
   );
 }

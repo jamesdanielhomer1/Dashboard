@@ -1,6 +1,6 @@
 // A shell on the server, or inside a container. Setting: container.
 
-import { h } from "../../dom.js";
+import { h, icon } from "../../dom.js";
 import { bytesOf, piecesOf, Screen } from "../../term.js";
 
 const SHOWN = 1000;
@@ -239,7 +239,6 @@ export default {
 
   create(body, { container = "", start = false }, page) {
     let terminal = null;
-    let gone = false;
     const show = (one) => {
       terminal = one;
       one.page = page;
@@ -248,7 +247,7 @@ export default {
     };
     const begin = () => {
       show(new Terminal(container, page));
-      if (start) terminal.keys.focus({ preventScroll: true });
+      terminal.keys.focus({ preventScroll: true });
     };
     /** Takes up a shell that lost its tile. */
     const take = () => {
@@ -260,11 +259,18 @@ export default {
       body.append(h("p", { class: "muted" }, "The terminal is switched off on this server. It can be switched on with terminal: true in /etc/mainlib/config.yaml."));
     } else if (take()) {
       if (start) requestAnimationFrame(() => terminal?.keys.focus({ preventScroll: true }));
-    } else requestAnimationFrame(() => !gone && !terminal && !take() && begin());
+    } else if (start) requestAnimationFrame(begin);
+    else {
+      // Looking at a page starts no shell: there is room for a few only, and each is in the action log.
+      const about = container ? `Open a shell in ${container}` : `Open a shell as ${page.server.user}`;
+      body.append(h("button", { class: "paper-term ready", onclick: begin }, icon("terminal"), about));
+    }
     return {
-      update() {},
+      // A tile that is made anew comes before the old one goes, so its shell may come later.
+      update() {
+        if (!terminal && !start) take();
+      },
       stop() {
-        gone = true;
         if (terminal?.alive) idle.push(terminal);
         else terminal?.close();
         terminal = null;

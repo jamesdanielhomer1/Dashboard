@@ -1,10 +1,11 @@
 // Every local file system with its space. No settings.
 
 import { h } from "../../dom.js";
-import { dotOf, spaceOf } from "../../things.js";
+import { level } from "../../format.js";
+import { spaceOf } from "../../things.js";
 
 function row({ path, kind, used, free }) {
-  return h("li", {}, h("header", {}, dotOf("running"), h("b", {}, path), h("span", { class: "muted" }, kind)), spaceOf(used, free));
+  return h("li", {}, h("header", {}, h("span", { class: "dot", "data-level": level("disk", (used / (used + free || 1)) * 100) || "ok" }), h("b", {}, path), h("span", { class: "muted" }, kind)), spaceOf(used, free));
 }
 
 export default {

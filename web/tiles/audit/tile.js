@@ -14,7 +14,7 @@ function row(line, all) {
     h("td", { class: "muted number when" }, moment(line.at)),
     all && h("td", {}, line.user),
     h("td", { class: "name" }, line.action, " ", h("span", { class: "muted" }, line.target)),
-    h("td", { class: `does ${good ? "" : "bad"}` }, line.result),
+    h("td", { class: `does said ${good ? "" : "bad"}`, title: line.result }, line.result),
   );
 }
 
@@ -27,15 +27,16 @@ export default {
     const rows = h("tbody");
     const table = h("table", {}, rows);
     let lines = [];
-    const who = h("select", { "aria-label": "Whose actions", onchange: () => draw() }, h("option", { value: "me" }, "My actions"), server.user === "root" && h("option", { value: "all" }, "Everyone"));
+    const who = h("select", { "aria-label": "Whose actions", onchange: () => load() }, h("option", { value: "me" }, "My actions"), server.user === "root" && h("option", { value: "all" }, "Everyone"));
     const word = h("input", { class: "input filter", type: "search", placeholder: "Filter", "aria-label": "Filter the action log", oninput: () => draw() });
     const note = h("p", { class: "note", role: "status" });
+    body.classList.add("has-table");
     body.append(h("div", { class: "bar" }, who, word), h("div", { class: "scroll", tabindex: "0", role: "region", "aria-label": "Action log" }, table), note);
     let stopped = false;
 
     function draw() {
       const all = who.value === "all";
-      const some = lines.filter((line) => (all || line.user === server.user) && fits(word.value, line.action, line.target, line.user, line.result));
+      const some = lines.filter((line) => fits(word.value, line.action, line.target, line.user, line.result));
       rows.replaceChildren(...some.map((line) => row(line, all)));
       note.textContent = some.length ? "" : word.value ? "Nothing fits the filter." : "Nothing has been done yet.";
     }
@@ -43,8 +44,9 @@ export default {
     async function load() {
       if (document.hidden) return;
       try {
-        const answer = await api("GET", "log");
-        if (stopped) return;
+        const whose = who.value;
+        const answer = await api("GET", whose === "all" ? "log" : "log?mine=true");
+        if (stopped || whose !== who.value) return;
         ({ lines } = answer);
         draw();
       } catch (error) {

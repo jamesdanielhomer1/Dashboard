@@ -345,6 +345,7 @@ th button:hover { color: var(--text); }
 .named { display: flex; align-items: center; gap: 9px; }
 .named .pick { overflow: hidden; text-overflow: ellipsis; }
 .does { width: 1px; padding-right: 2px; text-align: right; }
+.does.said { max-width: 45cqw; overflow: hidden; text-overflow: ellipsis; }
 .does .tool { display: inline-grid; vertical-align: middle; opacity: 1 !important; }
 .does .tool + .tool { margin-left: 2px; }
 .does .tool:hover { background: var(--press); }
@@ -546,6 +547,8 @@ div.terminal { position: relative; flex: 1; display: flex; flex-direction: colum
 .paper-term, .probe { font: 13px/1.35 var(--mono); white-space: pre; font-variant-ligatures: none; }
 .paper-term { flex: 1; min-height: 120px; padding: 4px 6px; overflow: hidden auto; background: var(--plot); border-radius: var(--corners); box-shadow: inset 0 0 0 1px var(--line); cursor: text; }
 .paper-term div div { min-height: 1.35em; }
+.paper-term.ready { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 0; color: var(--muted); text-align: left; }
+.paper-term.ready:hover { color: var(--text); }
 .terminal.typing .paper-term { box-shadow: inset 0 0 0 2px var(--link); }
 .probe { position: absolute; visibility: hidden; }
 .keys-in { position: absolute; bottom: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; }

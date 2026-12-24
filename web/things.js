@@ -92,8 +92,9 @@ export function addressOf(page, here = location.hostname) {
 /** A link that opens a web page in a new tab. */
 export const pageLink = (address, props, ...children) => h("a", { href: address, target: "_blank", rel: "noopener noreferrer", ...props }, ...children);
 
-/** How full something is: a bar and the words below it. */
+/** How full something is: a bar and the words below it. Only the size when the rest is not known. */
 export function spaceOf(used, free, size = used + free) {
+  if (used === null) return [h("p", { class: "muted" }, join(storage(size)))];
   const share = size ? (used / size) * 100 : 0;
   const fill = h("i");
   fill.style.width = `${Math.min(100, share)}%`;

@@ -18,7 +18,7 @@ export default {
       texts: (t) => [t.name, t.about, t.starts],
       columns: [
         { name: "Timer", class: "name", of: (t) => t.name, by: (t) => t.name },
-        { name: "Schedule", class: "third muted", of: (t) => t.schedule.join(", ") },
+        { name: "Schedule", class: "third muted about-cell", of: (t) => t.schedule.join(", ") },
         { name: "Next", class: "number", of: (t) => t.next && (t.in ? `in ${t.in}` : "now"), by: (t) => t.next },
         { name: "Last", class: "number fourth muted", of: (t) => (t.last ? `${t.ago} ago` : "never"), by: (t) => t.last },
         { name: "", class: "does", of: (t) => h("button", { class: "tool starts", "aria-label": `Run ${t.name} now`, title: "Run now", onclick: () => act({ op: "timer.run", target: t.name, label: "Run now" }) }, icon("play")) },

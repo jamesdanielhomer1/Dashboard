@@ -7,9 +7,7 @@ import { createTable, emptyWords } from "../../table.js";
 import { addressOf, inOrder, launcherOf, listOf, pageLink, wordOf } from "../../things.js";
 
 /** The ports, and a link where a page answers behind one while the container runs. */
-function ports({ name, state, ports }, { feed }) {
-  const known = launcherOf(feed).list.find((item) => item.kind === "container" && item.of === name);
-  const pages = ["running", "unhealthy"].includes(state) ? (known?.pages ?? []) : [];
+function ports({ pages, ports }) {
   const numbers = [...new Set([...pages.map((one) => one.port), ...ports.map((port) => port.outside)])].filter(Boolean);
   return numbers.flatMap((port, i) => {
     const one = pages.find((page) => page.port === port);
@@ -33,12 +31,17 @@ export default {
         { name: "State", class: "third", of: (c) => wordOf(c.state), by: (c) => c.state },
         { name: "CPU", class: "number", falls: true, of: (c) => (c.cpu === null ? "–" : `${c.cpu.toFixed(1)}%`), by: (c) => c.cpu },
         { name: "RAM", class: "number fourth", falls: true, of: (c) => (c.memory === null ? "–" : join(memory(c.memory))), by: (c) => c.memory },
-        { name: "Port", class: "number wide", of: (c) => ports(c, page) },
+        { name: "Port", class: "number wide", of: ports },
         { name: "", class: "does", of: (c) => rowButtons(page, `container:${c.name}`, c.state) },
       ],
     });
+    /** A row is drawn anew when its item changes, so the pages that answer are part of it. */
+    const withPages = (c) => {
+      const known = launcherOf(page.feed).list.find((item) => item.kind === "container" && item.of === c.name);
+      return { ...c, pages: ["running", "unhealthy"].includes(c.state) ? (known?.pages ?? []).map(({ port, host, path, secure, local }) => ({ port, host, path, secure, local })) : [] };
+    };
     return {
-      update: () => table.show(inOrder(listOf(page.feed, "container")), emptyWords(page.feed.source("containers"), "There are no containers on this server.")),
+      update: () => table.show(inOrder(listOf(page.feed, "container")).map(withPages), emptyWords(page.feed.source("containers"), "There are no containers on this server.")),
     };
   },
 };

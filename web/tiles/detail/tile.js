@@ -75,7 +75,8 @@ export default {
     function drawDoing(kind, thing, trouble) {
       const able = thing && !trouble && (kind === "container" || kind === "service");
       const offers = able && offersFor(`${kind}:${thing.name}`, `${thing.state} ${thing.boot ?? ""}`, () => body.isConnected && api.update());
-      const more = able && !fixed ? openers(page, `${kind}:${thing.name}`, thing.state) : [];
+      // The window about one thing shows its log already.
+      const more = able ? openers(page, `${kind}:${thing.name}`, thing.state).filter((one) => !fixed || one.icon !== "log") : [];
       const text = JSON.stringify([able && thing.name, offers, more]);
       if (text === offersOf) return;
       offersOf = text;
