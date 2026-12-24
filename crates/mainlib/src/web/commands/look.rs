@@ -271,6 +271,18 @@ pub async fn alert_rule(app: &App, caller: &Caller, line: &Line) -> Answer {
     Ok(json!({ "rule": rule }))
 }
 
+pub async fn push(app: &App, caller: &Caller, line: &Line) -> Answer {
+    let replace = match line.setting("replace") {
+        None | Some("no") => false,
+        Some("yes") => true,
+        Some(_) => return Err(wrong("replace is yes or no.").field("replace")),
+    };
+    let (address, style) = (line.word(0), line.setting("style"));
+    let body = line.body.as_bytes();
+    live::push(app, &caller.asker.user, address, style, body, replace).await?;
+    Ok(json!({ "tile": address }))
+}
+
 pub fn notify(app: &App, caller: &Caller, line: &Line) -> Answer {
     let text = line.words.join(" ");
     if text.chars().count() > 300 || text.chars().any(char::is_control) {

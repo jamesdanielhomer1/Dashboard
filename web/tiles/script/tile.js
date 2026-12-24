@@ -2,7 +2,7 @@
 // figures. Settings: script, and every, in seconds. A script that came from elsewhere is shown
 // first, and runs once the person approved it.
 
-import { api } from "../../api.js";
+import { api, SCRIPT_PATIENCE } from "../../api.js";
 import { h, icon } from "../../dom.js";
 
 const USUAL_EVERY = 10;
@@ -18,12 +18,12 @@ export function readOutput(text) {
   return { figures, rest: rest.join("\n") };
 }
 
-const APPROVED = "script-approved";
+export const APPROVED = "script-approved";
 
-/** Lets a script run as this person from now on. Tiles that wait for it go on. */
-export async function approve(script) {
-  await api("POST", "scripts/approve", { script });
-  document.dispatchEvent(new CustomEvent(APPROVED, { detail: script }));
+/** Lets { script } or { url } run as this person from now on. Tiles that wait for it go on. */
+export async function approve(what) {
+  await api("POST", "scripts/approve", what);
+  document.dispatchEvent(new CustomEvent(APPROVED, { detail: what.script }));
 }
 
 export default {
@@ -41,7 +41,7 @@ export default {
       body.replaceChildren(
         h("p", {}, h("b", {}, "You have not approved this script yet."), " It would run with your rights. Read it first."),
         h("pre", { class: "held", tabindex: "0", "aria-label": "The script" }, script),
-        h("div", { class: "acts" }, h("button", { class: "button main", onclick: () => approve(script).catch(fail) }, "Approve and run")),
+        h("div", { class: "acts" }, h("button", { class: "button main", onclick: () => approve({ script }).catch(fail) }, "Approve and run")),
       );
     }
 
@@ -68,7 +68,7 @@ export default {
       busy = true;
       asked = performance.now();
       try {
-        const answer = await api("POST", "scripts", { script, every: now ? 0 : every });
+        const answer = await api("POST", "scripts", { script, every: now ? 0 : every }, SCRIPT_PATIENCE);
         if (stopped) return;
         if (answer.held) {
           held();

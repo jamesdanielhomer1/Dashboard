@@ -41,6 +41,10 @@ up, containers and services that end with an error, trouble with pools and drive
 has their own switches and limits, and says for themselves what they have seen. Charts mark what happened.
 Alerts are only shown on the page, nothing sends them on.
 
+**The look of the mock-up, fifth part.** Live tiles, which anything with a web request can fill: text, numbers,
+progress, lists, tables, charts, logs, custom HTML, and an agent at work with its questions. Each has its own
+token. A tile can also ask a web address or run a script of its person, while someone looks at it.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -58,7 +62,7 @@ it and adds the others with "Put back what came with the program" in the menu be
 
 ## Next
 
-The rest of the mock-up: Live Tiles, virtual machines and adding plugins on the page.
+The rest of the mock-up: virtual machines and adding plugins on the page.
 
 ## How it was checked
 

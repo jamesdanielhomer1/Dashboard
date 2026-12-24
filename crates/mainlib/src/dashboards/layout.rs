@@ -6,7 +6,12 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::yaml::{Data, Item, Key, Mistake};
-use crate::{actions, defaults, logs, logs::Log, sources::METRICS};
+use crate::{
+    actions, defaults, logs,
+    logs::Log,
+    sources::METRICS,
+    web::{live, scripts},
+};
 
 /// What a setting accepts.
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -33,6 +38,14 @@ pub enum Accepts {
     Script,
     /// How many seconds from one run to the next.
     Seconds,
+    /// The name of a live tile in its web address.
+    Address,
+    /// What a live tile shows. One of the kinds in `web/live/kinds.rs`.
+    Style,
+    /// One of `UPDATED_BY`.
+    Feed,
+    /// A web address that answers with an update.
+    Url,
     /// Actions with what they are done to, such as `container.restart films`.
     Buttons,
 }
@@ -70,7 +83,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 26] = [
+pub const TILE_TYPES: [TileType; 27] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -229,6 +242,19 @@ pub const TILE_TYPES: [TileType; 26] = [
         ],
     },
     TileType {
+        name: "live",
+        label: "Live tile",
+        about: "Text, number, table and more, updated by webhook",
+        settings: &[
+            setting("style", Accepts::Style),
+            required("address", Accepts::Address),
+            setting("updated_by", Accepts::Feed),
+            setting("url", Accepts::Url),
+            setting("script", Accepts::Script),
+            setting("every", Accepts::Seconds),
+        ],
+    },
+    TileType {
         name: "terminal",
         label: "Terminal",
         about: "A shell on this server, or inside a container",
@@ -276,6 +302,9 @@ pub const UNITS: [(&str, &[&str]); 5] = [
 
 /// What fits in one tile.
 const MOST_BUTTONS: usize = 24;
+
+/// What fills a live tile: whoever has its token, a web address, or a script.
+pub const UPDATED_BY: [&str; 3] = ["push", "url", "script"];
 
 /// What a status tile can show.
 pub const SHOW: [&str; 2] = ["containers", "services"];
@@ -532,6 +561,27 @@ fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
             }
             Ok(name.into())
         }
+        Accepts::Address => {
+            let address = text(key, item, 40)?;
+            if !live::is_address(&address) {
+                let words = format!("{}: use small letters, digits and dashes", key.name);
+                return Err(Mistake::new(item.line, words));
+            }
+            Ok(address.into())
+        }
+        Accepts::Style => one_of(key, item, &live::KINDS.map(|kind| kind.name)),
+        Accepts::Feed => one_of(key, item, &UPDATED_BY),
+        Accepts::Url => {
+            let url = text(key, item, 300)?;
+            if !scripts::is_url(&url) {
+                let words = format!(
+                    "{}: use an address such as https://localhost:9000/status.json",
+                    key.name
+                );
+                return Err(Mistake::new(item.line, words));
+            }
+            Ok(url.into())
+        }
         Accepts::Unit => text(key, item, 10).map(Value::String),
         Accepts::Script => {
             let longest = defaults::LONGEST_SCRIPT;
@@ -759,6 +809,12 @@ pub fn schema() -> Value {
         Accepts::Seconds => json!({
             "type": "integer", "minimum": defaults::SCRIPT_EVERY.start(),
             "maximum": defaults::SCRIPT_EVERY.end(),
+        }),
+        Accepts::Address => json!({ "type": "string", "pattern": "^[a-z0-9-]{1,40}$" }),
+        Accepts::Style => json!({ "enum": live::KINDS.map(|kind| kind.name) }),
+        Accepts::Feed => json!({ "enum": UPDATED_BY }),
+        Accepts::Url => json!({
+            "type": "string", "maxLength": 300, "pattern": "^https?://[^\\s'\"`\\\\]+$",
         }),
         Accepts::Unit => {
             let units: std::collections::BTreeSet<_> =

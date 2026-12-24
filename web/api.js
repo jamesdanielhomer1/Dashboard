@@ -11,6 +11,9 @@ export class ApiError extends Error {
   }
 }
 
+/** How long to wait for a script, which may take a minute by itself. */
+export const SCRIPT_PATIENCE = 75_000;
+
 /** Called when the server says that nobody is signed in. */
 let signedOut = () => {};
 export function onSignedOut(action) {

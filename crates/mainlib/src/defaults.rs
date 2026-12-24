@@ -41,7 +41,7 @@ pub const SIGN_INS_AT_ONCE: usize = 8;
 
 pub const MAX_REQUEST: usize = 16 * 1024;
 /// The longest answer of a person's act process: what a script said, with all letters written out.
-pub const MAX_ACT_ANSWER: usize = 512 * 1024;
+pub const MAX_ACT_ANSWER: usize = 1024 * 1024;
 /// A dashboard as text and as a layout, and room to spare.
 pub const MAX_FILE_REQUEST: usize = 1024 * 1024;
 pub const SESSION_ANSWER_TIME: Duration = Duration::from_secs(10);
@@ -106,7 +106,8 @@ pub const REGISTRY_TIME: Duration = Duration::from_secs(15);
 /// For scripts in tiles: how long they and what they say may be, how long one may run, and how
 /// long the last answer is kept.
 pub const LONGEST_SCRIPT: usize = 4000;
-pub const LONGEST_SCRIPT_ANSWER: usize = 20_000;
+/// One more than a live tile takes, so that too much is noticed.
+pub const LONGEST_SCRIPT_ANSWER: usize = MAX_LIVE_UPDATE + 1;
 pub const SCRIPT_TIME: Duration = Duration::from_secs(60);
 pub const SCRIPTS_KEPT_MS: u64 = 3_600_000;
 /// How often a script tile may run, in seconds.
@@ -187,6 +188,16 @@ pub const ALERTS_OVER_MS: u64 = 30_000;
 pub const ALERT_ENDS_BELOW: f64 = 3.0;
 /// What starts over and over runs for a moment in between. It has to do so for this long.
 pub const ALERT_SETTLES_MS: u64 = 60_000;
+/// Live tiles: the largest update, how much one tile keeps, and how many tiles one person has.
+pub const MAX_LIVE_UPDATE: usize = 64 * 1024;
+pub const MAX_LIVE_TILE: usize = 256 * 1024;
+pub const MOST_LIVE_TILES: usize = 100;
+/// Items in one list of a live tile, and the lines and points that stay.
+pub const MOST_LIVE_ITEMS: usize = 500;
+pub const LIVE_LINES: usize = 200;
+/// So many updates may come for one tile in this time.
+pub const LIVE_UPDATES: usize = 30;
+pub const LIVE_UPDATES_IN_MS: u64 = 10_000;
 /// So many marks in a chart are enough.
 pub const MOST_EVENTS: usize = 300;
 pub const LOG_KEPT_MS: u64 = 365 * 24 * 3_600_000;

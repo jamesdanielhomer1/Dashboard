@@ -242,6 +242,7 @@ async fn schema(State(app): State<Arc<App>>, headers: HeaderMap) -> Answer {
         "common": layout::COMMON,
         "metrics": METRICS,
         "history": layout::HISTORY,
+        "styles": live::KINDS.each_ref().map(|kind| json!({ "name": kind.name, "label": kind.label })),
         "units": layout::UNITS.iter().copied().collect::<std::collections::BTreeMap<_, _>>(),
         "actions": crate::actions::for_dashboards().collect::<Vec<_>>(),
         "script": crate::script::USUAL,

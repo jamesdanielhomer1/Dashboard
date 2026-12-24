@@ -192,6 +192,21 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ),
     ("/alerts.js", JS, include_bytes!("../../../web/alerts.js")),
     (
+        "/composer.js",
+        JS,
+        include_bytes!("../../../web/composer.js"),
+    ),
+    (
+        "/tiles/live/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/live/tile.js"),
+    ),
+    (
+        "/tiles/live/views.js",
+        JS,
+        include_bytes!("../../../web/tiles/live/views.js"),
+    ),
+    (
         "/happened.js",
         JS,
         include_bytes!("../../../web/happened.js"),

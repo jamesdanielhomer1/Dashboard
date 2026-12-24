@@ -97,7 +97,11 @@ impl Doing {
                 asked.lock().unwrap().push(request.clone());
                 if request["request"] == "script" {
                     ran.fetch_add(1, SeqCst);
-                    return json!({ "answer": "ran", "code": 0, "text": "Up=3\n", "errors": "" });
+                    let text = match request["script"].as_str() {
+                        Some("too much") => "x".repeat(defaults::MAX_LIVE_UPDATE + 1),
+                        _ => "Up=3\n".into(),
+                    };
+                    return json!({ "answer": "ran", "code": 0, "text": text, "errors": "" });
                 }
                 if request["target"] == "locked" && request["password"] != "right" {
                     let answer = if request["password"].is_null() {
@@ -855,6 +859,10 @@ async fn every_command_does_something() {
         ("undo c7", "ok"),
         ("do container.stop films why=x", "request"),
         ("requests", "requests"),
+        ("push ci style=text\n{\"text\": \"Hello\"}", "tile"),
+        ("live", "tiles"),
+        ("live ci", "data"),
+        ("forget ci", "ok"),
     ] {
         let (status, answer) = doing.says(text).await;
         let undo = ["undo", "acknowledge"]
@@ -1112,6 +1120,82 @@ async fn a_script_waits_until_its_person_read_it() {
     assert_eq!(usual["ran"]["code"], 0);
     let long = json!({ "script": "#".repeat(defaults::LONGEST_SCRIPT + 1) });
     assert_eq!(doing.post(&alex, "/api/scripts/approve", long).await.0, 400);
+}
+
+#[tokio::test]
+async fn a_live_tile_asks_for_itself_once_its_person_approved_it() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let alex = doing.site.cookie("alex").await;
+    let run = |body: Value| doing.post(&alex, "/api/live/up/run", body);
+    let read = || doing.site.app.lives.read("alex", "up");
+    let script = json!({ "style": "text", "script": "echo Up=3", "every": 60 });
+    assert_eq!(run(script.clone()).await.1["held"], true);
+    assert!(read().is_err());
+    doing
+        .post(&alex, "/api/scripts/approve", script.clone())
+        .await;
+    assert_eq!(run(script.clone()).await.0, 200);
+    assert_eq!(read().unwrap()["data"], json!({ "text": "Up=3" }));
+    assert_eq!(doing.ran(), 1);
+    // The same answer is not put in twice, and what is no update is a problem.
+    live::push(
+        &doing.site.app,
+        "alex",
+        "up",
+        None,
+        br#"{"text":"x"}"#,
+        false,
+    )
+    .await
+    .unwrap();
+    run(script.clone()).await;
+    assert_eq!(read().unwrap()["data"]["text"], "x");
+    let mut table = script.clone();
+    table["style"] = "table".into();
+    let other = doing.post(&alex, "/api/live/rows/run", table).await;
+    assert_eq!(other.0, 200);
+    let rows = doing.site.app.lives.read("alex", "rows").unwrap();
+    assert!(rows["problem"].as_str().unwrap().contains("not a JSON"));
+    // With the right style the same answer fits.
+    let mut text = script.clone();
+    text["style"] = "text".into();
+    doing.post(&alex, "/api/live/rows/run", text).await;
+    let rows = doing.site.app.lives.read("alex", "rows").unwrap();
+    assert_eq!(
+        (&rows["kind"], &rows["data"]["text"], &rows["problem"]),
+        (&json!("text"), &json!("Up=3"), &Value::Null)
+    );
+
+    for bad in [
+        "ftp://x",
+        "http://",
+        "http://a b",
+        "http://a'b",
+        "https://a\\",
+        "x",
+    ] {
+        let (status, answer) = run(json!({ "style": "text", "url": bad })).await;
+        assert_eq!((status, &answer["field"]), (400, &json!("url")), "{bad}");
+    }
+    let url = json!({ "style": "text", "url": "https://localhost:9000/status.json?a=1" });
+    assert_eq!(run(url.clone()).await.1["held"], true);
+    doing.post(&alex, "/api/scripts/approve", url.clone()).await;
+    assert!(
+        doing
+            .log()
+            .await
+            .contains("https://localhost:9000/status.json")
+    );
+    assert_eq!(run(url).await.1["held"], Value::Null);
+    assert_eq!(doing.ran(), 2);
+
+    let long = json!({ "style": "text", "script": "too much" });
+    doing
+        .post(&alex, "/api/scripts/approve", long.clone())
+        .await;
+    doing.post(&alex, "/api/live/long/run", long).await;
+    let tile = doing.site.app.lives.read("alex", "long").unwrap();
+    assert_eq!(tile["problem"], "It said more than 64 KB.");
 }
 
 /// The container `films`, which fails for as long as this says so.

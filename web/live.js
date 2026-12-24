@@ -14,6 +14,8 @@ export class Feed {
   desk = null;
   /** What needs attention, and the rules for it. Null until the server said it. */
   alerts = null;
+  /** The live tiles by their address: { kind, data, began, ended, updated, problem }. */
+  live = {};
   /** When the last reading arrived, on this device's own clock. */
   arrived = -Infinity;
 
@@ -21,6 +23,11 @@ export class Feed {
   take(event, now) {
     if (event.topic === "desk") this.desk = event.data;
     if (event.topic === "alerts") this.alerts = event.data;
+    if (event.topic === "live") {
+      // Only what changed is sent, and null for what is gone.
+      const all = Object.entries({ ...this.live, ...event.data });
+      this.live = Object.fromEntries(all.filter(([, one]) => one));
+    }
     if (event.topic !== "metrics") return;
     if (event.type === "state") {
       // Only what changed is sent.

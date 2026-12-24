@@ -28,6 +28,7 @@ web files and no web libraries.
 | `.../runs/images.rs` | Asks the registries whether an image of a container has a newer version |
 | `.../runs/updates.rs`, `updates/` | The updates that wait, one file for each package manager |
 | `.../web/alerts.rs` | The rules, what needs attention for each person, and what happened for the marks on charts |
+| `.../web/live.rs`, `live/kinds.rs` | Live tiles: tokens, updates and answers; what each kind takes |
 | `.../web/updates.rs` | Fetches what changes with a package when someone looks at it |
 | `.../logs.rs`, `web/logs.rs` | One line of a log, whatever wrote it; following a log for a page |
 | `.../command.rs` | Runs a program such as `systemctl`, without a shell and with a time limit |
@@ -65,6 +66,7 @@ web files and no web libraries.
 | `web/doing.js` | Buttons that do something: asking first, the password for sudo, no second click |
 | `web/agents.js` | Requests with Allow and Decline, changes with Undo, and the Commands panel |
 | `web/alerts.js`, `happened.js` | The bell, its panel and the list in the tile; the marks on charts |
+| `web/composer.js` | The panel with the address and token of a live tile, and an update to try |
 | `web/updates.js` | The window with the updates |
 | `web/term.js` | What a terminal shows, as plain data; tested alone |
 | `web/theme.js` | Light and dark, and themes |
@@ -131,6 +133,13 @@ take long, raise its `patience()`, or the page calls it stuck.
 
 **Add a rule for alerts.** Add a line to `RULES` in `web/alerts.rs` and say there what breaks it. The panel,
 the commands and the switch come from that list.
+
+**Add a kind of live tile.** Add it to `KINDS` in `web/live/kinds.rs` with its fields and an example, and
+draw it in `web/tiles/live/views.js`. The check, the panel and the schema come from that list.
+
+**Fill a live tile as an agent.** With a key, use the command `push`. Without one, a person gives you the
+address and the token of one tile: send JSON with `PATCH /api/tiles/ADDRESS` and `Authorization: Bearer TOKEN`,
+and `GET` the same address for answers to your questions.
 
 **Add a click action.** What `on_click` accepts is checked in `dashboards/layout.rs`. `follow` and
 `clickWords` in `web/dashboards.js` do it and name it.

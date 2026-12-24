@@ -10,6 +10,7 @@ import { closePanel } from "./panel.js";
 import { METRICS } from "./settings.js";
 import { listOf, timersOf } from "./things.js";
 import { titleOf } from "./tiles/frame.js";
+import { openComposer } from "./composer.js";
 import { logChoice } from "./tiles/logs/tile.js";
 import { approve } from "./tiles/script/tile.js";
 import { yamlBox } from "./yaml.js";
@@ -429,14 +430,15 @@ function fresh(type) {
     if (!required) continue;
     if (accepts === "metric") tile[name] = "cpu";
     if (accepts === "metrics") tile[name] = ["cpu", "memp"];
+    if (accepts === "address") tile[name] = `tile-${crypto.getRandomValues(new Uint16Array(1))[0].toString(16)}`;
   }
   return tile;
 }
 
-const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", unit: "Shown as", min: "Start of the scale", max: "End of the scale", on_click: "A click on it", warning: "Warning from", critical: "Critical from", source: "Log", script: "Script", every: "Run every, in seconds", show: "Show", container: "Inside the container" };
+const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", unit: "Shown as", min: "Start of the scale", max: "End of the scale", on_click: "A click on it", warning: "Warning from", critical: "Critical from", source: "Log", script: "Script", every: "Run every, in seconds", show: "Show", container: "Inside the container", address: "Tile name, used in its address", style: "Style", updated_by: "Updated by", url: "URL" };
 
 /** The settings of one tile as a form, made from what the server accepts. */
-function tileForm({ tiles, common, metrics, history: lengths, units, actions, script: usualScript, dashboards, feed }, get, set) {
+function tileForm({ tiles, common, metrics, history: lengths, units, styles, actions, script: usualScript, dashboards, feed }, get, set) {
   const el = h("div", { class: "fields" });
   let drawn = "";
 
@@ -508,16 +510,45 @@ function tileForm({ tiles, common, metrics, history: lengths, units, actions, sc
       return field(name, input);
     },
     seconds(name, value) {
-      const input = h("input", { type: "number", min: "5", max: "86400", step: "1", value: value ?? "", placeholder: "10" });
+      const input = h("input", { type: "number", min: "5", max: "86400", step: "1", value: value ?? "", placeholder: get().type === "live" ? "30" : "10" });
       return field(name, onInput(input, () => input.validity.valid && put(name, input.value === "" ? undefined : Number(input.value))));
     },
     script(name, value) {
       const input = h("textarea", { class: "code-input", rows: "9", spellcheck: "false", autocapitalize: "off", wrap: "off", maxlength: "4000" });
-      input.value = value ?? usualScript;
-      onInput(input, () => put(name, input.value.trim() && input.value !== usualScript ? input.value : undefined));
+      const usual = get().type === "live" ? "" : usualScript;
+      input.value = value ?? usual;
+      onInput(input, () => put(name, input.value.trim() && input.value !== usual ? input.value : undefined));
       // Whoever writes a script here knows it. The tile asks about all others.
-      input.addEventListener("change", () => get()[name] && approve(get()[name]).catch((error) => toast(error.message)));
-      return h("div", {}, field(name, input), h("p", { class: "muted" }, "It runs with your rights. Lines such as Load=0.4 become figures."));
+      input.addEventListener("change", () => get()[name] && approve({ script: get()[name] }).catch((error) => toast(error.message)));
+      return h("div", {}, field(name, input), h("p", { class: "muted" }, usual ? "It runs with your rights. Lines such as Load=0.4 become figures." : "It runs with your rights. It writes an update as JSON."));
+    },
+    style(name, value = "text") {
+      const input = h("select", {}, styles.map((one) => h("option", { value: one.name, selected: one.name === value }, one.label)));
+      input.addEventListener("change", () => put(name, input.value));
+      return field(name, input);
+    },
+    address(name, value = "") {
+      const input = h("input", { value, maxlength: "40", placeholder: "my-tile", spellcheck: "false", autocapitalize: "off" });
+      input.addEventListener("change", () => {
+        input.value = input.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+        if (input.value) put(name, input.value);
+        else input.value = get()[name];
+      });
+      return field(name, input);
+    },
+    feed(name, value = "push") {
+      const input = h("select", {}, Object.entries({ push: "A webhook, script or agent", url: "Checking a URL", script: "Running a local script" }).map(([n, words]) => h("option", { value: n, selected: n === value }, words)));
+      input.addEventListener("change", () => (put(name, input.value), draw()));
+      return field(name, input);
+    },
+    url(name, value = "") {
+      const input = h("input", { type: "url", value, maxlength: "300", placeholder: "https://localhost:9000/status.json" });
+      input.addEventListener("change", () => {
+        put(name, input.value.trim() || undefined);
+        // Whoever writes an address here knows it. The tile asks about all others.
+        if (get()[name]) approve({ url: get()[name] }).catch((error) => toast(error.message));
+      });
+      return field(name, input);
     },
     click(name, value = "") {
       const known = [["", "Does nothing"], ["zoom", "Full screen"], ["terminal", "Opens a terminal"], ["updates", "Shows the updates"], ...dashboards().map((d) => [`dashboard:${d.id}`, `Goes to ${d.name}`])];
@@ -616,8 +647,11 @@ function tileForm({ tiles, common, metrics, history: lengths, units, actions, sc
       draw();
     });
     const [title, ...rest] = common;
-    const all = [title, ...(type?.settings ?? []), ...rest];
+    // A live tile shows only what goes with the way it is updated.
+    const needless = tile.type !== "live" ? [] : { push: ["url", "script", "every"], url: ["script"], script: ["url"] }[tile.updated_by ?? "push"];
+    const all = [title, ...(type?.settings ?? []), ...rest].filter((one) => !needless.includes(one.name));
     el.replaceChildren(field("type", kind, "Kind of tile"), ...all.map((s) => makers[s.accepts](s.name, tile[s.name], tile)));
+    if (tile.type === "live") el.append(h("button", { class: "button", type: "button", onclick: () => openComposer(get().address, get().style ?? "text") }, "Address, token and test update"));
     if (!type) el.append(h("p", { class: "muted" }, "The plugin of this tile is not here. Its settings are kept, and can be changed as YAML."));
     if (focus) el.querySelector(`#${focus}`)?.focus();
   }

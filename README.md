@@ -90,6 +90,14 @@ installing it is up to you. The dashboard asks the places the images come from t
 The tile Custom script shows what a script of yours says. Lines such as `Load=0.4` become figures. It
 runs as you, and only after you approved it on the page. A file or an agent cannot do that for you.
 
+A Live tile shows what you send it: text, a number, progress, a table, a chart, or an agent at work with
+its questions. Click the address at its bottom for the token and an example. Then anything can fill it:
+
+```bash
+curl -X PATCH https://SERVER:8443/api/tiles/backup -H "Authorization: Bearer $TILE_TOKEN" \
+  -d '{"value": 41, "text": "Copying archive 5 of 12", "status": "running"}'
+```
+
 Press `T` for a terminal, or add one as a tile. It keeps running when you open another dashboard, and
 ends when you close the page or sign out. `terminal: false` in `/etc/mainlib/config.yaml` turns off
 terminals and scripts.

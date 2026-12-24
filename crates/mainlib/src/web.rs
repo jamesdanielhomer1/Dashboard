@@ -8,9 +8,10 @@ mod dashboards;
 mod desk;
 mod events;
 mod keys;
+pub mod live;
 mod logs;
 mod plugins;
-mod scripts;
+pub mod scripts;
 mod shares;
 mod sign_in;
 mod states;
@@ -87,6 +88,7 @@ pub struct App {
     pub scripts: scripts::Scripts,
     pub desk: desk::Desk,
     pub alerts: alerts::Alerts,
+    pub lives: live::Lives,
     pub keys: keys::Keys,
     /// Room for terminals.
     pub terminals: Arc<Semaphore>,
@@ -132,6 +134,7 @@ impl App {
             scripts: scripts::Scripts::default(),
             desk: desk::Desk::default(),
             alerts: alerts::Alerts::default(),
+            lives: live::Lives::default(),
             keys: keys::Keys::default(),
             terminals: Arc::new(Semaphore::new(defaults::TERMINALS_AT_ONCE)),
             ways,
@@ -256,8 +259,11 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     let config = app.config.current();
     let changes = !matches!(*request.method(), Method::GET | Method::HEAD);
     let live = headers.contains_key(header::UPGRADE);
-    // An agent has no cookie that another website could use, and sends its key itself.
-    let with_key = request.uri().path() == "/api/commands" && keys::key_of(headers).is_some();
+    // An agent has no cookie that another website could use, and sends its key itself. So does
+    // whatever fills a live tile.
+    let path = request.uri().path();
+    let with_key = (path == "/api/commands" || path.starts_with("/api/tiles/"))
+        && keys::key_of(headers).is_some();
     let mut response = if !rules::host_is_ours(host, &app.system.hostname, &config.names) {
         ApiError::new(
             StatusCode::MISDIRECTED_REQUEST,
@@ -285,7 +291,8 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
-    // Only pages of plugins bring their own policy. It lets our page, and no other, show them.
+    // Only pages of plugins and of live tiles bring their own policy. It lets our page, and no
+    // other, show them.
     if !headers.contains_key(header::CONTENT_SECURITY_POLICY) {
         for (name, value) in [
             (header::CONTENT_SECURITY_POLICY, CONTENT_POLICY),
@@ -352,6 +359,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .merge(dashboards::router())
         .merge(plugins::router())
+        .merge(live::router())
         .fallback(get(file))
         .layer(DefaultBodyLimit::max(defaults::MAX_REQUEST))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -589,6 +597,7 @@ async fn save_minute(app: &App, saved_to: u64, time: u64) -> u64 {
 pub async fn keep_time(app: Arc<App>) {
     tokio::spawn(states::keep(app.clone()));
     tokio::spawn(alerts::keep(app.clone()));
+    tokio::spawn(live::load(app.clone()));
     let saver = app.clone();
     tokio::spawn(async move {
         let mut saved_to = minute(now());

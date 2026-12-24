@@ -5,8 +5,38 @@ version: 1
 name: Live
 
 layout:
-  rows:
-    - type: logs
-      title: Server log
-      source: all
-    - type: terminal
+  columns:
+    - size: 62
+      rows:
+        - size: 70
+          type: live
+          style: agent
+          address: agent
+        - size: 30
+          tabs:
+            - type: logs
+              title: Server log
+              source: all
+            - type: terminal
+    - size: 38
+      rows:
+        - size: 30
+          columns:
+            - type: live
+              style: progress
+              address: progress
+            - type: live
+              style: chart
+              address: chart
+        - size: 36
+          type: live
+          style: table
+          address: table
+        - size: 34
+          columns:
+            - type: live
+              style: checklist
+              address: checklist
+            - type: live
+              style: text
+              address: text
