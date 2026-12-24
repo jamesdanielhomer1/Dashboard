@@ -9,7 +9,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 
 # The web files: tests for the parts that work without a browser
-node --test 'web/**/*.test.js'
+node --test 'web/**/*.test.js' 'plugins/*/web/**/*.test.js'
 # The installer: does it parse
 for script in install/*.sh install/test/*.sh; do bash -n "$script"; done
 # Nothing secret in the repository, which anyone may be able to read

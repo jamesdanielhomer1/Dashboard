@@ -3,8 +3,9 @@
 
 use std::{
     fs,
-    net::{IpAddr, ToSocketAddrs},
+    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
     path::Path,
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -119,6 +120,24 @@ fn is_own_network(ip: IpAddr) -> bool {
     }
 }
 
+/// How long a server on the own network may take to pick up.
+const ANSWERS: Duration = Duration::from_secs(3);
+
+fn answers(at: &SocketAddr) -> bool {
+    TcpStream::connect_timeout(at, ANSWERS).is_ok()
+}
+
+/// Whether something is there at all. Claude's program would try for minutes.
+pub fn is_there(model: &Local) -> Result<(), String> {
+    address(model)?;
+    let (_, host, port) = parts(&model.url)?;
+    let mut found = (host, port).to_socket_addrs().into_iter().flatten();
+    match found.any(|at| answers(&at)) {
+        true => Ok(()),
+        false => Err(format!("Nothing answers at {host}, port {port}")),
+    }
+}
+
 /// The address to use now. The name is looked up here and replaced by what was found, so that
 /// it cannot lead somewhere else a moment later.
 pub fn address(model: &Local) -> Result<String, String> {
@@ -136,10 +155,15 @@ pub fn address(model: &Local) -> Result<String, String> {
             bad.ip()
         ));
     }
+    // localhost can be two addresses, and most programs listen on only one of them
+    let at = match &found[..] {
+        [one] => one,
+        several => several.iter().find(|a| answers(a)).unwrap_or(&found[0]),
+    };
     match start {
         // With encryption the certificate is for the name, and it proves who answers
         "https" => Ok(format!("https://{host}:{port}")),
-        _ => Ok(format!("http://{}", found[0])),
+        _ => Ok(format!("http://{at}")),
     }
 }
 
@@ -253,6 +277,17 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad}");
         }
         assert!(parse("version: 1\nmodels:\n").is_ok_and(|m| m.is_empty()));
+    }
+
+    #[test]
+    fn the_address_that_answers_is_used() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        let here = model("m", &format!("http://localhost:{port}"));
+        assert_eq!(address(&here).unwrap(), format!("http://127.0.0.1:{port}"));
+        assert_eq!(is_there(&here), Ok(()));
+        drop(server);
+        assert!(is_there(&here).unwrap_err().contains("Nothing answers"));
     }
 
     #[test]

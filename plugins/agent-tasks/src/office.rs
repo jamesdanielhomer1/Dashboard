@@ -760,7 +760,7 @@ impl Office {
         if self.locals().iter().any(|m| m.name == model.name) {
             return Err(no("That model is in the list already.").field("name"));
         }
-        local::address(&model).map_err(|e| sentence(e).field("url"))?;
+        local::is_there(&model).map_err(|e| sentence(e).field("url"))?;
         let mut tries = self.tries.lock().unwrap();
         if tries.get(&model.name).is_some_and(String::is_empty) {
             return Err(no("That model is being tried now."));
