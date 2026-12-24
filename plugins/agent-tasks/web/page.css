@@ -17,7 +17,7 @@ h3 { margin-bottom: 8px; color: var(--muted); font-weight: 400; }
 .sum { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .quiet { padding: 4px 8px; border: 0; border-radius: var(--corners); background: none; color: var(--muted); text-align: left; }
 .quiet:hover { background: var(--tint); color: var(--text); }
-progress { flex: 1; }
+progress { flex: 1; min-width: 40px; }
 progress.failed::-webkit-progress-value { background: var(--critical); }
 progress.failed::-moz-progress-bar { background: var(--critical); }
 .state { font-weight: 500; }
