@@ -11,6 +11,9 @@ ExecStart=/usr/local/bin/mainlib web
 User=mainlib
 Group=mainlib
 StateDirectory=mainlib
+# For the command line tool
+RuntimeDirectory=mainlib
+RuntimeDirectoryMode=0755
 StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=2

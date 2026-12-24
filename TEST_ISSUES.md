@@ -4,7 +4,7 @@ Tests that look wrong. Nobody changes them before a person has decided.
 
 ## Two tests of the Agents plugin fail now and then
 
-Open since 24 December 2026.
+Found and corrected on 24 December 2026, after a person agreed to the proposal below.
 
 - `local::tests::the_address_that_answers_is_used` in `plugins/agent-tasks/src/local.rs`
 - `whole_tests::a_local_model_is_tried_before_it_is_in_the_list` in
