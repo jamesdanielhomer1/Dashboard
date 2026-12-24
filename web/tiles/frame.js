@@ -4,13 +4,17 @@
 import { h } from "../dom.js";
 import { METRICS } from "../settings.js";
 import { TILES } from "./index.js";
+import pluginTile from "./plugin/tile.js";
 
-export const titleOf = (settings) => settings.title || TILES[settings.type]?.title(settings) || settings.type;
+/** A tile named plugin/tile is filled by that plugin, or says why it is not. */
+const typeOf = ({ type }) => TILES[type] ?? (type?.includes("/") ? pluginTile : undefined);
 
-/** The smallest useful size. Tiles of plugins that are not here only show a sentence. */
-export const leastOf = (settings) => TILES[settings.type]?.least ?? [200, 120];
+export const titleOf = (settings) => settings.title || typeOf(settings)?.title(settings) || settings.type;
 
-const metricsOf = (settings) => TILES[settings.type]?.metrics(settings) ?? [];
+/** The smallest useful size. */
+export const leastOf = (settings) => typeOf(settings)?.least ?? [200, 120];
+
+const metricsOf = (settings) => typeOf(settings)?.metrics(settings) ?? [];
 
 /** Whether this server has something for the tile to show. */
 export function offered(settings, feed) {
@@ -28,10 +32,10 @@ export function wanted({ only_when: when }, feed) {
 
 /** Starts a tile. Returns { el, update, stop }; update() returns { problem, old }. */
 export function startTile(settings, page) {
-  const tile = TILES[settings.type];
+  const tile = typeOf(settings);
   // What was never here is not a problem. What disappears later is.
   const names = metricsOf(settings).filter((name) => page.feed.source(name).state !== "absent");
-  const el = h("div", { class: `body ${settings.type.replace("/", " ")}` });
+  const el = h("div", { class: `body ${settings.type.includes("/") ? "plugin" : settings.type}` });
   let made;
 
   function fail(error) {
@@ -45,7 +49,7 @@ export function startTile(settings, page) {
   function begin() {
     el.replaceChildren();
     if (!tile) {
-      el.append(h("p", { class: "muted" }, `This tile belongs to the plugin ${settings.type.split("/")[0]}, which is not on this server.`));
+      el.append(h("p", { class: "muted" }, "This kind of tile is not known here."));
       return;
     }
     if (!offered(settings, page.feed)) {
@@ -70,13 +74,15 @@ export function startTile(settings, page) {
   }
 
   function update() {
+    let own;
     try {
-      made?.update();
+      own = made?.update();
     } catch (error) {
       fail(error);
     }
     const [name, source] = names.map((n) => [n, page.feed.source(n)]).find(([, s]) => s.state === "error" || s.state === "absent") ?? [];
     const words = source && (source.error ?? "this server no longer reports it");
+    if (own?.problem) return { problem: own.problem, old: true };
     return { problem: source ? `${METRICS[name].name}: ${words}` : "", old: page.stale() || Boolean(source) };
   }
 

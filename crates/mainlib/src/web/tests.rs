@@ -13,7 +13,9 @@ use tokio::{
 use tower::ServiceExt;
 
 use super::*;
-use crate::testing::temp_dir;
+use crate::{plugins::live::tests::places, testing::temp_dir};
+
+mod plugins;
 
 const HOST: &str = "192.0.2.10:8443";
 const SETTINGS: &str = "version: 1\nlisten: ['127.0.0.1:8443']\nallowed_users: [alex, sam]\n";
@@ -63,6 +65,7 @@ impl Site {
                 hostname: "box".into(),
                 ..System::default()
             },
+            Plugins::load(places(&dir)),
         );
         Self { app, dir }
     }
@@ -172,6 +175,7 @@ async fn nothing_but_the_page_itself_is_open_without_signing_in() {
         ("GET", "/api/themes/x"),
         ("DELETE", "/api/themes/x"),
         ("GET", "/api/schema"),
+        ("GET", "/api/plugins"),
     ] {
         let status = site.status(method, path, "__Host-mainlib=guess").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");

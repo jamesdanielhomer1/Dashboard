@@ -159,6 +159,32 @@ main .tile:hover .tool, main .tile:focus-within .tool { opacity: 1 !important; }
 .ghost { opacity: 0.45; }
 .dragging, .dragging * { cursor: grabbing !important; user-select: none; }
 
+/* Plugins: their pages, tiles, and the window that lists them */
+.frames { flex: 1; display: flex; }
+.frame { position: relative; flex: 1; display: flex; }
+.frame iframe { flex: 1; border: 0; border-radius: var(--corners); background: var(--bg); }
+.trouble { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; background: var(--bg); text-align: center; }
+.plugins + h3 ~ p { margin-top: 8px; }
+.command { display: inline-block; padding: 4px 8px; background: var(--plot); border: 1px solid var(--line); border-radius: var(--corners); overflow-wrap: anywhere; user-select: all; }
+code { font: 13px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+.plugins > li { display: grid; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.plugin { gap: 10px; }
+.plugin .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.plugin .link { padding: 0; border: 0; background: none; text-align: left; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; }
+.state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.state .icon { width: 15px; height: 15px; }
+.state.running, .state.done { color: var(--ok); }
+.state.blocked { color: var(--warning); }
+.state.failed { color: var(--critical); }
+.state.queued, .state.cancelled { color: var(--muted); }
+progress { appearance: none; width: 100%; height: 7px; border: 0; background: var(--press); }
+progress::-webkit-progress-bar { background: var(--press); }
+progress::-webkit-progress-value { background: var(--text); }
+progress::-moz-progress-bar { background: var(--text); }
+.tasks li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 7px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.tasks li:first-child { border: 0; }
+.tasks small { grid-column: 1 / -1; font-size: 13px; }
+
 /* Forms: tile settings, themes, YAML */
 .input { width: 100%; padding: 9px 10px; background: var(--button); border: 1px solid var(--edge); border-radius: var(--corners); }
 .fields { display: grid; gap: 14px; }
@@ -262,6 +288,7 @@ dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 
   .editbar p { display: none; }
   .editbar .button { flex: 1 1 28%; padding-inline: 8px; }
   main { overflow: visible; }
+  .shell.full { height: 100dvh; }
   .zoomed.stack { min-height: 75vh; }
   aside { position: fixed; z-index: 4; inset: auto 0 0; max-height: 70dvh; box-shadow: 0 0 0 100vmax #0004; }
   aside .yaml { min-height: 45dvh; }

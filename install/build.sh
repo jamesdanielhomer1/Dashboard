@@ -15,5 +15,15 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -v "$PWD/target/dis
   -e CARGO_HOME=/cargo -e RUSTUP_HOME=/rustup -e HOME=/tmp -w /src mainlib-build \
   /cargo/bin/cargo build --release --locked --offline --target-dir /out
 cp target/dist/release/mainlib dist/
+# Every plugin, in a folder of its own: plugin.yaml, web and the program
+rm -rf dist/plugins
+for from in plugins/*/; do
+  [ -d "$from" ] || continue
+  to="dist/$from"
+  mkdir -p "$to"
+  cp -r "$from/plugin.yaml" "$from/web" "$to"
+  program="$(sed -n 's/^program: *//p' "$from/plugin.yaml")"
+  [ -z "$program" ] || cp "target/dist/release/$program" "$to"
+done
 cp install/install.sh install/config.example.yaml install/mainlib* dist/
 echo "Built. Copy the dist folder to the server and run: sudo ./install.sh"

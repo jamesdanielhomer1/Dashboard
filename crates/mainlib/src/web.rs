@@ -2,10 +2,11 @@
 
 mod dashboards;
 mod events;
+mod plugins;
 mod sign_in;
 
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -32,6 +33,7 @@ use crate::{
     helper::{self, HelperClient},
     hub::{Hub, averages},
     now,
+    plugins::live::Plugins,
     session::SessionClient,
     sessions::{Session, Sessions},
     sources::METRICS,
@@ -44,7 +46,7 @@ const COOKIE: &str = "__Host-mainlib";
 
 /// What the page may load: only its own files. Nothing inline, nothing from elsewhere.
 const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
-     img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; \
+     img-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; \
      base-uri 'none'; frame-ancestors 'none'";
 
 pub struct App {
@@ -64,6 +66,9 @@ pub struct App {
     pub sign_ins: Semaphore,
     /// Addresses from the settings that could not be opened.
     pub listen_problems: Mutex<Vec<String>>,
+    pub plugins: Plugins,
+    /// How many pages each person has open of each plugin.
+    pub plugin_pages: Mutex<HashMap<(String, u32), Arc<Semaphore>>>,
 }
 
 impl App {
@@ -74,6 +79,7 @@ impl App {
         socket: PathBuf,
         files: SessionClient,
         system: System,
+        plugins: Plugins,
     ) -> Arc<Self> {
         Arc::new(Self {
             config,
@@ -89,6 +95,8 @@ impl App {
             by_address: Mutex::new(SignInLimiter::new(defaults::ADDRESS_LIMITS)),
             sign_ins: Semaphore::new(defaults::SIGN_INS_AT_ONCE),
             listen_problems: Mutex::default(),
+            plugins,
+            plugin_pages: Mutex::default(),
         })
     }
 
@@ -110,6 +118,12 @@ impl App {
         for problem in self.listen_problems.lock().unwrap().iter() {
             notices.push(json!({
                 "text": "One of the addresses in the settings is not open.",
+                "detail": problem,
+            }));
+        }
+        for (id, problem) in self.plugins.problems() {
+            notices.push(json!({
+                "text": format!("The plugin {id} has a mistake in its files."),
                 "detail": problem,
             }));
         }
@@ -212,12 +226,19 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     };
     let headers = response.headers_mut();
     for (name, value) in [
-        (header::CONTENT_SECURITY_POLICY, CONTENT_POLICY),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
-        (header::X_FRAME_OPTIONS, "DENY"),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
+    }
+    // Only pages of plugins bring their own policy. It lets our page, and no other, show them.
+    if !headers.contains_key(header::CONTENT_SECURITY_POLICY) {
+        for (name, value) in [
+            (header::CONTENT_SECURITY_POLICY, CONTENT_POLICY),
+            (header::X_FRAME_OPTIONS, "DENY"),
+        ] {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
     }
     // Files are checked for a new version each time; answers are never kept.
     if !headers.contains_key(header::CACHE_CONTROL) {
@@ -232,6 +253,8 @@ async fn file(uri: Uri) -> Response {
             [
                 (header::CONTENT_TYPE, kind),
                 (header::CACHE_CONTROL, "no-cache"),
+                // Pages of plugins use the look and the parts too, and count as another website.
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
             ],
             content,
         )
@@ -254,6 +277,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/log", get(log))
         .route("/api/events", any(events::connect))
         .merge(dashboards::router())
+        .merge(plugins::router())
         .fallback(get(file))
         .layer(DefaultBodyLimit::max(defaults::MAX_REQUEST))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -431,6 +455,7 @@ pub async fn keep_time(app: Arc<App>) {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             saver.config.refresh();
+            saver.plugins.refresh();
             saved_to = save_minute(&saver, saved_to, now()).await;
         }
     });

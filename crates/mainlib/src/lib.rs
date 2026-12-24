@@ -8,6 +8,7 @@ pub mod defaults;
 pub mod helper;
 pub mod hub;
 mod pam;
+pub mod plugins;
 pub mod session;
 pub mod sessions;
 pub mod sources;

@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { ask, h, icon, toast } from "./dom.js";
 import { noRoom } from "./grid.js";
 import * as L from "./layout.js";
+import { pluginTiles } from "./plugins.js";
 import { METRICS } from "./settings.js";
 import { titleOf } from "./tiles/frame.js";
 import { yamlBox } from "./yaml.js";
@@ -14,8 +15,12 @@ const UNDO_STEPS = 60;
 const drafts = new Map();
 
 let known;
-/** The tile types and settings the server accepts. */
-const schema = () => (known ??= api("GET", "schema").catch((error) => ((known = undefined), Promise.reject(error))));
+/** The tile types and settings the server accepts, and the tiles of plugins. */
+async function schema() {
+  known ??= api("GET", "schema").catch((error) => ((known = undefined), Promise.reject(error)));
+  const own = await known;
+  return { ...own, tiles: [...own.tiles, ...pluginTiles()] };
+}
 
 /**
  * Starts edit mode for a dashboard. `ctx` holds { grid, bar, aside, user, done(saved) }.
@@ -511,7 +516,7 @@ function tileForm({ tiles, common, metrics, history: lengths }, get, set) {
     const [title, ...rest] = common;
     const all = [title, ...(type?.settings ?? []), ...rest];
     el.replaceChildren(field("type", kind, "Kind of tile"), ...all.map((s) => makers[s.accepts](s.name, tile[s.name], tile)));
-    if (!type) el.append(h("p", { class: "muted" }, "Settings of a plugin's tile can be changed as YAML."));
+    if (!type) el.append(h("p", { class: "muted" }, "The plugin of this tile is not here. Its settings are kept, and can be changed as YAML."));
     if (focus) el.querySelector(`#${focus}`)?.focus();
   }
 

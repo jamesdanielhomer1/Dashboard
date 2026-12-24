@@ -7,7 +7,9 @@
 //                             its content up to that height
 //   metrics(settings)          the metrics it needs; without any of them it is not offered
 //   create(body, settings, page)  fills `body` and returns { update(), stop?() }
-// `page` holds { feed, server, stale() }. update() runs after every reading.
+// `page` holds { feed, server, stale(), openPlugin(id, what) }. update() runs after every
+// reading, and may return { problem } when the tile has a source of its own that fails.
+// Tiles that belong to a plugin all use plugin/tile.js.
 
 import audit from "./audit/tile.js";
 import chart from "./chart/tile.js";

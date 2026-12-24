@@ -56,6 +56,19 @@ The page follows the file within a few seconds, and your comments stay when you 
 After a mistake the last good version stays on screen, with the line to correct. `mainlib schema`
 prints a JSON Schema for text editors, and `mainlib check-dashboard FILE` checks a file.
 
+## Plugins
+
+Plugins add tabs and tiles. The dashboard works without any of them. They are in the `plugins`
+folder of `dist`, and you add the ones you want:
+
+```bash
+sudo mainlib plugin add plugins/agent-tasks
+```
+
+It first says what the plugin does and which program it runs. `mainlib plugin help` shows how to
+switch one off, choose who may use it, or remove it. [docs/PLUGINS.md](docs/PLUGINS.md) explains how
+to write one.
+
 ## How it is kept safe
 
 - The part that faces the network has no root rights. It cannot read passwords or use Docker.
@@ -63,6 +76,8 @@ prints a JSON Schema for text editors, and `mainlib check-dashboard FILE` checks
   can reach it, and it accepts a short fixed list of requests.
 - Your own files are read and written by a process that runs as you, not by the web service. It
   ends when you sign out.
+- The program of a plugin runs as you too, never as root. Its page runs in a sandbox that cannot reach
+  the rest of the dashboard.
 - Five wrong passwords lock that name and address for 30 seconds, then longer each time.
 - Requests that another website makes for you are refused.
 - Sessions end after 15 minutes without activity, and you can sign out everywhere.

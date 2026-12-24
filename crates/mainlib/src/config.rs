@@ -9,7 +9,7 @@ use std::{
     time::SystemTime,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::defaults;
 
@@ -34,18 +34,23 @@ fn session_minutes() -> u64 {
     defaults::SESSION_MINUTES
 }
 
+/// Reads YAML text. The error is one plain sentence, with the line if known.
+pub fn parse_yaml<T: DeserializeOwned>(text: &str) -> Result<T, String> {
+    serde_saphyr::from_str(text).map_err(|error| {
+        let error = error.without_snippet();
+        let message = error.to_string();
+        let message = message.lines().next().unwrap_or_default();
+        match error.location() {
+            Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
+            _ => message.to_string(),
+        }
+    })
+}
+
 impl Config {
     /// Reads and checks YAML text. The error is one plain sentence, with the line if known.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self = serde_saphyr::from_str(text).map_err(|error| {
-            let error = error.without_snippet();
-            let message = error.to_string();
-            let message = message.lines().next().unwrap_or_default();
-            match error.location() {
-                Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
-                _ => message.to_string(),
-            }
-        })?;
+        let config: Self = parse_yaml(text)?;
         config.check()?;
         Ok(config)
     }
@@ -104,9 +109,9 @@ struct State {
     seen: Stamp,
 }
 
-type Stamp = Option<(SystemTime, u64)>;
+pub type Stamp = Option<(SystemTime, u64)>;
 
-fn stamp(file: &Path) -> Stamp {
+pub fn stamp(file: &Path) -> Stamp {
     let meta = fs::metadata(file).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
@@ -118,7 +123,7 @@ fn read(file: &Path) -> Result<(String, Config), String> {
 }
 
 /// Writes beside the target and renames, so a crash never leaves half a file.
-fn save(file: &Path, text: &str) -> io::Result<()> {
+pub fn save(file: &Path, text: &str) -> io::Result<()> {
     if fs::read_to_string(file).is_ok_and(|old| old == text) {
         return Ok(());
     }
