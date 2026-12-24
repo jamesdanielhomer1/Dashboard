@@ -176,7 +176,8 @@ export function createGrid(main, page) {
   function heading(it, p, active) {
     const tiles = L.tilesOf(p).filter(isVisible);
     const click = !edit && active.on_click;
-    const signature = JSON.stringify([tiles.map((t) => [t.id, titleOf(t)]), active.id, click, Boolean(edit), zoomed, isStack()]);
+    const follows = (active.source ?? "selected") === "selected";
+    const signature = JSON.stringify([follows, tiles.map((t) => [t.id, titleOf(t)]), active.id, click, Boolean(edit), zoomed, isStack()]);
     if (signature === it.signature) return;
     it.signature = signature;
     const focused = it.head.contains(document.activeElement) ? document.activeElement.dataset : null;
@@ -206,7 +207,8 @@ export function createGrid(main, page) {
       edit && tool("gear", "Settings (Enter)", () => edit.settings(active.id)),
       edit && tool("close", "Remove (X)", () => edit.remove(active.id)),
       click && click !== "zoom" && tool("out", page.clickWords(click), () => page.follow(click, p.id)),
-      !edit && active.type === "logs" && (active.source ?? "selected") === "selected" && tool("link", "Follows what you select. Choose another log", () => page.settings(active.id), true),
+      !edit && active.type === "logs" && follows && tool("link", "Follows what you select. Press to stay with this one (L)", () => page.followSelection(active.id), true),
+      !edit && active.type === "logs" && !follows && tool("link", "Follow what you select (L)", () => page.followSelection(active.id)),
       !edit && !zoomed && tool("gear", "Settings", () => page.settings(active.id)),
       !edit && tool(zoomed ? "small" : "large", zoomed ? "Leave full screen (Z)" : "Full screen (Z)", () => zoom(p.id)),
     ];
@@ -424,6 +426,12 @@ export function createGrid(main, page) {
     }
   });
 
+  /** The place that keys are for: the one with the focus, or the last one that was used. */
+  const inUse = () => {
+    const el = document.activeElement?.closest?.(".tile");
+    return shown.get(el?.dataset.place ?? used);
+  };
+
   /** In a stack, up and down are the only ways. */
   function beside(id, way) {
     const list = [...shown.values()].map((it) => it.el).sort((a, b) => a.offsetTop - b.offsetTop);
@@ -465,6 +473,32 @@ export function createGrid(main, page) {
     get zoomed() {
       return Boolean(zoomed);
     },
+    /** Goes to the tile beside the one in use. `key` is an arrow, such as "ArrowLeft". */
+    step(key) {
+      const from = inUse();
+      const next = from ? (isStack() ? beside(from.id, WAYS[key]) : L.neighbour(boxes, from.id, WAYS[key])) : [...shown.keys()][0];
+      if (next) focus(next);
+    },
+    /** Opens the tab before (-1) or after (1) the open one. */
+    turn(by) {
+      const it = inUse();
+      const tiles = it ? L.tilesOf(L.placeOf(root, it.id)).filter(isVisible) : [];
+      if (tiles.length < 2) return;
+      choose(it.id, tiles[(tiles.findIndex((tile) => tile.id === it.tile.id) + by + tiles.length) % tiles.length].id);
+    },
+    /** Puts the cursor in the filter of the tile in use. Says whether it has one. */
+    filter() {
+      const field = inUse()?.holder.querySelector("input[type=search]");
+      field?.focus();
+      return Boolean(field);
+    },
+    /** The open tile of the place in use: its id and settings. */
+    get inUse() {
+      const it = inUse();
+      return it?.tile && L.find(root, it.tile.id);
+    },
+    /** What a log tile shows now, such as "container:films". */
+    showing: (id) => [...shown.values()].find((it) => it.tile?.id === id)?.tile.run.showing,
     /** Opens the tab of a tile. */
     reveal(id) {
       const p = L.placeOf(root, id);

@@ -1,7 +1,20 @@
 // The services of systemd. No settings. What failed comes first.
 
+import { rowButtons } from "../../doing.js";
+import { h } from "../../dom.js";
 import { createTable, emptyWords } from "../../table.js";
-import { inOrder, listOf, stateOf } from "../../things.js";
+import { inOrder, listOf, wordOf } from "../../things.js";
+
+/** Whether it starts with the server. The switch moves when the server says that it changed. */
+function bootSwitch(page, { name, boot }) {
+  const on = boot.startsWith("enabled");
+  const able = boot === "enabled" || boot === "disabled";
+  const flip = (event) => {
+    event.preventDefault();
+    page.act(`service:${name}`, on ? "service.disable" : "service.enable");
+  };
+  return h("input", { type: "checkbox", class: "switch", role: "switch", checked: on, disabled: !able, "aria-label": `Start ${name} at boot`, title: able ? null : "Something else decides when it starts", onclick: flip });
+}
 
 export default {
   title: () => "Services",
@@ -14,10 +27,11 @@ export default {
       kind: "service",
       texts: (s) => [s.name, s.about, s.state],
       columns: [
-        { name: "Name", of: (s) => s.name },
-        { name: "What it is", class: "wide muted", of: (s) => s.about },
-        { name: "State", of: (s) => stateOf(s.state) },
-        { name: "With the server", class: "wide muted", of: (s) => (s.boot.startsWith("enabled") ? "starts" : s.boot === "disabled" ? "does not start" : "") },
+        { name: "Unit", class: "name", of: (s) => s.name, by: (s) => s.name },
+        { name: "About", class: "wide muted about-cell", of: (s) => s.about },
+        { name: "State", of: (s) => wordOf(s.state), by: (s) => s.state },
+        { name: "At boot", class: "third", of: (s) => bootSwitch(page, s) },
+        { name: "", class: "does", of: (s) => rowButtons(page, `service:${s.name}`, s.state) },
       ],
     });
     return {

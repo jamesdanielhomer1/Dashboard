@@ -21,6 +21,8 @@ test("the cursor only finds points nearby", () => {
 test("pointer positions become times inside the chart", () => {
   assert.equal(timeAt(0, 500, 1000, 2000), 1000);
   assert.equal(timeAt(500, 500, 1000, 2000), 2000);
+  assert.equal(timeAt(94, 500, 1000, 2000, 94), 1000);
+  assert.equal(timeAt(294, 500, 1000, 2000, 94), 1500);
 });
 
 test("a small line shows small changes, but does not blow up noise", () => {

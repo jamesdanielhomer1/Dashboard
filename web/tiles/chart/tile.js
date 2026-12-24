@@ -18,6 +18,7 @@ export default {
   metrics: ({ metrics }) => metrics,
 
   create(body, { metrics, history = "15 min", min, max }, { feed }) {
+    let left = 0; // where the lines start on the canvas
     const names = metrics.filter((name) => feed.source(name).state !== "absent");
     let length = HISTORY[history];
     let cursor = null;
@@ -46,7 +47,7 @@ export default {
 
     canvas.addEventListener("pointermove", (event) => {
       const [from, to] = span();
-      point(timeAt(event.offsetX, canvas.clientWidth, from, to));
+      point(timeAt(event.offsetX, canvas.clientWidth, from, to, left));
     });
     canvas.addEventListener("pointerleave", () => point(null));
     canvas.addEventListener("blur", () => point(null));
@@ -129,7 +130,7 @@ export default {
         const own = topOf(kindOf(names[i]));
         return { colour, points: points.map(([at, value]) => [at, value === null ? null : bottom + (value / own) * (top - bottom)]) };
       });
-      draw(canvas, {
+      left = draw(canvas, {
         series: lines,
         from,
         to,

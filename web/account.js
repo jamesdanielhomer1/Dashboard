@@ -1,8 +1,9 @@
-// Signing in, and the account menu: sessions and signing out.
+// Signing in, and the account menu.
 
 import { api } from "./api.js";
-import { h, icon, toast } from "./dom.js";
-import { moment } from "./format.js";
+import { h, icon } from "./dom.js";
+import { duration } from "./format.js";
+import { openMenu } from "./menu.js";
 
 /** Shows the sign-in form in `root`. `done` runs after a correct password. */
 export function showSignIn(root, message, done) {
@@ -61,78 +62,60 @@ export function showSignIn(root, message, done) {
   user.focus();
 }
 
-/** "Firefox on Linux", worked out from what the browser sends. */
-export function browserName(text) {
-  const browser = [["Edg", "Edge"], ["OPR", "Opera"], ["Firefox", "Firefox"], ["Chrome", "Chrome"], ["Safari", "Safari"]].find(([mark]) => text.includes(mark));
-  const system = [["Android", "Android"], ["iPhone", "iPhone"], ["iPad", "iPad"], ["Windows", "Windows"], ["Mac OS", "Mac"], ["Linux", "Linux"]].find(([mark]) => text.includes(mark));
-  return [browser?.[1] ?? "Unknown browser", system && `on ${system[1]}`].filter(Boolean).join(" ");
+/** What someone is on this server, in two or three words. */
+const roleOf = ({ root, sudo }) => (root ? "Full control" : sudo ? "Administrator" : "Standard user");
+
+function mayDo({ root, sudo, docker }) {
+  if (root) return ["Everything on this server"];
+  const list = [sudo && "Change the system, with your password", docker && "Start and stop containers"].filter(Boolean);
+  return list.length ? list : ["Look at everything, change nothing"];
 }
 
-/** The account button, which opens a window with sessions and signing out. */
-export function accountButton(server, signedOut) {
-  return h("button", { class: "button", "aria-haspopup": "dialog", onclick: open }, icon("user"), server.user);
+/**
+ * The account button with its menu. `security` and `log` open those, `items()` gives
+ * what else is in the menu, and `signOut(path)` ends this session or all of them.
+ */
+export function accountButton(server, { security, log, items, signOut }) {
+  const button = h("button", { class: "button", "aria-haspopup": "menu", onclick: open }, icon("user"), h("span", {}, server.user));
+  return button;
 
   function open() {
-    const list = h("ul", { class: "sessions" });
-    const close = () => dialog.close();
-    const dialog = h(
-      "dialog",
-      { "aria-label": "Account", onclose: () => dialog.remove() },
-      h("header", {}, h("h2", {}, server.user), h("button", { class: "button square", "aria-label": "Close", onclick: close }, icon("close"))),
-      h("p", { class: "muted" }, `You are signed out after ${server.timeout_minutes} minutes without activity.`),
-      h("h3", {}, "Where you are signed in"),
-      list,
-      h(
-        "footer",
-        {},
-        h("button", { class: "button", onclick: () => out("logout-all") }, "Sign out everywhere"),
-        h("button", { class: "button main", onclick: () => out("logout") }, "Sign out"),
-      ),
+    const role = h("span", {}, `On ${server.system.hostname}`);
+    const may = h("ul");
+    const since = h("small");
+    const places = h("span", {}, "Where you are signed in");
+    const last = h("span", {}, "What you did here");
+    const head = [h("div", { class: "who" }, h("span", { class: "face", "aria-hidden": "true" }, server.user[0].toUpperCase()), h("div", {}, h("b", {}, server.user), role)), may, since];
+    openMenu(
+      button,
+      [
+        { name: "Security and sessions", icon: "shield", about: places, run: security },
+        { name: "My action log", icon: "list", about: last, run: log },
+        null,
+        ...items(),
+        null,
+        { name: "Log out or switch user", icon: "power", run: () => signOut("logout") },
+      ],
+      { name: "Account", head, wide: true },
     );
 
-    async function out(path) {
-      try {
-        await api("POST", path);
-      } catch (error) {
-        if (error.status !== 401) {
-          toast(`${error.message} ${error.hint}`);
-          return;
-        }
-      }
-      close();
-      signedOut(path === "logout" ? "You are signed out." : "You are signed out everywhere.");
-    }
-
-    async function end(id) {
-      try {
-        await api("DELETE", `sessions/${id}`);
-        toast("That session has ended.");
-      } catch (error) {
-        toast(`${error.message} ${error.hint}`);
-      }
-      load();
-    }
-
-    async function load() {
-      try {
-        const answer = await api("GET", "sessions");
-        list.replaceChildren(
-          ...answer.sessions.map((s) =>
-            h(
-              "li",
-              {},
-              h("div", {}, h("b", {}, browserName(s.browser)), h("span", { class: "muted" }, `${s.address}, last used ${moment(s.seen)}`)),
-              s.id === answer.this ? h("span", { class: "muted" }, "This one") : h("button", { class: "button", onclick: () => end(s.id) }, "End"),
-            ),
-          ),
-        );
-      } catch (error) {
-        list.replaceChildren(h("li", {}, `${error.message} ${error.hint}`));
-      }
-    }
-
-    document.body.append(dialog);
-    dialog.showModal();
-    load();
+    // The menu is there at once, and these words follow. Without them it works as well.
+    const later = (path, show) => api("GET", path).then(show).catch(() => {});
+    later("account", ({ rights }) => {
+      if (!rights) return;
+      role.textContent = `${roleOf(rights)} on ${server.system.hostname}`;
+      may.replaceChildren(...mayDo(rights).map((words) => h("li", {}, icon("check"), words)));
+    });
+    later("sessions", ({ sessions, this: mine }) => {
+      const me = sessions.find((one) => one.id === mine);
+      if (me) since.textContent = `Signed in ${ago(me.started)} from ${me.address}`;
+      places.textContent = sessions.length > 1 ? `Signed in on ${sessions.length} devices` : "Only this device";
+    });
+    later("log?mine=true", ({ lines }) => {
+      const line = lines.find((one) => one.target && one.result.startsWith("ok"));
+      last.textContent = line ? `${line.action} ${line.target}, ${ago(line.at)}` : "Nothing changed yet";
+    });
   }
 }
+
+const ago = (at) => (Date.now() - at < 60_000 ? "just now" : `${duration(Date.now() - at)} ago`);

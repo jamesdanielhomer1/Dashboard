@@ -3,14 +3,26 @@
 
 import { api } from "./api.js";
 import { withPassword } from "./doing.js";
-import { h, openDialog, toast } from "./dom.js";
+import { h, stateMark, toast } from "./dom.js";
 import { moment } from "./format.js";
+import { openPanel } from "./panel.js";
 import { addressOf, launcherOf, pageLink } from "./things.js";
 
 const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
 
+/** Changes to the dashboard itself, in the words of a request. */
+const WISHES = {
+  "plugin.on": (id) => `switch on the plugin ${id}`,
+  "plugin.off": (id) => `switch off the plugin ${id}`,
+  "plugin.remove": (id) => `remove the plugin ${id}`,
+  "person.allow": (name) => `let ${name} sign in here`,
+  "person.refuse": (name) => `no longer let ${name} sign in`,
+  "setting.terminal": (value) => `switch ${value} terminals for everyone`,
+  "setting.timeout": (minutes) => `sign everyone out after ${minutes} minutes without use`,
+};
+
 /** "restart films", from "container.restart" and "films". */
-export const wish = ({ op, target }) => (target ? `${op.split(".")[1]} ${target}` : `${op.split(".")[1]} the server`);
+export const wish = ({ op, target }) => WISHES[op]?.(target) ?? (target ? `${op.split(".")[1]} ${target}` : `${op.split(".")[1]} the server`);
 
 const STAGES = { waiting: "waits for you", allowed: "is being done", done: "done", failed: "failed", declined: "declined", cancelled: "taken back" };
 
@@ -90,53 +102,81 @@ async function undo(id, button) {
   }
 }
 
+/** What was sent from here lately, newest first: { text, answer }. */
+let sent = [];
+const MOST_SENT = 12;
+/** The next person at this browser starts with an empty list. */
+export const forgetCommands = () => (sent = []);
+
+const FOR_AGENT = (address) => `You can work on the server dashboard by sending it text commands. Send each one as POST ${address}/api/commands with the header "Authorization: Bearer YOUR KEY" and the body {"text": "help"}. Every answer is JSON with ok true or false, and errors say what to try.
+
+Start with state and help. Changes to the server wait until a person allows them: send request ID to see the answer. Plugins have commands of their own: plugins lists them.`;
+
 /** The panel with commands. People type here what agents send. */
 export function openCommands(known) {
   const desk = known ?? { requests: [], changes: [], notes: [] };
-  openDialog(
-    "Commands",
-    () => {
-      const input = h("textarea", { class: "input code-input", rows: "2", "aria-label": "Command", placeholder: "help", spellcheck: "false", autocapitalize: "off", autofocus: true });
-      const answer = h("pre", { class: "answer", tabindex: "0", "aria-label": "Answer", "aria-live": "polite" });
-      const run = async (event) => {
-        event?.preventDefault();
-        answer.textContent = "…";
-        try {
-          answer.textContent = JSON.stringify(await api("POST", "commands", { text: input.value.trim() || "help" }), null, 2);
-        } catch (error) {
-          answer.textContent = JSON.stringify(error.body ?? { error: error.message }, null, 2);
-        }
-      };
-      input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && !event.shiftKey) run(event);
-      });
-      const list = h("div", { class: "uses" });
-      api("POST", "commands", { text: "help" })
-        .then(({ commands }) =>
-          list.replaceChildren(
-            ...commands.map(({ use, about }) =>
-              h("button", { onclick: () => ((input.value = use), input.focus(), input.setSelectionRange(use.indexOf(" ") + 1 || use.length, use.length)) }, h("code", {}, use), h("span", { class: "muted" }, about)),
-            ),
+  openPanel("Commands", () => {
+    const input = h("textarea", { class: "input code-input", rows: "3", "aria-label": "Command", placeholder: "state", spellcheck: "false", autocapitalize: "off", autofocus: true });
+    const recent = h("div", { "aria-live": "polite" });
+    const draw = (opened) =>
+      recent.replaceChildren(
+        ...(sent.length
+          ? sent.map(({ text, answer }, i) =>
+              h("details", { class: "sent", open: opened && i === 0 }, h("summary", {}, h("span", { class: answer.ok === false ? "bad" : "good" }, stateMark(answer.ok === false ? "failed" : "done")), h("code", {}, text.split("\n")[0])), h("pre", { tabindex: "0", "aria-label": `Answer to ${text}` }, JSON.stringify(answer, null, 1))),
+            )
+          : [h("p", { class: "muted" }, "None yet.")]),
+      );
+    const run = async (event) => {
+      event?.preventDefault();
+      const text = input.value.trim();
+      if (!text) return input.focus();
+      let answer;
+      try {
+        answer = await api("POST", "commands", { text });
+      } catch (error) {
+        answer = error.body ?? { ok: false, error: error.message };
+      }
+      sent = [{ text, answer }, ...sent].slice(0, MOST_SENT);
+      draw(true);
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) run(event);
+    });
+
+    const uses = h("div", { class: "uses", hidden: true });
+    const all = h("button", { class: "button", type: "button", "aria-expanded": "false", onclick: showAll }, "All commands");
+    async function showAll() {
+      uses.hidden = !uses.hidden;
+      all.textContent = uses.hidden ? "All commands" : "Hide the list";
+      all.setAttribute("aria-expanded", String(!uses.hidden));
+      if (uses.childElementCount) return;
+      try {
+        const { commands } = await api("POST", "commands", { text: "help" });
+        uses.replaceChildren(
+          ...commands.map(({ use, about }) =>
+            h("button", { type: "button", onclick: () => ((input.value = use), input.focus(), input.setSelectionRange(use.indexOf(" ") + 1 || use.length, use.length)) }, h("code", {}, use), h("small", { class: "muted" }, about)),
           ),
-        )
-        .catch(fail);
-      const happened = [...desk.requests.map((r) => [r, `${r.agent} asked to ${wish(r)}: ${STAGES[r.state]}.${r.result ? ` ${r.result}` : ""}`]), ...desk.changes.map((c) => [c, `${c.agent} ${c.what}.${c.undone ? " Taken back." : ""}`])].toSorted(([a], [b]) => b.at - a.at).slice(0, 12);
-      return [
-        h("p", { class: "muted" }, "Everything here can also be done by an agent with a key. An agent asks you before it does something to the server."),
-        h("form", { class: "ask-line", onsubmit: run }, input, h("button", { class: "button main" }, "Send")),
-        answer,
-        h("details", {}, h("summary", {}, "All commands"), list),
-        h("details", {}, h("summary", {}, "What agents did lately"), happened.length ? h("ul", { class: "happened" }, happened.map(([one, words]) => h("li", {}, h("time", { class: "muted" }, moment(one.at)), ` ${words} `, "what" in one && !one.undone && h("button", { class: "button small", onclick: (event) => undo(one.id, event.target) }, "Undo")))) : h("p", { class: "muted" }, "Nothing yet.")),
-        h(
-          "details",
-          {},
-          h("summary", {}, "Give an agent a key"),
-          h("p", {}, "In a terminal on the server:"),
-          h("pre", {}, "sudo mainlib agent add NAME"),
-          h("p", { class: "muted" }, "It shows the key once. A new agent can look, change dashboards, and ask you before anything happens to the server. What it may do is in /etc/mainlib/agents.yaml."),
-        ),
-      ];
-    },
-    { wide: true },
-  );
+        );
+      } catch (error) {
+        fail(error);
+      }
+    }
+    const copy = () => navigator.clipboard.writeText(FOR_AGENT(location.origin)).then(() => toast("Copied."), () => toast("Your browser did not allow copying."));
+
+    const happened = [...desk.requests.map((r) => [r, `${r.agent} asked to ${wish(r)}: ${STAGES[r.state]}.${r.result ? ` ${r.result}` : ""}`]), ...desk.changes.map((c) => [c, `${c.agent} ${c.what}.${c.undone ? " Taken back." : ""}`])].toSorted(([a], [b]) => b.at - a.at).slice(0, 12);
+    draw(false);
+    return [
+      h("h3", {}, "Send a command"),
+      h("p", { class: "muted" }, "Agents use this dashboard with short text commands. You can try them here."),
+      h("form", { class: "fields", onsubmit: run }, input, h("div", { class: "beside" }, h("button", { class: "button main" }, "Run"), all, h("button", { class: "button", type: "button", onclick: copy }, "Copy for an agent"))),
+      uses,
+      h("h3", {}, "Recent commands"),
+      recent,
+      happened.length > 0 && [
+        h("h3", {}, "What agents did lately"),
+        h("ul", { class: "happened" }, happened.map(([one, words]) => h("li", {}, h("time", { class: "muted" }, moment(one.at)), ` ${words} `, "what" in one && !one.undone && h("button", { class: "button small", onclick: (event) => undo(one.id, event.target) }, "Undo")))),
+      ],
+      h("details", {}, h("summary", {}, "Give an agent a key"), h("p", {}, "In a terminal on the server:"), h("pre", {}, "sudo mainlib agent add NAME"), h("p", { class: "muted" }, "It shows the key once. A new agent can look, change dashboards, and ask you before anything happens to the server. What it may do is in /etc/mainlib/agents.yaml.")),
+    ].flat().filter(Boolean);
+  });
 }

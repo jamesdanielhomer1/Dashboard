@@ -261,8 +261,9 @@ export default {
       if (start) requestAnimationFrame(() => terminal?.keys.focus({ preventScroll: true }));
     } else if (start) requestAnimationFrame(begin);
     else {
-      const about = container ? `A shell inside ${container}.` : `A shell on this server as ${page.server.user}, with the same rights as over SSH.`;
-      body.append(h("div", { class: "broken" }, h("p", { class: "muted" }, about), h("button", { class: "button", onclick: begin }, icon("terminal"), "Open a terminal")));
+      // Looking at a page starts no shell: there is room for a few only, and each is in the action log.
+      const about = container ? `Open a shell in ${container}` : `Open a shell as ${page.server.user}`;
+      body.append(h("button", { class: "paper-term ready", onclick: begin }, icon("terminal"), about));
     }
     return {
       // A tile that is made anew comes before the old one goes, so its shell may come later.

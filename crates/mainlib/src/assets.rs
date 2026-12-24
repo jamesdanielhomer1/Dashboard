@@ -24,6 +24,46 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "font/woff2",
         include_bytes!("../../../web/fonts/ibm-plex-mono-bold.woff2"),
     ),
+    (
+        "/fonts/archivo.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/archivo.woff2"),
+    ),
+    (
+        "/fonts/arimo.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/arimo.woff2"),
+    ),
+    (
+        "/fonts/libre-franklin.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/libre-franklin.woff2"),
+    ),
+    (
+        "/fonts/ibm-plex-sans.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/ibm-plex-sans.woff2"),
+    ),
+    (
+        "/fonts/b612.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/b612.woff2"),
+    ),
+    (
+        "/fonts/b612-bold.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/b612-bold.woff2"),
+    ),
+    (
+        "/fonts/atkinson-hyperlegible.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/atkinson-hyperlegible.woff2"),
+    ),
+    (
+        "/fonts/atkinson-hyperlegible-bold.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/atkinson-hyperlegible-bold.woff2"),
+    ),
     ("/app.js", JS, include_bytes!("../../../web/app.js")),
     ("/agents.js", JS, include_bytes!("../../../web/agents.js")),
     ("/api.js", JS, include_bytes!("../../../web/api.js")),
@@ -61,6 +101,12 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/dom.js", JS, include_bytes!("../../../web/dom.js")),
     ("/format.js", JS, include_bytes!("../../../web/format.js")),
     ("/live.js", JS, include_bytes!("../../../web/live.js")),
+    ("/panel.js", JS, include_bytes!("../../../web/panel.js")),
+    (
+        "/security.js",
+        JS,
+        include_bytes!("../../../web/security.js"),
+    ),
     ("/plot.js", JS, include_bytes!("../../../web/plot.js")),
     (
         "/settings.js",

@@ -86,6 +86,9 @@ something asks first. The tile Actions holds the buttons you use most.
 Press `T` for a terminal, or add one as a tile. It keeps running when you open another dashboard, and
 ends when you close the page or sign out. `terminal: false` in `/etc/mainlib/config.yaml` turns it off.
 
+Who may sign in, terminals and the time until you are signed out are switches under your name, in
+Security and sessions. They need sudo. In a terminal, `sudo mainlib set` does the same.
+
 ## Agents
 
 Everything on the dashboard can also be done with short commands; press `C` to see and try them. To
@@ -110,8 +113,8 @@ folder of `dist`, and you add the ones you want:
 sudo mainlib plugin add plugins/agent-tasks
 ```
 
-It first says what the plugin does and which program it runs. `mainlib plugin help` shows how to
-switch one off, choose who may use it, or remove it. [docs/PLUGINS.md](docs/PLUGINS.md) explains how
+It first says what the plugin does and which program it runs. After that, press `P` on the page to
+switch it on or off or to remove it. `mainlib plugin help` shows how to choose who may use it. [docs/PLUGINS.md](docs/PLUGINS.md) explains how
 to write one.
 
 **Agents** (`agent-tasks`) runs AI agents on this server that keep working when you close the page.
@@ -143,5 +146,6 @@ leaves the last working ones in use, and the page reconnects by itself. The deta
 
 Start with [AGENTS.md](AGENTS.md). `bash scripts/check.sh` runs every check.
 
-The typefaces are Hanken Grotesk and IBM Plex Mono, both under the SIL Open Font License. The
-licenses are beside them in `web/fonts/`.
+The typefaces are Hanken Grotesk and IBM Plex Mono, and as choices under Style also Archivo, Arimo,
+Libre Franklin, IBM Plex Sans, B612 and Atkinson Hyperlegible. All are under the SIL Open Font License.
+The licenses are beside them in `web/fonts/`.

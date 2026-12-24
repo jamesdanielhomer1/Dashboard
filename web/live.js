@@ -1,12 +1,14 @@
 // Live readings. `Feed` keeps what arrived, and `connect` keeps the connection to the
 // server open, catching up on what was missed after a break.
 
-import { KEPT_HERE, LONGEST_WAIT, METRICS, RECONNECT_AFTER, STALE_AFTER } from "./settings.js";
+import { KEPT_HERE, LONGEST_WAIT, METRICS, RECONNECT_AFTER, STALE_AFTER, TRAIL } from "./settings.js";
 
 export class Feed {
   at = [];
   values = Object.fromEntries(Object.keys(METRICS).map((name) => [name, []]));
   sources = {};
+  /** The last readings of each container, by name: { cpu: [], memory: [] }. */
+  trails = new Map();
   notices = [];
   /** What agents asked for and did. Null until the server said it. */
   desk = null;
@@ -21,6 +23,7 @@ export class Feed {
       // Only what changed is sent.
       this.sources = { ...this.sources, ...event.data.sources };
       this.notices = event.data.notices;
+      this.#follow(event.data.sources?.containers?.details);
       return;
     }
     const many = event.type === "readings";
@@ -44,6 +47,19 @@ export class Feed {
       for (const list of Object.values(this.values)) list.splice(0, old);
     }
     this.arrived = now;
+  }
+
+  #follow(containers) {
+    if (!containers) return;
+    const before = this.trails;
+    this.trails = new Map(
+      containers.map(({ name, cpu, memory }) => {
+        const old = before.get(name) ?? { cpu: [], memory: [] };
+        // One that is off starts again, so that its line never joins two runs.
+        const add = (list, value) => (value === null || value === undefined ? [] : [...list, value].slice(-TRAIL));
+        return [name, { cpu: add(old.cpu, cpu), memory: add(old.memory, memory) }];
+      }),
+    );
   }
 
   /** Server time of the newest reading. */

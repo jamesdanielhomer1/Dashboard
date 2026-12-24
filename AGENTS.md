@@ -11,6 +11,7 @@ web files and no web libraries.
 | `crates/mainlib/src/main.rs` | The commands of the program and starting each role |
 | `.../defaults.rs` | Every default time, limit and path |
 | `.../config.rs` | The settings file, and keeping the last good one |
+| `.../change.rs` | `mainlib set`: changes one setting in the file, for people and for the switches on the page |
 | `.../helper.rs`, `pam.rs` | The root helper: its fixed list of requests, and the password check |
 | `.../session.rs` | The session process: runs as the signed-in person and looks after their files |
 | `.../act.rs` | The act process: runs actions and terminals with the rights of the signed-in person, and asks sudo for more |
@@ -50,13 +51,15 @@ web files and no web libraries.
 | `web/layout.js` | Moving, splitting and sizing tiles, as plain data; tested alone |
 | `web/grid.js` | Shows a layout, and lets tiles be dragged |
 | `web/menu.js` | The menu that opens beside a button or the pointer |
+| `web/panel.js` | The panel at the right: one at a time, for style, security, plugins and commands |
+| `web/account.js`, `security.js` | The sign-in form and the account menu; who may sign in, sessions, the connection |
 | `web/view.js` | Automatic, tiles, phone preview and wall display |
 | `web/editor.js`, `yaml.js` | Edit mode and its panel; the box for writing YAML |
 | `web/plugins.js`, `kit.js` | Frames for the pages of plugins; what those pages import |
 | `web/things.js`, `table.js` | Containers, services, pools and drives as the tiles share them; a table of them |
 | `web/search.js` | The search box |
 | `web/doing.js` | Buttons that do something: asking first, the password for sudo, no second click |
-| `web/agents.js` | Requests with Allow and Decline, changes with Undo, and the Commands window |
+| `web/agents.js` | Requests with Allow and Decline, changes with Undo, and the Commands panel |
 | `web/updates.js` | The window with the updates |
 | `web/term.js` | What a terminal shows, as plain data; tested alone |
 | `web/theme.js` | Light and dark, and themes |
@@ -87,6 +90,8 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
   goes in `watch.rs`, which never changes anything.
 - **What a person does runs in their act process**, as them. It takes the name of an action from the
   list in `actions.rs`, never a command. More rights come from sudo, which decides itself.
+- **What changes the dashboard for everyone** (people, settings, plugins) is an action that agents always
+  have to ask for, and that a dashboard cannot have behind a button or a click.
 - **An agent gets no more than its person**, and what it wants to do to the server waits for a person
   unless `agents.yaml` says otherwise. Buttons, API and commands all go through `perform()`.
 - **A person's files are only touched by their session process**, never by the web service or as

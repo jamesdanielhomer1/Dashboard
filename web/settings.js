@@ -7,10 +7,10 @@ export const METRICS = {
   disk: { name: "Storage used", unit: "%", max: 100, warning: 80, critical: 92 },
   temp: { name: "Temperature", line: "CPU temperature", unit: "°C", max: 90, warning: 70, critical: 82 },
   load: { name: "Load", unit: "" },
-  rx: { name: "In", unit: "B/s" },
-  tx: { name: "Out", unit: "B/s" },
-  rd: { name: "Read", unit: "B/s" },
-  wr: { name: "Written", unit: "B/s" },
+  rx: { name: "In", line: "Network in", unit: "B/s" },
+  tx: { name: "Out", line: "Network out", unit: "B/s" },
+  rd: { name: "Read", line: "Disk read", unit: "B/s" },
+  wr: { name: "Written", line: "Disk write", unit: "B/s" },
 };
 
 /** Sources that are lists instead of numbers. Tiles name them the way they name metrics. */
@@ -37,6 +37,8 @@ export const HISTORY = {
 /** The page keeps this much itself. Longer history is asked from the server. */
 export const KEPT_HERE = 60 * MINUTE;
 
+/** So many readings of each container are kept for the small lines in Details. */
+export const TRAIL = 60;
 /** Without a reading for this long, everything is marked as old. */
 export const STALE_AFTER = 5_000;
 /** Then the connection is given up and made again, waiting longer each time. */

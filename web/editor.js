@@ -6,6 +6,7 @@ import { ask, h, icon, toast } from "./dom.js";
 import { noRoom } from "./grid.js";
 import * as L from "./layout.js";
 import { pluginTiles } from "./plugins.js";
+import { closePanel } from "./panel.js";
 import { METRICS } from "./settings.js";
 import { listOf, timersOf } from "./things.js";
 import { titleOf } from "./tiles/frame.js";
@@ -189,6 +190,7 @@ export function startEditor(dashboard, ctx) {
 
   /** `fill(inside, panel)` puts things in, and may set refresh(), settle() and closed() on the panel. */
   function open(kind, title, id, fill) {
+    closePanel();
     const inside = h("div", { class: "inside" });
     const before = panel;
     before?.closed?.();
@@ -259,13 +261,15 @@ export function startEditor(dashboard, ctx) {
       );
     });
 
-    function add(type) {
-      const tile = { id: L.newId(), ...fresh(type) };
-      if (change((layout) => (id ? L.add(layout, tile, id, where) : L.addBelow(layout, tile)))) {
-        grid.reveal(tile.id);
-        settings(tile.id);
-      }
-    }
+    const add = (type) => addTile(type, id, where);
+  }
+
+  /** Adds a new tile of one type, and opens its settings. */
+  function addTile(type, id = null, where = "right") {
+    const tile = { id: L.newId(), ...fresh(type) };
+    if (!change((layout) => (id ? L.add(layout, tile, id, where) : L.addBelow(layout, tile)))) return;
+    grid.reveal(tile.id);
+    settings(tile.id);
   }
 
   function settings(id) {
@@ -376,6 +380,13 @@ export function startEditor(dashboard, ctx) {
   if (dashboard.problem) yaml(dashboard.problem);
 
   return {
+    yaml: () => panel?.kind !== "yaml" && yaml(),
+    /** Adds a tile by the name of its type, such as "agent-tasks/task". */
+    async add(name) {
+      const { tiles } = await schema();
+      const type = tiles.find((one) => one.name === name);
+      if (type) addTile(type);
+    },
     settings: (id) => L.find(now.layout, id) && settings(id),
     escape: () => (panel ? (close(true), true) : false),
     /** The file has another version now. */

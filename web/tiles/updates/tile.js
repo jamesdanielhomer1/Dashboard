@@ -14,11 +14,10 @@ export default {
     body.append(restart);
     const table = createTable(body, page, {
       label: "Updates",
-      texts: (one) => [one.name, one.title],
       columns: [
-        { name: "Package", of: (one) => h("button", { class: "pick", onclick: () => page.openUpdates(one.name) }, one.name) },
-        { name: "What it is", class: "wide muted", of: (one) => one.title },
-        { name: "New version", class: "wide", of: (one) => one.new },
+        { name: "Package", class: "name", of: (one) => h("button", { class: "link", onclick: () => page.openUpdates(one.name) }, one.name) },
+        { name: "What it is", class: "third muted about-cell", of: (one) => one.title },
+        { name: "New version", of: (one) => one.new },
         { name: "", class: "number", of: tagOf },
       ],
     });

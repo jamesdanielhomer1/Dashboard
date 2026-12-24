@@ -45,6 +45,9 @@ export function createView(shell, changed, next, minutes) {
     menu(button) {
       openMenu(button, Object.entries(VIEWS).map(([view, [name, icon]]) => ({ name, icon, about: view === "wall" && `Signs out after ${minutes} minutes without use`, on: view === viewOf(), run: () => choose(view) })), { name: "View" });
     },
+    choose,
+    /** Each view with its name. */
+    names: Object.entries(VIEWS).map(([view, [name]]) => [view, name]),
     stop() {
       clearInterval(timer);
       removeEventListener("keydown", escape);

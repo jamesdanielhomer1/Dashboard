@@ -27,6 +27,11 @@ what agents change on dashboards.
 a security hole, what changes, and whether a restart is needed. It only shows them. Works with apt, dnf
 and pacman. Gauges, other units, a click action for each tile, and dashboards as files to download and add.
 
+**The look of the mock-up, second part.** Tables that sort, with buttons and a menu in each row. Details
+with small lines, the Action log with a filter, all the hotkeys. Style, security, plugins and commands
+open in a panel beside the tiles. The account menu says what you may do. Who may sign in, terminals, the
+time until signing out and plugins have switches that run `mainlib set` and `mainlib plugin` with sudo.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -109,6 +114,9 @@ history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only 
 - **Slow commands get more time and are used less.** After a look that took long the services rest for a
   multiple of it, so a slow server is not kept busy by its dashboard.
 
+- **A terminal tile starts its shell when you click it.** There is room for 20, and each one is logged.
+- **A dashboard cannot have a button for people, settings or plugins**, because someone else can have written
+  the file and given the button another name.
 - **A plugin is added in a terminal with sudo**, not on the page, because it installs a program.
 - **One agents program for each person**, running as them. It starts Claude's own program once
   for each message, which is how Anthropic documents using it from other languages.

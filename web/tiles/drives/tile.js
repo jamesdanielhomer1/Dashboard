@@ -1,8 +1,9 @@
 // The drives of the server and their health. No settings.
 
+import { h, icon } from "../../dom.js";
 import { join, storage } from "../../format.js";
 import { createTable, emptyWords } from "../../table.js";
-import { listOf, stateOf } from "../../things.js";
+import { listOf, wordOf } from "../../things.js";
 
 export default {
   title: () => "Drives",
@@ -14,11 +15,12 @@ export default {
       label: "Drives",
       kind: "drive",
       columns: [
-        { name: "Name", of: (d) => d.name },
-        { name: "Model", class: "wide muted", of: (d) => d.model },
-        { name: "Health", of: (d) => stateOf(d.state) },
-        { name: "Heat", class: "number", of: (d) => (d.temperature === null ? "–" : `${d.temperature}°C`) },
-        { name: "Size", class: "number", of: (d) => (d.size ? join(storage(d.size)) : "–") },
+        { name: "Drive", class: "name", of: (d) => d.name, by: (d) => d.name },
+        { name: "Model", class: "wide muted about-cell", of: (d) => d.model },
+        { name: "Health", of: (d) => wordOf(d.state) },
+        { name: "Temp", class: "number", falls: true, of: (d) => (d.temperature === null ? "–" : `${d.temperature}°C`), by: (d) => d.temperature },
+        { name: "Size", class: "number third", falls: true, of: (d) => (d.size ? join(storage(d.size)) : "–"), by: (d) => d.size },
+        { name: "", class: "does", of: (d) => h("button", { class: "tool", "aria-label": `Details of ${d.name}`, title: "Details", onclick: () => page.follow(`drive:${d.name}`) }, icon("info")) },
       ],
     });
     return {

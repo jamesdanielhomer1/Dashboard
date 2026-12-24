@@ -32,7 +32,7 @@ export default {
       body.replaceChildren(
         h(
           "div",
-          { class: "doing" },
+          { class: "acts" },
           all.map(({ op, target }, i) => {
             const offer = offers[i] ?? { op, label: op.split(".")[1], ready: "later", why: "The server has not answered yet." };
             return actionButton(offer, target, { small: false, label: target ? `${offer.label} ${target}` : offer.label });

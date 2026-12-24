@@ -122,6 +122,14 @@ pub fn journal_note(text: &str) -> Option<&str> {
     (!text.is_empty() && !known.iter().any(|start| text.starts_with(start))).then_some(text)
 }
 
+/// Said when a person has no lines of their own, and may not read those of others.
+pub const NOTHING: &str = "There are no lines of your own. To see all of them, an administrator can add you to the group systemd-journal; then sign in again.";
+
+/// Whether `journalctl` says that it found nothing that this person may read, and stops.
+pub fn sees_nothing(text: &str) -> bool {
+    text.contains("No journal files were opened")
+}
+
 /// One line of `journalctl --output=json`.
 pub fn from_journal(text: &str, one_service: bool) -> Option<Line> {
     let entry: Value = serde_json::from_str(text).ok()?;
@@ -208,6 +216,10 @@ mod tests {
         assert_eq!(journal_note("      Pass -q to turn off this notice."), None);
         assert_eq!(journal_note(" "), None);
         assert_eq!(journal_note("disk error"), Some("disk error"));
+        assert!(sees_nothing(
+            "No journal files were opened due to insufficient permissions."
+        ));
+        assert!(!sees_nothing(hint));
     }
 
     #[test]

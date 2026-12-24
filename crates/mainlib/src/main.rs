@@ -12,7 +12,7 @@ use axum_server::tls_rustls::RustlsConfig;
 use mainlib::{
     act,
     agents::{self, Agents},
-    cert,
+    cert, change,
     config::{Config, LiveConfig},
     dashboards::{self, files::Kind},
     defaults,
@@ -51,6 +51,7 @@ const HELP: &str = "Dashboard for one Linux server.
   mainlib theme-schema        the same for theme files
   mainlib check-dashboard FILE...  say whether dashboard files are right
   mainlib plugin              add, change or remove plugins; it explains itself
+  mainlib set                 change a setting, such as who may sign in; it explains itself
   mainlib version
 
 Options, all with a default:
@@ -114,6 +115,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let role = args.next().unwrap_or_default();
+    if role == "set" {
+        let args = args.collect::<Vec<_>>();
+        return finish(change::run(Path::new(defaults::CONFIG_FILE), &args));
+    }
     if role == "plugin" {
         return finish(install::run(&args.collect::<Vec<_>>()));
     }
@@ -288,6 +293,9 @@ fn run_web(options: Options) -> Result<(), String> {
                 system::read(root),
                 Plugins::load(options.plugins),
             );
+            if let Ok(about) = cert::about(&options.tls) {
+                let _ = app.certificate.set(about);
+            }
             match command_socket(&options.commands) {
                 Ok(listener) => {
                     tokio::spawn(web::serve_local(app.clone(), listener));

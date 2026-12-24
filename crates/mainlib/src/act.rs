@@ -55,6 +55,9 @@ pub struct Rights {
     pub docker: bool,
     /// Why sudo is no help, or nothing if it may be.
     pub no_sudo: Option<String>,
+    /// Whether sudo said that there is something it would do. Often it wants a password first.
+    #[serde(default)]
+    pub sudo_is_sure: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -174,14 +177,21 @@ impl Known {
             return rights.clone();
         }
         let root = geteuid().is_root();
+        let listed = if root {
+            Ok(None)
+        } else {
+            run_program("sudo", &["-n", "-l"], None)
+        };
         let rights = Rights {
             root,
             docker: access(&self.docker_socket, AccessFlags::W_OK).is_ok(),
             no_sudo: if root {
                 None
             } else {
-                why_no_sudo(&run_program)
+                let said = listed.clone();
+                why_no_sudo(&move |_, _, _| said.clone())
             },
+            sudo_is_sure: matches!(&listed, Ok(Some(output)) if output.code == Some(0)),
         };
         *known = Some((Instant::now(), rights.clone()));
         rights

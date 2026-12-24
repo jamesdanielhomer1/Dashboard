@@ -232,7 +232,10 @@ fn relay(mut journal: Command, one_service: bool, mut stream: &UnixStream) {
     thread::scope(|scope| {
         let explained = scope.spawn(|| {
             for line in BufReader::new(notes.unwrap()).lines().map_while(Result::ok) {
-                if let Some(note) = logs::journal_note(&line) {
+                if logs::sees_nothing(&line) {
+                    // It stops at once, and would do so again until the person signs in anew.
+                    let _ = say(&Line::end(logs::NOTHING));
+                } else if let Some(note) = logs::journal_note(&line) {
                     let _ = say(&Line::note(note));
                 }
             }
@@ -374,6 +377,14 @@ mod tests {
             lines,
             [serde_json::to_string(&Line::note("disk error")).unwrap()]
         );
+        let script = "echo 'No journal files were opened due to insufficient permissions.' >&2";
+        let (page, work) = relayed(script);
+        let lines: Vec<_> = page.lines().map(Result::unwrap).collect();
+        work.join().unwrap();
+        // Said once, and the page does not ask again.
+        assert_eq!(lines.len(), 1);
+        let last: Line = serde_json::from_str(&lines[0]).unwrap();
+        assert!(last.end && last.text.contains("group systemd-journal"));
         let (ours, theirs) = UnixStream::pair().unwrap();
         relay(Command::new("/no/such/program"), true, &theirs);
         drop(theirs);

@@ -239,6 +239,21 @@ impl Store {
     /// The newest lines this person may see.
     pub async fn log_for(&self, viewer: &str, count: u32) -> Result<Vec<LogLine>, String> {
         let viewer = viewer.to_string();
+        let seen = move |user: &str| rules::may_see_log_of(&viewer, user);
+        self.log_lines(seen, count).await
+    }
+
+    /// The newest lines of what this person did themselves.
+    pub async fn own_log(&self, user: &str, count: u32) -> Result<Vec<LogLine>, String> {
+        let user = user.to_string();
+        self.log_lines(move |other| other == user, count).await
+    }
+
+    async fn log_lines(
+        &self,
+        of: impl Fn(&str) -> bool + Send + 'static,
+        count: u32,
+    ) -> Result<Vec<LogLine>, String> {
         self.run(move |db| {
             let mut query = db.prepare_cached(
                 "SELECT id, at, user, via, address, action, target, result FROM log
@@ -257,10 +272,7 @@ impl Store {
                 })
             })?;
             lines
-                .filter(|line| {
-                    line.as_ref()
-                        .map_or(true, |line| rules::may_see_log_of(&viewer, &line.user))
-                })
+                .filter(|line| line.as_ref().map_or(true, |line| of(&line.user)))
                 .take(count as usize)
                 .collect()
         })
@@ -330,6 +342,14 @@ mod tests {
         );
         assert_eq!(store.log_for("root", 10).await.unwrap().len(), 3);
         assert_eq!(store.log_for("root", 2).await.unwrap().len(), 2);
+        // Root's own lines are found below those of the others
+        let id = store.log_start("root", "web", "", "restart", "x").await;
+        store.log_finish(id.unwrap(), "ok").await.unwrap();
+        for _ in 0..3 {
+            store.log_start("alex", "web", "", "a", "").await.unwrap();
+        }
+        let own = store.own_log("root", 2).await.unwrap();
+        assert_eq!((own.len(), own[0].action.as_str()), (1, "restart"));
     }
 
     #[tokio::test]
