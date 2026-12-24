@@ -81,7 +81,7 @@ The first version is complete. What comes after it is under "Not in this plan" i
 - **A permission waits in the run for ten minutes.** After that the run ends, and the answer
   starts a new one. So an answer can also come days later.
 - **An agent goes on by itself after a restart**, but not twice within ten minutes.
-- **An agent cannot use the page's commands from outside yet.** Keys for agents are milestone 5.
+- **An agent key does not reach plugins yet.** Such an agent can use the dashboard, but not the page Agents.
 - **aws-lc-rs for encryption**, because the older choice, ring, is no longer recommended by
   rustls and has no post-quantum key exchange.
 - **Ports below 1024 are refused.** Opening them would need an extra right for the web service.
