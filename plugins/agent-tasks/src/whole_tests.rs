@@ -37,7 +37,7 @@ text() { echo '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":
 end() { echo '{"type":"result","subtype":"'"$1"'","is_error":'"$2"',"result":"'"$3"'","total_cost_usd":'"0.$count"',"usage":{"input_tokens":100,"output_tokens":10}}'; exit 0; }
 trap 'end error_during_execution true Interrupted' INT
 case "$prompt" in
-  *wait*) text "Waiting"; while [ ! -e "$here/go" ] && [ $SECONDS -lt 40 ]; do sleep 0.02; done; rm "$here/go"; text " and done"; end success false ok ;;
+  *wait*) text "Waiting"; while [ ! -e "$here/go" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; rm "$here/go"; text " and done"; end success false ok ;;
   *fail*) end success true "API Error: 401" ;;
   *limit*) end error_max_budget_usd true "" ;;
   *word.txt*) text "$(cat word.txt)"; end success false ok ;;
