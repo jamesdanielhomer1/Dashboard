@@ -134,19 +134,3 @@ fn the_dashboard_accepts_plugin_yaml() {
     assert_eq!(manifest.version, env!("CARGO_PKG_VERSION"));
     assert!(folder().join("web").join(&manifest.page).is_file());
 }
-
-/// The tests of the page's own rules. scripts/check.sh only looks for them in the top web folder.
-#[test]
-fn the_page_passes_its_tests() {
-    let tests = folder().join("tests/model.test.js");
-    let done = Command::new("node")
-        .arg("--test")
-        .arg(tests)
-        .output()
-        .unwrap();
-    assert!(
-        done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stdout)
-    );
-}

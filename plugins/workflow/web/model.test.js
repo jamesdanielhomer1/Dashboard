@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import * as model from "../web/model.js";
+import * as model from "./model.js";
 
 const flow = () => ({ name: "Test", description: "", cards: [
   { id: "a", type: "command", name: "A", to: ["b"], at: [0, 0] },

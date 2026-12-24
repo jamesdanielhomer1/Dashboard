@@ -9,7 +9,8 @@ text, or with commands. `docs/PLUGINS.md` explains how a plugin talks to the das
 ```bash
 bash install/build.sh
 sudo mainlib plugin add dist/plugins/workflow --for alex
-cargo test -p mainlib-workflow            # everything, the page's own rules too
+cargo test -p mainlib-workflow            # the program
+node --test plugins/workflow/web/*.test.js  # the rules of the page
 mainlib-workflow check FILE               # is a file right
 mainlib-workflow schema                   # what a file may contain
 ```
@@ -30,7 +31,7 @@ mainlib-workflow schema                   # what a file may contain
 | `src/requests.rs`, `commands.rs` | What the page and agents can ask |
 | `web/state.js` | What the page knows: saving, undo, runs |
 | `web/canvas.js`, `details.js`, `activity.js`, `top.js`, `yaml.js` | The parts of the page |
-| `web/model.js` | The rules of the page without the page. Tested in `tests/model.test.js` |
+| `web/model.js` | The rules of the page without the page. Tested in `web/model.test.js` |
 
 **Add a card type.** Add it to `TYPES` in `cards.rs`, with its settings. If it is a step, add what it does
 to `steps.rs`. Give it an icon in `web/icons.js`. Nothing else has to change.

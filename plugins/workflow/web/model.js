@@ -1,5 +1,5 @@
 // What a workflow is and what can be done to it, as plain data. Nothing here touches the page,
-// so it is all tested alone, in ../tests/model.test.js.
+// so it is all tested alone, in model.test.js.
 
 export const GRID = 10;
 export const snap = (value) => Math.round(value / GRID) * GRID;
