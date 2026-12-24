@@ -220,6 +220,20 @@ fn systemctl(args: &[&str]) -> Result<String, String> {
     output.ok_or("systemctl is missing")?.good("systemctl")
 }
 
+/// Whether it is time for the long look. `age` is the time since the last one, which `took` so long.
+fn is_due(age: Option<Duration>, took: Duration, changed: bool) -> bool {
+    let Some(age) = age else {
+        return true;
+    };
+    // A slow server gets some rest in between.
+    let rest = if took < Duration::from_secs(1) {
+        Duration::ZERO
+    } else {
+        REST * took
+    };
+    age >= rest && (changed || age >= defaults::DETAILS_EVERY)
+}
+
 impl Source for Services {
     fn name(&self) -> &'static str {
         "services"
@@ -259,10 +273,7 @@ impl Source for Services {
         let own = |line: &&str| !OWN.iter().any(|own| line.contains(own));
         let list: String = list.lines().filter(own).collect::<Vec<_>>().join("\n");
         let age = self.read_at.map(|at| at.elapsed());
-        let quick = self.took < Duration::from_secs(1);
-        let rested = quick || age.is_none_or(|age| age > REST * self.took);
-        let old = age.is_none_or(|age| age > defaults::DETAILS_EVERY);
-        if rested && (old || list != self.list) {
+        if is_due(age, self.took, list != self.list) {
             let began = Instant::now();
             let mut args = vec!["show", "*.service", "*.timer", "--no-pager"];
             args.extend(DETAILS.split(' '));
@@ -420,6 +431,24 @@ Id=backup.timer
         let root = crate::testing::temp_dir();
         let mut source = Services::new(&root, Arc::default());
         assert_eq!(source.read(), Ok(Reading::Absent));
+    }
+
+    #[test]
+    fn a_slow_server_gets_some_rest_between_long_looks() {
+        let due = |age: f64, took: f64, changed| {
+            let took = Duration::from_secs_f64(took);
+            is_due(Some(Duration::from_secs_f64(age)), took, changed)
+        };
+        assert!(is_due(None, Duration::from_secs(20), false));
+        assert!(due(0.0, 0.9, true));
+        assert!(!due(0.0, 0.9, false));
+        let rest = f64::from(REST);
+        assert!(!due(rest - 0.1, 1.0, true) && due(rest, 1.0, true));
+        let old = defaults::DETAILS_EVERY.as_secs_f64();
+        assert!(!due(old - 0.1, 0.1, false) && due(old, 0.1, false));
+        // The page waits as long as one look may take.
+        let source = Services::new(Path::new("/"), Arc::default());
+        assert_eq!(source.patience(), defaults::SERVICES_TIME);
     }
 
     #[test]

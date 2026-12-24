@@ -78,10 +78,13 @@ pub fn notes(manager: &str, package: &Value) -> Result<Option<String>, String> {
     let (Some(name), Some(new)) = (text("name"), text("new")) else {
         return Err("the package has no name".into());
     };
-    let notes = manager.notes(name, text("old"), new)?;
-    Ok(notes
-        .map(|notes| cut(notes.trim(), defaults::MOST_NOTES))
-        .filter(|notes| !notes.is_empty()))
+    Ok(manager.notes(name, text("old"), new)?.and_then(tidy))
+}
+
+/// Notes of a length that can be shown, or nothing if they say nothing.
+fn tidy(notes: String) -> Option<String> {
+    let notes = cut(notes.trim(), defaults::MOST_NOTES);
+    (!notes.is_empty()).then_some(notes)
 }
 
 /// Runs a program of the package manager.
@@ -338,6 +341,8 @@ mod tests {
         let mut updates = Updates::new(&root);
         updates.managers = &USED;
         assert_eq!(updates.read(), Ok(Reading::Absent));
+        // One look can take several answers of the package manager.
+        assert!(updates.patience() > 2 * defaults::UPDATES_TIME);
         fs::write(root.join("installed"), "").unwrap();
         fs::create_dir_all(root.join("lists/one")).unwrap();
         let read = |updates: &mut Updates| match updates.read() {
@@ -385,6 +390,13 @@ mod tests {
         assert_eq!(updates.read(), Err("the list is broken".into()));
         read(&mut updates);
         assert_eq!(asked(), 5);
+    }
+
+    #[test]
+    fn empty_notes_are_no_notes() {
+        assert_eq!(tidy(" \n".into()), None);
+        assert_eq!(tidy("\nFixes a crash.\n".into()).unwrap(), "Fixes a crash.");
+        assert!(tidy("word ".repeat(9_000)).unwrap().len() < 7_000);
     }
 
     #[test]

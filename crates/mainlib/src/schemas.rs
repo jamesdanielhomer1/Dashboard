@@ -119,6 +119,7 @@ mod tests {
                 "session_timeout_minutes": 5, "names": ["dash"], "terminal": false }),
         );
         assert_eq!(Config::parse(&text).unwrap().names, ["dash"]);
+        assert_eq!(settings()["properties"]["names"]["type"], "array");
 
         let one = json!({ "name": "A", "about": "b", "icon": "c", "container": "d",
             "web": 80, "hidden": false });
