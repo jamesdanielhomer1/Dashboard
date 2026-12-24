@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use crate::{
-    cards::{Kind, READ_ONLY, RETRY_LIMIT, TOKEN_BUDGET, card_type},
+    cards::{Kind, RETRY_LIMIT, TOKEN_BUDGET, card_type},
     order::Order,
     place::{self, Area},
     workflow::{Card, Workflow, new_id},
@@ -395,15 +395,10 @@ fn add_after(workflow: &mut Workflow, id: &str, kind: &str) -> Vec<String> {
     vec![step, data]
 }
 
-/// Whether a step is held to only looking. The run passes this on.
-pub fn is_read_only(card: &Card) -> bool {
-    card.has(READ_ONLY)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::flow;
+    use crate::{cards::READ_ONLY, testing::flow};
 
     fn fixes(workflow: &Workflow) -> Vec<String> {
         look(workflow)
@@ -458,7 +453,7 @@ mod tests {
         );
         let mut reads = flow("u:command");
         reads.cards[0].controls.push(READ_ONLY.into());
-        assert!(fixes(&reads).is_empty() && is_read_only(&reads.cards[0]));
+        assert!(fixes(&reads).is_empty());
         assert!(look(&reads).good.is_empty());
     }
 
