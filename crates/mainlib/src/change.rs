@@ -2,11 +2,13 @@
 //! and for the buttons on the page, which run it with sudo. Comments in the file stay.
 
 use std::{
-    fs, io,
+    fs::{self, File},
+    io,
     os::unix::fs::{MetadataExt, PermissionsExt, chown},
     path::Path,
 };
 
+use nix::fcntl::{Flock, FlockArg};
 use yaml_edit::Document;
 
 use crate::{config::Config, helper::uid_of};
@@ -42,14 +44,20 @@ fn changed(
             whole.get_sequence("allowed_users").ok_or(ODD)?.push(name);
         }
         ["refuse", name] => {
-            let Some(at) = wanted.allowed_users.iter().position(|one| one == name) else {
+            if wanted.allowed_users.iter().all(|one| one != name) {
                 return Ok(text.into());
-            };
+            }
             if me == Some(name) {
                 return Err("you would lock yourself out".into());
             }
-            wanted.allowed_users.remove(at);
-            whole.get_sequence("allowed_users").ok_or(ODD)?.remove(at);
+            let list = whole.get_sequence("allowed_users").ok_or(ODD)?;
+            // Someone can be in the list twice.
+            for at in (0..wanted.allowed_users.len()).rev() {
+                if wanted.allowed_users[at] == name {
+                    wanted.allowed_users.remove(at);
+                    list.remove(at);
+                }
+            }
         }
         ["terminal", choice @ ("on" | "off")] => {
             wanted.terminal = choice == "on";
@@ -88,6 +96,9 @@ pub fn run(file: &Path, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let wrong = |error: io::Error| format!("{}: {error}", file.display());
+    // Two changes at the same moment take turns. The file itself is replaced, so its folder is held.
+    let folder = File::open(file.parent().unwrap_or(Path::new("/"))).map_err(wrong)?;
+    let _turn = Flock::lock(folder, FlockArg::LockExclusive).map_err(|(_, e)| wrong(e.into()))?;
     let text = fs::read_to_string(file).map_err(wrong)?;
     let me = std::env::var("SUDO_USER").ok();
     let made = changed(&text, &args, me.as_deref(), |name| uid_of(name).is_some())?;
@@ -117,6 +128,8 @@ mod tests {
         assert_eq!(change(&more, &["allow", "kim"]).unwrap(), more);
         assert_eq!(change(&more, &["refuse", "kim"]).unwrap(), EXAMPLE);
         assert_eq!(change(EXAMPLE, &["refuse", "kim"]).unwrap(), EXAMPLE);
+        let twice = EXAMPLE.replace("  - alex\n", "  - kim\n  - alex\n  - kim\n");
+        assert_eq!(change(&twice, &["refuse", "kim"]).unwrap(), EXAMPLE);
         let off = change(EXAMPLE, &["terminal", "off"]).unwrap();
         assert_eq!(off, EXAMPLE.replace("terminal: true", "terminal: false"));
         assert_eq!(change(&off, &["terminal", "on"]).unwrap(), EXAMPLE);
@@ -148,6 +161,22 @@ mod tests {
             assert!(error.contains(words), "{error:?} lacks {words:?}");
         }
         assert!(change("version: 2\n", &["terminal", "on"]).is_err());
+    }
+
+    #[test]
+    fn changes_at_the_same_moment_take_turns() {
+        let file = temp_dir().join("config.yaml");
+        fs::write(&file, EXAMPLE).unwrap();
+        std::thread::scope(|scope| {
+            for args in [["terminal", "off"], ["timeout", "60"], ["allow", "root"]] {
+                let file = &file;
+                scope.spawn(move || run(file, &args.map(String::from)).unwrap());
+            }
+        });
+        let config = Config::parse(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(!config.terminal);
+        assert_eq!(config.session_timeout_minutes, 60);
+        assert_eq!(config.allowed_users, ["alex", "root"]);
     }
 
     #[test]

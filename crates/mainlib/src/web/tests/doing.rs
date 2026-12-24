@@ -77,7 +77,7 @@ impl Doing {
             answer_all(act, move |request| {
                 if request["request"] == "rights" {
                     let no_sudo = (uid == 8).then_some("you may not use sudo on this server");
-                    return json!({ "answer": "rights", "root": false, "docker": uid == 7, "no_sudo": no_sudo });
+                    return json!({ "answer": "rights", "root": false, "docker": uid == 7, "no_sudo": no_sudo, "sudo_is_sure": uid == 7 });
                 }
                 asked.lock().unwrap().push(request.clone());
                 if request["target"] == "locked" && request["password"] != "right" {

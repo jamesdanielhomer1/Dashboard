@@ -170,6 +170,12 @@ export default {
       open();
     }
 
-    return { update, stop: close };
+    return {
+      update,
+      stop: close,
+      get showing() {
+        return following;
+      },
+    };
   },
 };

@@ -49,7 +49,7 @@ export function openSecurity(page, signOut) {
   }
 
   function rules({ settings }) {
-    if (!settings) return [h("p", { class: "muted" }, "Only people who may use sudo can see and change who signs in here.")];
+    if (!settings) return [h("p", { class: "muted" }, "Only administrators see and change here who may sign in. With sudo, the command mainlib set does the same in a terminal.")];
     const people = settings.people.map((one) =>
       h("label", { class: "row" }, h("span", {}, one.name, h("small", {}, one.groups.slice(0, 4).join(", "))), onOff(`${one.name} may sign in`, one.allowed, one.name === server.user, (on) => change(`person:${one.name}`, on ? "person.allow" : "person.refuse"))),
     );

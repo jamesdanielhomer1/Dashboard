@@ -30,7 +30,7 @@ export function wanted({ only_when: when }, feed) {
   return when.is === "above" ? value > when.value : value < when.value;
 }
 
-/** Starts a tile. Returns { el, update, stop }; update() returns { problem, old }. */
+/** Starts a tile. Returns { el, update, stop, showing }; `showing` is what a log tile has on screen, and update() returns { problem, old }. */
 export function startTile(settings, page) {
   const tile = typeOf(settings);
   // What was never here is not a problem. What disappears later is.
@@ -87,5 +87,12 @@ export function startTile(settings, page) {
   }
 
   begin();
-  return { el, update, stop };
+  return {
+    el,
+    update,
+    stop,
+    get showing() {
+      return made?.showing;
+    },
+  };
 }

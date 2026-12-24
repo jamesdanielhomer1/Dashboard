@@ -105,6 +105,8 @@ async function undo(id, button) {
 /** What was sent from here lately, newest first: { text, answer }. */
 let sent = [];
 const MOST_SENT = 12;
+/** The next person at this browser starts with an empty list. */
+export const forgetCommands = () => (sent = []);
 
 const FOR_AGENT = (address) => `You can work on the server dashboard by sending it text commands. Send each one as POST ${address}/api/commands with the header "Authorization: Bearer YOUR KEY" and the body {"text": "help"}. Every answer is JSON with ok true or false, and errors say what to try.
 

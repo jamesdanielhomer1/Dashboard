@@ -497,6 +497,8 @@ export function createGrid(main, page) {
       const it = inUse();
       return it?.tile && L.find(root, it.tile.id);
     },
+    /** What a log tile shows now, such as "container:films". */
+    showing: (id) => [...shown.values()].find((it) => it.tile?.id === id)?.tile.run.showing,
     /** Opens the tab of a tile. */
     reveal(id) {
       const p = L.placeOf(root, id);

@@ -183,6 +183,11 @@ impl Op {
 
     /// What a person is told before it runs. Nothing if there is nothing to warn about.
     pub fn warning(&self, target: &str) -> Option<String> {
+        if (self.name, target) == ("setting.terminal", "off") {
+            return Some(
+                "Every terminal that is open in this dashboard closes now, for everyone.".into(),
+            );
+        }
         if !self.disruptive {
             return None;
         }
@@ -389,5 +394,8 @@ mod tests {
         assert!(find("server.shutdown").unwrap().is_grave());
         assert!(!find("service.stop").unwrap().is_grave());
         assert!(find("person.allow").unwrap().is_grave());
+        let terminal = find("setting.terminal").unwrap();
+        assert!(terminal.warning("off").unwrap().contains("closes now"));
+        assert_eq!(terminal.warning("on"), None);
     }
 }

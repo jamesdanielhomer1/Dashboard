@@ -206,10 +206,12 @@ export function openThemes(state, user, changed) {
 
   /** Saves the first changes of someone who used the style as designed, and uses them from now on. */
   async function adopt(values) {
-    const { text } = await api("POST", "yaml", { do: "restyle", theme: values });
-    const old = themes.find((one) => one.name === OWN);
-    const before = old && (await api("GET", `themes/${old.id}`));
-    const saved = before ? await api("PUT", `themes/${old.id}`, { version: before.version, text }) : await api("POST", "themes", { text });
+    // An earlier style of one's own stays as it is, and can be chosen again under Saved styles.
+    let name = OWN;
+    for (let n = 2; themes.some((one) => one.name === name); n++) name = `${OWN} ${n}`;
+    theme.name = name;
+    const { text } = await api("POST", "yaml", { do: "restyle", theme: { ...values, name } });
+    const saved = await api("POST", "themes", { text });
     const list = await api("PUT", "choices", { theme: saved.id });
     themes = list.themes;
     Object.assign(theme, { id: saved.id, text: saved.text, version: saved.version, problem: null });

@@ -10,7 +10,7 @@ use std::{
 
 const MOST_OUTPUT: u64 = 8 * 1024 * 1024;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Output {
     /// The number it ended with. Nothing if a signal ended it.
     pub code: Option<i32>,

@@ -62,11 +62,11 @@ export default {
 
     /** How busy a container is, with a line of the last readings. It changes often, so it is not drawn anew. */
     function drawFigures(kind, thing) {
-      figures.hidden = kind !== "container" || !thing || thing.cpu === null || thing.memory === null;
+      figures.hidden = kind !== "container" || !thing || (thing.cpu === null && thing.memory === null);
       if (figures.hidden) return;
       const trail = page.feed.trails.get(thing.name) ?? { cpu: [], memory: [] };
-      setText(cpu.value, `${thing.cpu.toFixed(1)}%`);
-      setText(used.value, join(memory(thing.memory)));
+      setText(cpu.value, thing.cpu === null ? "–" : `${thing.cpu.toFixed(1)}%`);
+      setText(used.value, thing.memory === null ? "–" : join(memory(thing.memory)));
       spark(cpu.line, trail.cpu, { colour: cpu.colour, least: 1 });
       spark(used.line, trail.memory, { colour: used.colour });
     }

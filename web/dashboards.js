@@ -2,7 +2,7 @@
 // mode. The dashboards are files on the server, which others may change at the same time.
 
 import { accountButton } from "./account.js";
-import { createDesk, openCommands } from "./agents.js";
+import { createDesk, forgetCommands, openCommands } from "./agents.js";
 import { api } from "./api.js";
 import { act } from "./doing.js";
 import { ask, askText, h, icon, openDialog, setText, toast } from "./dom.js";
@@ -549,13 +549,17 @@ export function showDashboards(root, server, ended) {
 
   async function followSelection(id) {
     if (editor || unreachable) return;
-    const layout = structuredClone(here.layout);
+    const mine = here;
+    const layout = structuredClone(mine.layout);
     const tile = L.find(layout, id);
     if ((tile.source ?? "selected") !== "selected") delete tile.source;
-    else tile.source = ["container", "service"].includes(split(page.picked)[0]) ? page.picked : "all";
+    else tile.source = grid.showing(id) ?? "all";
     try {
-      const { text } = await api("POST", "yaml", { do: "arrange", text: here.text, name: here.name, layout: L.toSend(layout) });
-      show(await api("PUT", `dashboards/${here.id}`, { version: here.version, text }));
+      const { text } = await api("POST", "yaml", { do: "arrange", text: mine.text, name: mine.name, layout: L.toSend(layout) });
+      const saved = await api("PUT", `dashboards/${mine.id}`, { version: mine.version, text });
+      // In the meantime another dashboard can be on screen, or an editor.
+      if (gone || here !== mine || editor) return;
+      show(saved);
       toast(tile.source ? "The log stays with this one." : "The log follows what you select.");
     } catch (error) {
       fail(error);
@@ -862,6 +866,7 @@ export function showDashboards(root, server, ended) {
     removeEventListener("resize", fitTabs);
     view.stop();
     closePanel();
+    forgetCommands();
     closeMenu();
     removeEventListener("popstate", moved);
     editor?.stop(true);
