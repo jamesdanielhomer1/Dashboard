@@ -4,6 +4,7 @@ import { api } from "../../api.js";
 import { cursor } from "../../cursor.js";
 import { h, setText } from "../../dom.js";
 import { clock, dayOf, join, metric, moment } from "../../format.js";
+import { eventsSince } from "../../happened.js";
 import { draw, nearest, niceTop, timeAt } from "../../plot.js";
 import { BY_THE_MINUTE, HISTORY, KEPT_HERE, METRICS } from "../../settings.js";
 
@@ -129,6 +130,7 @@ export default {
         const own = topOf(kindOf(names[i]));
         return { colour, points: points.map(([at, value]) => [at, value === null ? null : bottom + (value / own) * (top - bottom)]) };
       });
+      const events = eventsSince(feed, from);
       left = draw(canvas, {
         series: lines,
         from,
@@ -137,9 +139,10 @@ export default {
         bottom,
         gap,
         cursor: cursor.at,
+        events,
         label: (value) => (rates ? metric(names[0], value).join(" ").replace("/s", "").replace(".00", "").replace(".0", "") : String(value)),
         time: (at) => (length > BY_THE_MINUTE ? dayOf(at) : clock(at, length <= 5 * MINUTE)),
-        colours: { line: colour("--line"), muted: colour("--muted"), text: colour("--text"), font: style.fontFamily },
+        colours: { line: colour("--line"), muted: colour("--muted"), text: colour("--text"), card: colour("--card"), levels: { ok: colour("--ok"), warning: colour("--warning"), critical: colour("--critical") }, font: style.fontFamily },
       });
       const shown = names.map((name, i) => {
         const value = cursor.at === null ? feed.value(name) : nearest(series[i].points, cursor.at, gap)?.[1];
@@ -149,7 +152,8 @@ export default {
       });
       const then = cursor.at === null ? "" : length > BY_THE_MINUTE ? moment(cursor.at) : clock(cursor.at, true);
       setText(when, then);
-      canvas.setAttribute("aria-label", `Chart, ${then ? `at ${then}` : "now"}: ${shown.join(", ")}. Arrow keys move through time.`);
+      const near = cursor.at === null ? null : events.findLast(({ at }) => Math.abs(at - cursor.at) < length / 60);
+      canvas.setAttribute("aria-label", `Chart, ${then ? `at ${then}` : "now"}: ${shown.join(", ")}. ${near ? `${near.text}. ` : ""}Arrow keys move through time.`);
       const empty = series.every((s) => s.points.length < 2);
       setText(note, problem || (empty ? "The first readings are on their way." : ""));
     }

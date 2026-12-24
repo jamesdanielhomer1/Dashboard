@@ -13,6 +13,7 @@
 // Tiles that belong to a plugin all use plugin/tile.js.
 
 import actions from "./actions/tile.js";
+import alerts from "./alerts/tile.js";
 import audit from "./audit/tile.js";
 import chart from "./chart/tile.js";
 import containers from "./containers/tile.js";
@@ -38,4 +39,4 @@ import timers from "./timers/tile.js";
 import ups from "./ups/tile.js";
 import updates from "./updates/tile.js";
 
-export const TILES = { actions, audit, chart, containers, detail, drives, filesystems, gauge, gpu, heatmap, launcher, logs, pools, processes, script, services, shares, stat, status, system, terminal, timeline, timers, updates, ups };
+export const TILES = { actions, alerts, audit, chart, containers, detail, drives, filesystems, gauge, gpu, heatmap, launcher, logs, pools, processes, script, services, shares, stat, status, system, terminal, timeline, timers, updates, ups };

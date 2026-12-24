@@ -161,6 +161,18 @@ impl Op {
         })
     }
 
+    /// What to say about it in a chart later. Nothing for what changes nothing there.
+    pub fn happened(&self, target: &str) -> Option<String> {
+        let done = self.doing;
+        match (self.kind, self.verb()) {
+            (Container | Service, "enable" | "disable") => None,
+            (Container | Service | Timer, _) => Some(format!("{target} {done}")),
+            (Pool, _) => Some(self.done(target)?.trim_end_matches('.').into()),
+            (Server, _) => Some(format!("The server was {done}")),
+            _ => None,
+        }
+    }
+
     /// Whether `target` could be the name of such a thing. The server alone has none.
     pub fn takes(&self, target: &str) -> bool {
         match self.kind {

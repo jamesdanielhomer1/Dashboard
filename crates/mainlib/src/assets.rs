@@ -190,6 +190,17 @@ const FILES: &[(&str, &str, &[u8])] = &[
         JS,
         include_bytes!("../../../web/tiles/timeline/tile.js"),
     ),
+    ("/alerts.js", JS, include_bytes!("../../../web/alerts.js")),
+    (
+        "/happened.js",
+        JS,
+        include_bytes!("../../../web/happened.js"),
+    ),
+    (
+        "/tiles/alerts/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/alerts/tile.js"),
+    ),
     (
         "/tiles/ups/tile.js",
         JS,

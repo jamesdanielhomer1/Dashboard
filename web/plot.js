@@ -84,9 +84,9 @@ export function spark(canvas, values, { colour = "--link", least = 0 } = {}) {
 /**
  * Draws `series`, a list of { colour, points }, on a scale from `bottom` to `top`. `label` turns a value into the text beside a
  * line, and `time` turns a time into the text below. `cursor` is a time to mark, or null. Gives where the lines start,
- * for timeAt.
+ * for timeAt. `events` are { at, text, level } to mark, and `colours.levels` has a colour for each level.
  */
-export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, time, cursor, colours }) {
+export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, time, cursor, colours, events = [] }) {
   if (canvas.clientWidth < 60 || canvas.clientHeight < 50) return LEFT;
   const [g, width, height] = prepare(canvas);
   const floor = height - BOTTOM;
@@ -116,6 +116,8 @@ export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, ti
     const at = from + ((to - from) * (i + 0.5)) / times;
     g.fillText(time(at), x(at), height - 8);
   }
+
+  for (const { at, level } of events) mark(g, Math.round(x(at)) + 0.5, floor, colours.levels[level] ?? colours.muted);
 
   g.save();
   g.beginPath();
@@ -156,7 +158,37 @@ export function draw(canvas, { series, from, to, top, bottom = 0, gap, label, ti
     g.arc(x(point[0]), y(point[1]), 3.5, 0, 7);
     g.fill();
   }
+  const event = events.findLast(({ at }) => Math.abs(x(at) - x(cursor)) < 9);
+  if (event) {
+    const words = `${time(event.at)} ${event.text}`;
+    const room = Math.min(g.measureText(words).width + 14, width - RIGHT - left);
+    const start = Math.max(left, Math.min(x(event.at) - room / 2, width - RIGHT - room));
+    g.fillStyle = colours.text;
+    g.fillRect(start, TOP + 4, room, 21);
+    g.fillStyle = colours.card;
+    g.textAlign = "left";
+    g.fillText(words, start + 7, TOP + 15, room - 14);
+  }
   return left;
+}
+
+/** A dotted line with a small arrow at the top. */
+function mark(g, x, floor, colour) {
+  g.save();
+  g.strokeStyle = g.fillStyle = colour;
+  g.globalAlpha = 0.55;
+  g.setLineDash([2, 3]);
+  g.beginPath();
+  g.moveTo(x, TOP);
+  g.lineTo(x, floor);
+  g.stroke();
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.moveTo(x - 4, TOP - 6);
+  g.lineTo(x + 4, TOP - 6);
+  g.lineTo(x, TOP + 1);
+  g.fill();
+  g.restore();
 }
 
 /** The time under a pointer `offset` pixels from the canvas's left edge. `left` is where the lines start. */

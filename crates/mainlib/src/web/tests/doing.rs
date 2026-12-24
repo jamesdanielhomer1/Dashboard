@@ -658,6 +658,9 @@ async fn nothing_new_is_open_without_signing_in() {
         ("POST", "/api/requests/r1", r#"{"allow":true}"#),
         ("POST", "/api/changes/c1/undo", ""),
         ("PUT", "/api/editing", r#"{"dashboard":"x"}"#),
+        ("POST", "/api/alerts/acknowledge", r#"{"key":"cpu"}"#),
+        ("PUT", "/api/alerts/rules", r#"{"id":"cpu","on":false}"#),
+        ("GET", "/api/happened?from=0", ""),
         ("POST", "/api/commands", r#"{"text":"help"}"#),
         ("GET", "/api/terminal?columns=80&rows=24", ""),
     ] {
@@ -826,6 +829,9 @@ async fn every_command_does_something() {
         ("actions", "actions"),
         ("actions service web", "actions"),
         ("audit lines=5", "lines"),
+        ("alerts", "rules"),
+        ("alert-rule cpu off above=95", "rule"),
+        ("acknowledge container:films", "ok"),
         ("tile-types", "types"),
         ("new-dashboard \"My films\"\ntype: audit", "change"),
         ("tabs", "dashboards"),
@@ -851,7 +857,9 @@ async fn every_command_does_something() {
         ("requests", "requests"),
     ] {
         let (status, answer) = doing.says(text).await;
-        let undo = text.starts_with("undo");
+        let undo = ["undo", "acknowledge"]
+            .iter()
+            .any(|one| text.starts_with(one));
         assert!(status == 200 || undo && status == 404, "{text}: {answer}");
         assert!(undo || !answer[part].is_null(), "{text}: {answer}");
         let name = text.split([' ', '\n']).next().unwrap();
@@ -1104,4 +1112,146 @@ async fn a_script_waits_until_its_person_read_it() {
     assert_eq!(usual["ran"]["code"], 0);
     let long = json!({ "script": "#".repeat(defaults::LONGEST_SCRIPT + 1) });
     assert_eq!(doing.post(&alex, "/api/scripts/approve", long).await.0, 400);
+}
+
+/// The container `films`, which fails for as long as this says so.
+struct Failing(Arc<Mutex<bool>>);
+
+impl Source for Failing {
+    fn name(&self) -> &'static str {
+        "containers"
+    }
+    fn metrics(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn every(&self) -> Duration {
+        Duration::from_millis(5)
+    }
+    fn read(&mut self) -> Result<Reading, String> {
+        let failed = *self.0.lock().unwrap();
+        let state = if failed { "failed" } else { "running" };
+        Ok(Reading::Ready {
+            values: vec![],
+            details: json!([{ "name": "films", "state": state, "why": null }]),
+        })
+    }
+}
+
+#[tokio::test]
+async fn alerts_begin_are_seen_and_end_for_each_person() {
+    let mut doing = Doing::new(agent("change", &[])).await;
+    let failing = Arc::new(Mutex::new(true));
+    let app = Arc::get_mut(&mut doing.site.app).unwrap();
+    app.hub = Hub::start(vec![Box::new(Failing(failing.clone()))]);
+    let app = doing.site.app.clone();
+    let alex = doing.site.cookie("alex").await;
+    let get = |path: &str| doing.site.send(request("GET", path, &alex, ""));
+    while app.hub.states(now())["containers"].details.is_null() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let mut news = app.alerts.news();
+    *failing.lock().unwrap() = false;
+    while app.hub.states(now())["containers"].details[0]["state"] != "running" {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // Someone new is known after a restart, also when all is well.
+    alerts::check(&app).await;
+    assert_eq!(app.store.alerts().await.unwrap()[0].0, "alex");
+    *failing.lock().unwrap() = true;
+    while app.hub.states(now())["containers"].details[0]["state"] != "failed" {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    news.mark_unchanged();
+    alerts::check(&app).await;
+    assert!(news.has_changed().unwrap());
+    news.mark_unchanged();
+    alerts::check(&app).await;
+    assert!(!news.has_changed().unwrap(), "nothing new, so no news");
+    let (_, now_open) = doing.says("alerts").await;
+    let one = &now_open["alerts"][0];
+    assert_eq!(
+        (&one["key"], &one["text"], &one["acknowledged"]),
+        (
+            &json!("container:films"),
+            &json!("films failed"),
+            &json!(false)
+        )
+    );
+    // Someone who never signed in has none.
+    assert_eq!(app.alerts.view("sam")["alerts"], json!([]));
+
+    let (status, _) = doing.says("acknowledge container:other").await;
+    assert_eq!(status, 404);
+    let (status, seen) = doing.says("acknowledge container:films").await;
+    assert_eq!((status, &seen["text"]), (200, &json!("films failed")));
+    assert!(news.has_changed().unwrap());
+    let notes = app.desk.view(7)["notes"].to_string();
+    assert!(notes.contains("marked as seen: films failed"), "{notes}");
+    let kept = app.store.alerts().await.unwrap();
+    assert_eq!(kept[0].0, "alex");
+    assert!(kept[0].1.contains(r#""acknowledged":true"#));
+
+    *failing.lock().unwrap() = false;
+    while app.hub.states(now())["containers"].details[0]["state"] == "failed" {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    alerts::check(&app).await;
+    assert_eq!(app.alerts.view("alex")["alerts"], json!([]));
+
+    let line = app
+        .store
+        .log_start("sam", "person", "x", "container.restart", "films");
+    let line = line.await.unwrap();
+    app.store.log_finish(line, "ok").await.unwrap();
+    // What went wrong is not marked. What says how the thing is now, is.
+    for (op, result) in [
+        ("container.stop", "ok, now stopped"),
+        ("container.start", "okay"),
+        ("container.start", "failed"),
+    ] {
+        let line = app.store.log_start("sam", "person", "x", op, "films").await;
+        let line = line.unwrap();
+        app.store.log_finish(line, result).await.unwrap();
+    }
+    let (_, body) = get("/api/happened?from=0").await;
+    let texts: Vec<_> = body["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| (event["text"].as_str().unwrap(), &event["level"]))
+        .collect();
+    let expected = [
+        ("films failed", &json!("critical")),
+        ("Resolved: films failed", &json!("ok")),
+        ("films restarted", &json!("info")),
+        ("films stopped", &json!("info")),
+    ];
+    assert_eq!(texts, expected);
+    let (_, body) = get(&format!("/api/happened?from={}", now() + 1000)).await;
+    assert_eq!(body["events"], json!([]));
+
+    // The rules, and what cannot be one.
+    let put = |body: Value| {
+        let request = request("PUT", "/api/alerts/rules", &alex, &body.to_string());
+        doing.site.send(request)
+    };
+    for (body, expected) in [
+        (json!({ "id": "cpu", "above": 95 }), 200),
+        (json!({ "id": "cpu", "on": false }), 200),
+        (json!({ "id": "cpu", "above": 0.5 }), 400),
+        (json!({ "id": "ups", "above": 50 }), 400),
+        (json!({ "id": "ups", "on": false }), 200),
+        (json!({ "id": "other", "on": true }), 404),
+    ] {
+        assert_eq!(put(body.clone()).await.0.status, expected, "{body}");
+    }
+    let (_, rule) = doing.says("alert-rule temp on above=70").await;
+    assert_eq!(rule["rule"], "CPU temperature above 70°C: on");
+    let rules = &app.alerts.view("alex")["rules"];
+    assert_eq!(
+        (&rules[0]["above"], &rules[0]["on"], &rules[6]["on"]),
+        (&json!(95.0), &json!(false), &json!(false))
+    );
+    let (_, state) = doing.says("state").await;
+    assert_eq!(state["alerts"], json!([]));
 }

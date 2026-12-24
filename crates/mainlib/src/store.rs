@@ -10,7 +10,7 @@ use rusqlite::{Connection, ErrorCode, params};
 use serde::Serialize;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::{defaults, hub::Values, now, sources::METRICS};
+use crate::{defaults, hub::Values, now, sources::METRICS, web::alerts::Event};
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS history (
@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS log (
 );
 CREATE TABLE IF NOT EXISTS scripts (
   user TEXT NOT NULL, script TEXT NOT NULL, PRIMARY KEY (user, script)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS alerts (user TEXT PRIMARY KEY, now TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS alert_events (
+  user TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, level TEXT NOT NULL,
+  PRIMARY KEY (user, at, text)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS log_at ON log (at);
 UPDATE log SET result = 'stopped before it finished' WHERE result = 'started';
@@ -389,6 +394,80 @@ impl Store {
         self.run(move |db| {
             db.prepare_cached("SELECT 1 FROM scripts WHERE user = ?1 AND script = ?2")?
                 .exists(params![user, script])
+        })
+        .await
+    }
+
+    /// Keeps the alerts of one person, and what began or ended.
+    pub async fn save_alerts(
+        &self,
+        user: &str,
+        now: String,
+        events: Vec<Event>,
+    ) -> Result<(), String> {
+        let user = user.to_string();
+        self.run(move |db| {
+            let save = db.transaction()?;
+            save.execute(
+                "INSERT OR REPLACE INTO alerts VALUES (?1, ?2)",
+                params![user, now],
+            )?;
+            for Event { at, text, level } in events {
+                save.execute(
+                    "INSERT OR REPLACE INTO alert_events VALUES (?1, ?2, ?3, ?4)",
+                    params![user, at as i64, text, level],
+                )?;
+                let oldest = at.saturating_sub(defaults::STATES_KEPT_MS) as i64;
+                save.execute(
+                    "DELETE FROM alert_events WHERE user = ?1 AND at < ?2",
+                    params![user, oldest],
+                )?;
+            }
+            save.commit()
+        })
+        .await
+    }
+
+    /// The alerts of everyone, as they were saved.
+    pub async fn alerts(&self) -> Result<Vec<(String, String)>, String> {
+        self.run(|db| {
+            db.prepare("SELECT user, now FROM alerts")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .await
+    }
+
+    /// What began or ended for one person since then.
+    pub async fn alert_events(&self, user: &str, from: u64) -> Result<Vec<Event>, String> {
+        let user = user.to_string();
+        self.run(move |db| {
+            db.prepare_cached(
+                "SELECT at, text, level FROM alert_events WHERE user = ?1 AND at >= ?2",
+            )?
+            .query_map(params![user, from as i64], |row| {
+                Ok(Event {
+                    at: row.get::<_, i64>(0)? as u64,
+                    text: row.get(1)?,
+                    level: row.get(2)?,
+                })
+            })?
+            .collect()
+        })
+        .await
+    }
+
+    /// What was done since then and worked, whoever did it: time, action and target.
+    pub async fn done_since(&self, from: u64) -> Result<Vec<(u64, String, String)>, String> {
+        self.run(move |db| {
+            db.prepare_cached(
+                "SELECT at, action, target FROM log
+                 WHERE at >= ?1 AND (result = 'ok' OR result LIKE 'ok, now %')",
+            )?
+            .query_map([from as i64], |row| {
+                Ok((row.get::<_, i64>(0)? as u64, row.get(1)?, row.get(2)?))
+            })?
+            .collect()
         })
         .await
     }

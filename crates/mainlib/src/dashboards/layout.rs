@@ -70,7 +70,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 25] = [
+pub const TILE_TYPES: [TileType; 26] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -238,6 +238,12 @@ pub const TILE_TYPES: [TileType; 25] = [
         name: "updates",
         label: "Updates",
         about: "Packages that can be updated, and what they are",
+        settings: &[],
+    },
+    TileType {
+        name: "alerts",
+        label: "Alerts",
+        about: "What needs attention now",
         settings: &[],
     },
     TileType {
@@ -419,13 +425,20 @@ fn one_of(key: &Key, item: &Item, choices: &[&str]) -> Result<Value, Mistake> {
     }
 }
 
+/// In place of a metric: a UPS that runs on its battery, and alerts that nobody has seen.
+const CONDITIONS: [&str; 2] = ["ups", "alerts"];
+
 fn condition(key: &Key, item: &Item) -> Result<Value, Mistake> {
     let shape = || {
         Mistake::new(
             item.line,
-            "only_when needs metric, is (above or below) and value",
+            "only_when needs ups, alerts, or a metric, is (above or below) and value",
         )
     };
+    if let Some(word) = plain(item).and_then(Value::as_str) {
+        let known = CONDITIONS.contains(&word);
+        return known.then(|| word.into()).ok_or_else(shape);
+    }
     let Data::Map(entries) = &item.data else {
         return Err(shape());
     };
@@ -767,15 +780,18 @@ pub fn schema() -> Value {
             "type": "array", "items": { "enum": METRICS },
             "minItems": 1, "maxItems": MOST_METRICS,
         }),
-        Accepts::Condition => json!({
-            "type": "object", "additionalProperties": false,
-            "required": ["metric", "is", "value"],
-            "properties": {
-                "metric": { "enum": METRICS },
-                "is": { "enum": ["above", "below"] },
-                "value": { "type": "number" },
+        Accepts::Condition => json!({ "anyOf": [
+            { "enum": CONDITIONS },
+            {
+                "type": "object", "additionalProperties": false,
+                "required": ["metric", "is", "value"],
+                "properties": {
+                    "metric": { "enum": METRICS },
+                    "is": { "enum": ["above", "below"] },
+                    "value": { "type": "number" },
+                },
             },
-        }),
+        ] }),
     };
     let size = json!({ "type": "number", "exclusiveMinimum": 0 });
     let mut parts: Vec<Value> = TILE_TYPES
@@ -996,6 +1012,17 @@ mod tests {
         let most = |count| tile(&format!("[{}]", vec!["server.reboot"; count].join(", ")));
         assert!(most(MOST_BUTTONS).is_ok());
         assert!(most(MOST_BUTTONS + 1).is_err());
+    }
+
+    #[test]
+    fn a_tile_can_wait_for_the_ups_or_for_alerts() {
+        let with = |when: &str| {
+            let text = format!("name: A\nlayout: {{type: audit, only_when: {when}}}\n");
+            parse(&text).map(|one| one.layout.unwrap().to_json()["only_when"].clone())
+        };
+        assert_eq!(with("ups").unwrap(), "ups");
+        assert_eq!(with("alerts").unwrap(), "alerts");
+        assert!(with("disk").unwrap_err().text.contains("ups, alerts"));
     }
 
     #[test]

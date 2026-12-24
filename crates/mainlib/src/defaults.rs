@@ -178,6 +178,17 @@ pub const QUARTERS_KEPT_MS: u64 = 400 * 24 * 3_600_000;
 /// When containers and services ran, stopped or failed, and how often that is looked at.
 pub const STATES_KEPT_MS: u64 = 31 * 24 * 3_600_000;
 pub const STATES_EVERY: Duration = Duration::from_secs(2);
+
+/// How often to look for what needs attention, and over which time a number has to be too high.
+pub const ALERTS_EVERY: Duration = Duration::from_secs(5);
+pub const ALERTS_OVER_MS: u64 = 30_000;
+/// An alert about a number ends when it is this much below the limit, or a tenth of the limit
+/// if that is less.
+pub const ALERT_ENDS_BELOW: f64 = 3.0;
+/// What starts over and over runs for a moment in between. It has to do so for this long.
+pub const ALERT_SETTLES_MS: u64 = 60_000;
+/// So many marks in a chart are enough.
+pub const MOST_EVENTS: usize = 300;
 pub const LOG_KEPT_MS: u64 = 365 * 24 * 3_600_000;
 pub const STORE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const STORE_RETRY_MS: u64 = 30_000;

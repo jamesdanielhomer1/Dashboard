@@ -2,6 +2,7 @@
 
 mod account;
 mod actions;
+pub mod alerts;
 mod commands;
 mod dashboards;
 mod desk;
@@ -85,6 +86,7 @@ pub struct App {
     /// What the scripts in tiles said last.
     pub scripts: scripts::Scripts,
     pub desk: desk::Desk,
+    pub alerts: alerts::Alerts,
     pub keys: keys::Keys,
     /// Room for terminals.
     pub terminals: Arc<Semaphore>,
@@ -129,6 +131,7 @@ impl App {
             attempts: actions::Attempts::default(),
             scripts: scripts::Scripts::default(),
             desk: desk::Desk::default(),
+            alerts: alerts::Alerts::default(),
             keys: keys::Keys::default(),
             terminals: Arc::new(Semaphore::new(defaults::TERMINALS_AT_ONCE)),
             ways,
@@ -327,6 +330,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/days", get(days))
         .route("/api/states", get(states::list))
+        .route("/api/happened", get(alerts::happened))
+        .route("/api/alerts/acknowledge", post(alerts::acknowledge_button))
+        .route("/api/alerts/rules", put(alerts::change_rule))
         .route("/api/shares/files", get(shares::files))
         .route("/api/scripts", post(scripts::run))
         .route("/api/scripts/approve", post(scripts::approve))
@@ -582,6 +588,7 @@ async fn save_minute(app: &App, saved_to: u64, time: u64) -> u64 {
 /// the settings file. The two run apart, so a slow drive never delays a reading.
 pub async fn keep_time(app: Arc<App>) {
     tokio::spawn(states::keep(app.clone()));
+    tokio::spawn(alerts::keep(app.clone()));
     let saver = app.clone();
     tokio::spawn(async move {
         let mut saved_to = minute(now());

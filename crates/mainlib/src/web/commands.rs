@@ -47,7 +47,7 @@ const fn command(usage: &'static str, about: &'static str, touches: Touches) -> 
 }
 
 #[rustfmt::skip]
-const COMMANDS: [Command; 27] = [
+const COMMANDS: [Command; 30] = [
     command("help [COMMAND]", "What can be said here", Nothing),
     command("state", "How the server is now: readings, problems, who you are", Nothing),
     command("list KIND", "All containers, services, timers, pools, drives, filesystems, processes, shares, gpus, updates, or your services with launcher", Nothing),
@@ -56,6 +56,7 @@ const COMMANDS: [Command; 27] = [
     command("history METRIC [hours=1]", "One reading over time, up to 720 hours", Nothing),
     command("actions [KIND NAME]", "What can be done to the server, or to one thing now", Nothing),
     command("audit [lines=50]", "Who did what, newest first", Nothing),
+    command("alerts", "What needs attention now, and the rules for it", Nothing),
     command("requests", "What agents asked for, and what came of it", Nothing),
     command("request ID", "One of them", Nothing),
     command("tabs", "Your dashboards", Nothing),
@@ -73,6 +74,8 @@ const COMMANDS: [Command; 27] = [
     command("move-tab DASHBOARD PLACE", "Move a tab. 1 is the first place", Dashboards),
     command("theme [THEME]", "Use one of your themes, or the usual look without a name", Dashboards),
     command("undo ID", "Take back a change that an agent made", Dashboards),
+    command("acknowledge KEY", "Mark an alert as seen, by its key in alerts. The person is told", Person),
+    command("alert-rule RULE [on|off] [above=90]", "Change a rule for alerts, by its id in alerts. The person is told", Person),
     command("open NAME", "Offer to open the web page of a service, or a dashboard", Person),
     command("notify TEXT", "Show a short note to the person", Person),
 ];
@@ -278,6 +281,9 @@ pub async fn answer(app: &Arc<App>, caller: &Caller, text: &str, look: bool) -> 
         "cancel" => server::cancel(app, caller, line.word(0)),
         "open" => look::open(app, caller, line.word(0)).await,
         "notify" => look::notify(app, caller, &line),
+        "alerts" => Ok(app.alerts.view(&caller.asker.user)),
+        "acknowledge" => look::acknowledge(app, caller, line.word(0)).await,
+        "alert-rule" => look::alert_rule(app, caller, &line).await,
         _ => boards::answer(app, caller, &line).await,
     }?;
     answer["ok"] = true.into();

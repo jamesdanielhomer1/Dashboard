@@ -65,6 +65,7 @@
   --ok: #2b7048;
   --warning: #855a00;
   --critical: #b3142a;
+  --alarm: #c4122c;
   --line1: #1f2122;
   --line2: #2b7ba6;
   --line3: #bd8a1c;
@@ -160,6 +161,8 @@ b { font-weight: 500; }
 .places .wrong { box-shadow: inset 0 -3px var(--warning); }
 .places .held { opacity: 0.6; cursor: grabbing; }
 .tight .places > a { padding: 0 9px; gap: 6px; }
+.counted { position: relative; }
+.counted > b { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--alarm); color: #fff; font-size: 11px; font-weight: 500; line-height: 17px; text-align: center; pointer-events: none; }
 .tight.top { gap: 9px; }
 .shell.editing .places > a:not(.plugin) { border-style: dashed; cursor: grab; touch-action: none; }
 .editbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 14px 8px; padding: 8px 8px 8px 14px; background: var(--card); border-left: 4px solid var(--accent); border-radius: var(--corners); }
@@ -188,6 +191,11 @@ aside h2 { font-size: 1.25em; }
 .beside { display: flex; flex-wrap: wrap; gap: 6px; }
 .items li { display: flex; align-items: center; gap: 12px; padding: 10px 2px 10px 8px; border-top: 1px solid var(--line); }
 .items li > div { flex: 1; overflow-wrap: anywhere; }
+.items li > div > small { display: block; color: var(--muted); font-size: 0.93em; }
+.items .seen { opacity: 0.6; }
+.tile .alerts li:first-child { border-top: 0; }
+.fields.rules { gap: 12px; }
+.rules .input[type="number"] { width: 76px; padding: 4px 8px; }
 .items .icon { width: 17px; height: 17px; }
 .button.plain { border-color: var(--edge); }
 .accents { display: flex; flex-wrap: wrap; gap: 10px; }
