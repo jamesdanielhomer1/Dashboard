@@ -6,6 +6,12 @@ pub const CONFIG_FILE: &str = "/etc/mainlib/config.yaml";
 pub const TLS_DIR: &str = "/etc/mainlib/tls";
 pub const DATA_DIR: &str = "/var/lib/mainlib";
 pub const HELPER_DATA_DIR: &str = "/var/lib/mainlib-helper";
+pub const SERVICES_FILE: &str = "/etc/mainlib/services.yaml";
+pub const AGENTS_FILE: &str = "/etc/mainlib/agents.yaml";
+pub const AGENT_KEYS: &str = "/etc/mainlib/agent-keys";
+/// Where the command line tool reaches the web service.
+pub const COMMAND_SOCKET: &str = "/run/mainlib/commands.sock";
+pub const WATCH_SOCKET: &str = "/run/mainlib-watch.sock";
 pub const HELPER_SOCKET: &str = "/run/mainlib-helper.sock";
 /// One socket for each person who is signed in.
 pub const SESSION_FOLDER: &str = "/run/mainlib-session";
@@ -43,9 +49,65 @@ pub const SESSION_IDLE_TIME: Duration = Duration::from_secs(300);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Stopping a service can take systemd a minute and a half.
+pub const ACTION_TIME: Duration = Duration::from_secs(100);
+/// How long a page waits for the end of an action before it asks again.
+pub const ACTION_ANSWER_TIME: Duration = Duration::from_secs(15);
+/// How long the new state is waited for once an action ended.
+pub const STATE_TIME: Duration = Duration::from_secs(8);
+/// The answer to an action is kept this long, so that a repeat does not run it again.
+pub const ACTIONS_KEPT_MS: u64 = 10 * 60_000;
+/// Commands of the command line tool that are answered at the same time for one account.
+pub const COMMANDS_AT_ONCE: usize = 16;
+/// Requests of agents that can wait for one person at the same time.
+pub const MOST_WAITING: usize = 20;
+/// The page says every 20 seconds that someone is still editing.
+pub const EDITING_MS: u64 = 45_000;
+/// How long a command waits for the last lines of a log.
+pub const LAST_LINES_TIME: Duration = Duration::from_secs(20);
+/// How long a key is believed before the helper checks it again.
+pub const KEY_KEPT_MS: u64 = 60_000;
+pub const RIGHTS_KEPT: Duration = Duration::from_secs(20);
+/// Terminals that can be open at the same time, by everyone together.
+pub const TERMINALS_AT_ONCE: usize = 20;
+/// The most that can be typed or pasted at once.
+pub const MOST_TYPED: usize = 64 * 1024;
+
 pub const READ_EVERY: Duration = Duration::from_secs(2);
+pub const SERVICES_EVERY: Duration = Duration::from_secs(3);
+pub const POOLS_EVERY: Duration = Duration::from_secs(10);
+pub const DRIVES_ASKED_EVERY: Duration = Duration::from_secs(300);
+/// How old the details of a service or container may get while nothing seems to change.
+pub const DETAILS_EVERY: Duration = Duration::from_secs(20);
+/// Time for one program such as `systemctl`, and for one answer of Docker.
+pub const COMMAND_TIME: Duration = Duration::from_secs(5);
+pub const WATCH_TIME: Duration = Duration::from_secs(15);
+/// Asking the watcher again after a failure costs little.
+pub const WATCH_RETRY: Duration = Duration::from_secs(5);
+pub const MOST_WATCHED: u64 = 16 * 1024 * 1024;
+
+/// The list of services is put together from what is known, so this is quick.
+pub const LAUNCHER_EVERY: Duration = Duration::from_secs(1);
+/// Web pages of services: how often, how long to wait, and how many at the same time.
+pub const PAGES_EVERY: Duration = Duration::from_secs(30);
+/// Ports that turned out to be something else than a web page.
+pub const NO_PAGES_EVERY: Duration = Duration::from_secs(600);
+pub const PAGE_TIME: Duration = Duration::from_secs(3);
+/// How long the list waits for pages it asks for the first time.
+pub const PAGE_PATIENCE: Duration = Duration::from_millis(500);
+pub const PAGES_AT_ONCE: usize = 32;
+
+/// Lines of a log to begin with, and the most that can be asked for.
+pub const LOG_LINES: u32 = 300;
+pub const MOST_LOG_LINES: u32 = 2000;
+pub const LONGEST_LOG_LINE: usize = 16 * 1024;
+/// Logs that can be followed at the same time, by everyone together.
+pub const LOGS_AT_ONCE: usize = 40;
+
 /// A reading older than this is stale: three intervals.
 pub const STALE_AFTER: Duration = Duration::from_secs(6);
+/// Wait before looking again for something this server did not have.
+pub const ABSENT_EVERY: Duration = Duration::from_secs(10);
 /// Longest wait between tries of a data source that keeps failing.
 pub const LONGEST_RETRY: Duration = Duration::from_secs(60);
 /// One hour of readings.

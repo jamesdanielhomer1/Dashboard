@@ -1,0 +1,89 @@
+// Containers, services, pools and drives: what the tiles, the search and the details share.
+// A thing is known by its kind and name, such as "container:films".
+
+import { h, icon } from "./dom.js";
+
+const LEVELS = {
+  running: "ok",
+  healthy: "ok",
+  starting: "busy",
+  restarting: "warning",
+  stopping: "busy",
+  paused: "warning",
+  unhealthy: "warning",
+  warning: "warning",
+  errors: "warning",
+  degraded: "warning",
+  failed: "critical",
+  failing: "critical",
+  missing: "critical",
+};
+
+/** "ok", "busy", "warning", "critical", or "off" for what is not running and need not. */
+export const levelOf = (state) => LEVELS[state] ?? "off";
+
+const ORDER = ["critical", "warning", "busy", "ok", "off"];
+
+/** What needs a look comes first, and what is off comes last. */
+export const inOrder = (things) => things.toSorted((a, b) => ORDER.indexOf(levelOf(a.state)) - ORDER.indexOf(levelOf(b.state)));
+
+/** The state as a dot and a word. */
+export const stateOf = (state) => h("span", { class: "state", "data-level": levelOf(state) }, state);
+
+export const KIND_NAMES = { container: "Container", service: "Service", pool: "Pool", drive: "Drive" };
+
+/** Which list of which source holds a kind of thing. */
+const KINDS = {
+  container: ["containers", (details) => details],
+  service: ["services", (details) => details.services],
+  pool: ["pools", (details) => details],
+  drive: ["drives", (details) => details],
+};
+
+/** All things of a kind. Empty while they are not known. */
+export function listOf(feed, kind) {
+  const [source, list] = KINDS[kind];
+  const { details } = feed.source(source);
+  return details ? list(details) : [];
+}
+
+/** Why the list of a kind is old, or nothing while it is fresh. */
+export function troubleOf(feed, kind) {
+  const { state, error } = feed.source(KINDS[kind][0]);
+  if (state === "error") return error;
+  return state === "absent" ? "this server no longer reports it" : "";
+}
+
+export const timersOf = (feed) => feed.source("services").details?.timers ?? [];
+export const launcherOf = (feed) => feed.source("launcher").details ?? { list: [], problem: null };
+
+/** Splits "container:films" into its kind and name. */
+export function split(of) {
+  const at = of?.indexOf(":") ?? -1;
+  return at < 0 ? [of ?? null, null] : [of.slice(0, at), of.slice(at + 1)];
+}
+
+/** The thing with this name, or undefined. */
+export function find(feed, of) {
+  const [kind, name] = split(of);
+  return kind in KINDS ? listOf(feed, kind).find((thing) => thing.name === name) : undefined;
+}
+
+/** What fits a word that was typed, in any of the texts. */
+export const fits = (word, ...texts) => texts.some((text) => text?.toLowerCase().includes(word.trim().toLowerCase()));
+
+/** Where to find a web page, as seen from this browser. Null if it is only for the server itself. */
+export function addressOf(page, here = location.hostname) {
+  const onServer = ["localhost", "127.0.0.1", "[::1]"].includes(here);
+  if (page.local && !onServer) return null;
+  const host = page.host ?? here;
+  const usual = page.secure ? 443 : 80;
+  const wrapped = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  const port = page.port && page.port !== usual ? `:${page.port}` : "";
+  return `${page.secure ? "https" : "http"}://${wrapped}${port}${page.path || "/"}`;
+}
+
+/** A link that opens a web page in a new tab. */
+export const pageLink = (address, props, ...children) => h("a", { href: address, target: "_blank", rel: "noopener noreferrer", ...props }, ...children);
+
+export const outside = () => icon("out");

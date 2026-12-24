@@ -28,6 +28,13 @@ pub struct Config {
     /// Other names people use to open the dashboard, such as `dash.example.com`.
     #[serde(default)]
     pub names: Vec<String>,
+    /// Whether people can open a terminal.
+    #[serde(default = "yes")]
+    pub terminal: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn session_minutes() -> u64 {
@@ -37,15 +44,7 @@ fn session_minutes() -> u64 {
 impl Config {
     /// Reads and checks YAML text. The error is one plain sentence, with the line if known.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self = serde_saphyr::from_str(text).map_err(|error| {
-            let error = error.without_snippet();
-            let message = error.to_string();
-            let message = message.lines().next().unwrap_or_default();
-            match error.location() {
-                Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
-                _ => message.to_string(),
-            }
-        })?;
+        let config: Self = from_yaml(text)?;
         config.check()?;
         Ok(config)
     }
@@ -82,6 +81,19 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// Reads YAML text. The error is one plain sentence, with the line if known.
+pub fn from_yaml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
+    serde_saphyr::from_str(text).map_err(|error| {
+        let error = error.without_snippet();
+        let message = error.to_string();
+        let message = message.lines().next().unwrap_or_default();
+        match error.location() {
+            Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
+            _ => message.to_string(),
+        }
+    })
 }
 
 /// Whether Linux refuses to open both. `0.0.0.0` is every IPv4 address, `[::]` every address.
@@ -287,5 +299,18 @@ mod tests {
         assert!(LiveConfig::load(&dir.join("missing.yaml"), &dir).is_err());
         fs::write(dir.join("config.yaml"), "allowed_users: [root]").unwrap();
         assert!(LiveConfig::load(&dir.join("config.yaml"), &dir).is_err());
+    }
+
+    #[test]
+    fn a_line_is_named_once() {
+        for text in [
+            "version: 1\nnope: 2\n",
+            "version: 1\nlisten: [\n",
+            "version: x\n",
+        ] {
+            let error = Config::parse(text).unwrap_err();
+            let named = error.to_lowercase().matches("line ").count();
+            assert_eq!(named, 1, "{error}");
+        }
     }
 }

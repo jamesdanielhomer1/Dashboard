@@ -38,11 +38,13 @@ done
 [ "$(id -u)" = 0 ] || stop "run it with sudo"
 
 if [ "$REMOVE" = yes ]; then
-  systemctl disable --now mainlib.service mainlib-helper.socket 2>/dev/null || true
-  systemctl stop 'mainlib-session@*' 2>/dev/null || true
+  systemctl disable --now mainlib.service mainlib-helper.socket mainlib-watch.socket 2>/dev/null || true
+  systemctl stop 'mainlib-session@*' 'mainlib-act@*' 'mainlib-watch@*' 2>/dev/null || true
   rm -f "$UNITS/mainlib-session@.socket" "$UNITS/mainlib-session@.service"
+  rm -f "$UNITS/mainlib-act@.socket" "$UNITS/mainlib-act@.service"
   rm -f "$UNITS/mainlib.service" "$UNITS/mainlib-helper.socket" "$UNITS/mainlib-helper@.service"
-  rm -f "$PROGRAM" "$PROGRAM.previous" /etc/pam.d/mainlib /run/mainlib-helper.sock
+  rm -f "$UNITS/mainlib-watch.socket" "$UNITS/mainlib-watch@.service"
+  rm -f "$PROGRAM" "$PROGRAM.previous" /etc/pam.d/mainlib /run/mainlib-helper.sock /run/mainlib-watch.sock
   systemctl daemon-reload
   if [ "$PURGE" = yes ]; then
     rm -rf "$SETTINGS" /var/lib/mainlib /var/lib/mainlib-helper
@@ -109,6 +111,9 @@ elif [ -n "$LISTEN" ]; then
   say "kept your settings; add $LISTEN under listen in $SETTINGS/config.yaml yourself"
 fi
 
+# The list of services is there to fill in; an update leaves it alone
+[ -e "$SETTINGS/services.yaml" ] || install -m 0644 "$HERE/services.example.yaml" "$SETTINGS/services.yaml"
+
 if [ ! -e "$SETTINGS/tls/cert.pem" ]; then
   NAME="$(uname -n)"
   ADDRESS="${LISTEN%:*}"
@@ -129,13 +134,13 @@ account  required  pam_nologin.so
 account  include   $ACCOUNT
 EOF
 
-for unit in mainlib.service mainlib-helper.socket mainlib-helper@.service mainlib-session@.socket mainlib-session@.service; do
+for unit in mainlib.service mainlib-helper.socket mainlib-helper@.service mainlib-watch.socket mainlib-watch@.service mainlib-session@.socket mainlib-session@.service mainlib-act@.socket mainlib-act@.service; do
   install -m 0644 "$HERE/$unit" "$UNITS/$unit"
 done
 systemctl daemon-reload
 systemctl reset-failed mainlib.service 2>/dev/null || true
-systemctl enable --quiet mainlib-helper.socket mainlib.service
-systemctl restart mainlib-helper.socket mainlib.service
+systemctl enable --quiet mainlib-helper.socket mainlib-watch.socket mainlib.service
+systemctl restart mainlib-helper.socket mainlib-watch.socket mainlib.service
 
 # The first address in the settings, as the program reads it
 answers() {
@@ -170,7 +175,7 @@ journalctl -u mainlib.service -n 15 --no-pager >&2 || true
 if [ "$UPDATE" = yes ]; then
   mv "$PROGRAM.previous" "$PROGRAM"
   systemctl reset-failed mainlib.service 2>/dev/null || true
-  systemctl restart mainlib-helper.socket mainlib.service
+  systemctl restart mainlib-helper.socket mainlib-watch.socket mainlib.service
   stop "the new version did not answer, so the previous one is back"
 fi
 stop "it did not answer; the reason should be in the lines above"

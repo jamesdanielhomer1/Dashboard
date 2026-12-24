@@ -5,14 +5,26 @@
 //   title(settings)           its name when the file gives none
 //   least                     smallest [width, height]; with a third number, the tile grows with
 //                             its content up to that height
-//   metrics(settings)          the metrics it needs; without any of them it is not offered
+//   metrics(settings)          the metrics or sources it needs; without any of them it is not offered
 //   create(body, settings, page)  fills `body` and returns { update(), stop?() }
-// `page` holds { feed, server, stale() }. update() runs after every reading.
+// `page` holds { feed, server, stale(), picked, pick(of), openTerminal(container) }. `picked` is what the person
+// selected, such as "container:films", or null. update() runs after every reading.
 
+import actions from "./actions/tile.js";
 import audit from "./audit/tile.js";
 import chart from "./chart/tile.js";
+import containers from "./containers/tile.js";
+import detail from "./detail/tile.js";
+import drives from "./drives/tile.js";
 import filesystems from "./filesystems/tile.js";
+import launcher from "./launcher/tile.js";
+import logs from "./logs/tile.js";
+import pools from "./pools/tile.js";
+import services from "./services/tile.js";
 import stat from "./stat/tile.js";
+import status from "./status/tile.js";
 import system from "./system/tile.js";
+import terminal from "./terminal/tile.js";
+import timers from "./timers/tile.js";
 
-export const TILES = { audit, chart, filesystems, stat, system };
+export const TILES = { actions, audit, chart, containers, detail, drives, filesystems, launcher, logs, pools, services, stat, status, system, terminal, timers };

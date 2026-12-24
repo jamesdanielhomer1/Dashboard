@@ -112,7 +112,7 @@ export function createGrid(main, page) {
     const note = h("p", { class: "note problem", role: "status" });
     const holder = h("div", { class: "holder" });
     const el = h("section", { class: "tile", "data-place": id }, head, note, holder);
-    const it = { id, el, head, note, holder, status: h("span", { class: "status" }), tile: null, signature: "" };
+    const it = { id, el, head, note, holder, status: h("span", { class: "fault" }), tile: null, signature: "" };
     shown.set(id, it);
     return it;
   }

@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     os::{
         fd::OwnedFd,
@@ -155,6 +155,94 @@ fn the_session_process_answers_until_it_is_stopped() {
         assert!(ask("nonsense\n").contains("could not read the request"));
     }
     assert!(session.0.try_wait().unwrap().is_none(), "it ended early");
+}
+
+/// Runs the command line tool against a stand-in for the web service.
+fn tool(dir: &Path, role: &[&str], key: Option<&str>, input: &str) -> (Output, Vec<String>) {
+    let socket = dir.join("commands.sock");
+    let _ = fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let hears = heard.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let ok = !line.contains("bad");
+            hears.lock().unwrap().push(line.trim().to_string());
+            write!(stream, "{{\"ok\":{ok},\"said\":\"hi\"}}").unwrap();
+        }
+    });
+    let mut command = program(dir, role);
+    command.arg("--commands").arg(&socket);
+    command.env_remove("MAINLIB_KEY");
+    if let Some(key) = key {
+        command.env("MAINLIB_KEY", key);
+    }
+    let pipes = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = pipes.stderr(Stdio::piped()).spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+    let output = child.wait_with_output().unwrap();
+    let heard = heard.lock().unwrap().clone();
+    (output, heard)
+}
+
+#[test]
+fn an_agent_runs_commands_in_a_terminal_and_over_mcp() {
+    let dir = Folder::new("tool");
+    let (out, heard) = tool(&dir.0, &["run", "list", "containers"], Some("k1"), "");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("\"said\": \"hi\""));
+    assert_eq!(
+        heard,
+        [r#"{"key":"k1","text":"list containers","look":false}"#]
+    );
+    let (out, heard) = tool(
+        &dir.0,
+        &["run", "apply", "x", "-"],
+        Some("k1"),
+        "name: bad\n",
+    );
+    assert!(!out.status.success(), "the command failed");
+    assert!(heard[0].contains(r"apply x\nname: bad"), "{heard:?}");
+    for (role, key) in [(&["run"][..], Some("k1")), (&["run", "help"], None)] {
+        let (out, heard) = tool(&dir.0, role, key, "");
+        assert!(!out.status.success() && heard.is_empty(), "{role:?}");
+        assert!(!out.stderr.is_empty());
+    }
+
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}
+
+nonsense
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"look","arguments":{}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dashboard_look","arguments":{"command":"state"}}}
+"#;
+    let (out, heard) = tool(&dir.0, &["mcp"], Some("k1"), call);
+    assert!(out.status.success());
+    let said = text(&out.stdout);
+    let lines: Vec<_> = said.lines().collect();
+    assert_eq!(lines.len(), 4, "{said}");
+    assert!(lines[1].contains("-32700"));
+    assert!(lines[3].contains("hi"), "{said}");
+    assert_eq!(heard, [r#"{"key":"k1","text":"state","look":true}"#]);
+}
+
+#[test]
+fn the_act_process_says_what_a_person_may_do() {
+    let dir = Folder::new("act");
+    let socket = dir.0.join("me-act.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut command = program(&dir.0, &["act"]);
+    let act = Running(command.stdin(OwnedFd::from(listener)).spawn().unwrap());
+    for _ in 0..2 {
+        let mut stream = UnixStream::connect(&socket).unwrap();
+        stream.write_all(b"{\"request\":\"rights\"}\n").unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert!(answer.contains("\"answer\":\"rights\""), "{answer}");
+    }
+    drop(act);
 }
 
 #[test]
