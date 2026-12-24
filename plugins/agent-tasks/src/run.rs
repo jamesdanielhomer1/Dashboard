@@ -43,6 +43,22 @@ pub fn signal(pid: u32, signal: Signal) {
     let _ = kill(Pid::from_raw(pid as i32), signal);
 }
 
+/// Whether a run has used up its time.
+fn is_over(seconds: u64, minutes: u32) -> bool {
+    seconds >= u64::from(minutes) * 60
+}
+
+/// What to send a program that was asked to stop this long ago and is still there.
+fn harder(asked: Duration) -> Option<Signal> {
+    if asked > STOPPING * 2 {
+        Some(Signal::SIGKILL)
+    } else if asked > STOPPING {
+        Some(Signal::SIGTERM)
+    } else {
+        None
+    }
+}
+
 /// How a run ended, before it is known who wanted that.
 struct Ending {
     problem: Option<Problem>,
@@ -248,17 +264,17 @@ impl Office {
                 seconds += 1;
                 state.agent.worked += 1000;
             }
-            if seconds >= u64::from(state.agent.minutes) * 60 {
+            if is_over(seconds, state.agent.minutes) {
                 interrupt(&mut state, Why::Time);
                 desk.news.notify_all();
             }
             let stopping = state.live.as_ref().and_then(|l| l.stopping);
-            match stopping.map(|since| since.elapsed()) {
-                Some(time) if time > STOPPING * 2 => {
+            match stopping.and_then(|since| harder(since.elapsed())) {
+                Some(Signal::SIGKILL) => {
                     let _ = killpg(Pid::from_raw(pid as i32), Signal::SIGKILL);
                 }
-                Some(time) if time > STOPPING => signal(pid, Signal::SIGTERM),
-                _ => {}
+                Some(how) => signal(pid, how),
+                None => {}
             }
         }
     }
@@ -1005,4 +1021,24 @@ pub fn try_model(office: &Office, program: &Path, model: &Local) -> Result<(), S
 /// This program, for the small process that Claude starts.
 pub fn own_program() -> Result<std::path::PathBuf, String> {
     env::current_exe().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_that_does_not_stop_is_made_to() {
+        let bit = Duration::from_millis(1);
+        assert_eq!(harder(STOPPING), None);
+        assert_eq!(harder(STOPPING + bit), Some(Signal::SIGTERM));
+        assert_eq!(harder(STOPPING * 2), Some(Signal::SIGTERM));
+        assert_eq!(harder(STOPPING * 2 + bit), Some(Signal::SIGKILL));
+    }
+
+    #[test]
+    fn the_time_limit_is_in_minutes() {
+        assert!(!is_over(119, 2));
+        assert!(is_over(120, 2));
+    }
 }
