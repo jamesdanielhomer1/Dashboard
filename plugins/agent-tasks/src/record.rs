@@ -647,8 +647,38 @@ pub mod tests {
         assert_eq!(a.steps[2].id, "s5");
         assert!(a.set_plan(&plan(&["  "])).is_err());
         assert!(a.set_plan(&plan(&["x"; MOST_STEPS])).is_err());
+        assert!(a.set_plan(&plan(&["x"; MOST_STEPS - 1])).is_err());
         assert!(a.add_step(" ", "", From::Person, None).is_err());
         assert!(a.add_step("x", "", From::Person, Some("s99")).is_err());
+    }
+
+    #[test]
+    fn a_plan_can_be_as_long_as_the_limit() {
+        let names: Vec<_> = (0..=MOST_STEPS).map(|n| format!("Step {n}")).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let mut a = agent();
+        assert!(a.set_plan(&plan(&names)).is_err());
+        a.set_plan(&plan(&names[1..])).unwrap();
+        assert_eq!(a.steps.len(), MOST_STEPS);
+        assert!(a.add_step("One more", "", From::Person, None).is_err());
+    }
+
+    #[test]
+    fn the_agent_is_told_only_what_a_person_changed() {
+        let mut a = agent();
+        a.set_plan(&plan(&["A", "B", "C", "D"])).unwrap();
+        a.add_step("E", "", From::Agent, None).unwrap();
+        assert!(!a.plan_changed);
+        a.add_step("F", "", From::Person, None).unwrap();
+        assert!(a.plan_changed);
+        a.add_step("G", "", From::Agent, None).unwrap();
+        assert!(a.plan_changed);
+        // Over one that is under way
+        a.begin_step("s3", None).unwrap();
+        a.move_step("s2", false).unwrap();
+        assert_eq!(order(&a), ["A", "D", "C", "B", "E", "F", "G"]);
+        a.now_doing(7, "Reading\nit");
+        assert_eq!((a.doing.as_str(), a.doing_since), ("Reading it", 7));
     }
 
     #[test]
@@ -801,6 +831,12 @@ pub mod tests {
         assert!(
             long.chars().count() <= 60 && long.ends_with("word…"),
             "{long}"
+        );
+        // A space too near the start is no place to cut
+        let one = format!("{} {}", "a".repeat(20), "b".repeat(60));
+        assert_eq!(
+            title_of(&one),
+            format!("{} {}…", "a".repeat(20), "b".repeat(37))
         );
         assert_eq!(line("a\n  b"), "a b");
         assert_eq!(

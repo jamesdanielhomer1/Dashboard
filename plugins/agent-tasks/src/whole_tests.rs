@@ -505,6 +505,18 @@ fn a_plan_with_a_branch_gets_a_commit_for_each_step_and_is_merged_by_a_person() 
 }
 
 #[test]
+fn unfinished_work_of_a_removed_agent_stays_on_its_branch() {
+    let place = Place::new();
+    let id = place.start("write", true);
+    place.is(&id, "done");
+    let branch = place.agent(&id)["branch"].clone();
+    place.ok(json!({ "do": "remove", "id": id }));
+    assert!(!Path::new(branch["tree"].as_str().unwrap()).exists());
+    let file = format!("{}:new.txt", branch["name"].as_str().unwrap());
+    assert_eq!(git(&place.project, &["show", &file]), "hello");
+}
+
+#[test]
 fn past_chats_are_found_read_continued_and_deleted() {
     let place = Place::new();
     let id = place.start("Find it.\nThe door is blue", false);
@@ -553,6 +565,12 @@ fn past_chats_are_found_read_continued_and_deleted() {
         .to_string();
     assert_ne!(new, id);
     assert_eq!(place.texts(&new).len(), 2);
+    let agent = place.agent(&new);
+    assert_eq!(agent["title"], "Find it");
+    assert_eq!(
+        (&agent["task"], &agent["status"]),
+        (&json!("Find it"), &json!("done"))
+    );
 
     // Without Claude's own copy it starts again, and is told what was said
     let session = place.agent(&new)["session"].as_str().unwrap().to_string();
@@ -570,8 +588,13 @@ fn past_chats_are_found_read_continued_and_deleted() {
 #[test]
 fn agents_come_back_after_a_restart() {
     let place = Place::new();
-    let id = place.start("Hello", false);
+    let folder = place.project.display().to_string();
+    let id = place.ok(
+        json!({ "do": "start", "text": "Hello", "folder": folder, "limit": 2.5, "minutes": 7 }),
+    );
+    let id = id["id"].as_str().unwrap().to_string();
     place.is(&id, "done");
+    let log = place.agent(&id)["log"].clone();
     {
         let desk = place.office.desk(&id).unwrap();
         desk.lock().agent.status = crate::record::Status::Running;
@@ -582,6 +605,12 @@ fn agents_come_back_after_a_restart() {
         bin: place.bin.clone(),
         project: place.project.clone(),
     };
+    let agent = again.agent(&id);
+    assert_eq!(agent["log"], log);
+    assert_eq!(
+        (&agent["limit"], &agent["minutes"], &agent["task"]),
+        (&json!(2.5), &json!(7), &json!("Hello"))
+    );
     again.office.revive();
     again.until(&id, "done again", |_| again.texts(&id).len() == 4);
     assert!(again.texts(&id)[2].contains("restarted"));
@@ -602,6 +631,8 @@ fn a_new_agent_is_checked_first() {
     assert!(try_it(json!({ "text": " " })).contains("what the agent should do"));
     assert!(try_it(json!({ "folder": "app" })).contains("whole path"));
     assert!(try_it(json!({ "folder": "/no/such" })).contains("no such folder"));
+    let file = format!("{folder}/src/a.txt");
+    assert!(try_it(json!({ "folder": file })).contains("no such folder"));
     assert!(try_it(json!({ "model": "gpt" })).contains("not known"));
     assert!(try_it(json!({ "model": "local:x" })).contains("not in the list"));
     assert!(try_it(json!({ "effort": "huge" })).contains("effort"));
@@ -658,6 +689,8 @@ fn folders_and_tiles_tell_what_is_there() {
     };
     assert_eq!(inside(""), json!([format!("{folder}/src")]));
     assert_eq!(inside(".h"), json!([format!("{folder}/.hidden")]));
+    fs::create_dir(place.project.join("docs")).unwrap();
+    assert_eq!(inside("s"), json!([format!("{folder}/src")]));
 
     let id = place.start("wait here", false);
     place.works(&id);
@@ -787,6 +820,12 @@ fn a_local_model_is_tried_before_it_is_in_the_list() {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(everything()["locals"][0]["name"], "qwen3:8b");
+    let folder = place.project.display().to_string();
+    let with =
+        |model: &str| json!({ "do": "start", "text": "Hello", "folder": folder, "model": model });
+    let other = place.refused(with("local:another"));
+    assert!(other.contains("not in the list"));
+    place.ok(with("local:qwen3:8b"));
     assert!(place.refused(add("qwen3:8b", &url)).contains("already"));
     assert!(
         place

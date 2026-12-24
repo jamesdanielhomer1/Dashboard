@@ -352,6 +352,24 @@ pub mod tests {
     }
 
     #[test]
+    fn each_agent_has_its_own_log() {
+        let files = files();
+        let line = |text: &str| LogLine {
+            t: 5,
+            level: crate::record::Level::Info,
+            text: text.into(),
+        };
+        for id in ["a1", "a2"] {
+            let id = id.to_string();
+            files.save(&Agent { id, ..agent() }).unwrap();
+        }
+        files.log("a1", &line("one")).unwrap();
+        files.log("a2", &line("other")).unwrap();
+        files.log("a1", &line("two")).unwrap();
+        assert_eq!(files.whole_log("a1"), [line("one"), line("two")]);
+    }
+
+    #[test]
     fn the_key_and_records_are_private() {
         let files = files();
         assert_eq!(files.key(), None);
@@ -422,9 +440,11 @@ pub mod tests {
     #[test]
     fn names_are_new_each_time() {
         assert_ne!(new_id('a'), new_id('a'));
-        let session = new_session();
-        assert_eq!(session.len(), 36);
-        assert_eq!(session.as_bytes()[14], b'4');
-        assert!(b"89ab".contains(&session.as_bytes()[19]));
+        for _ in 0..100 {
+            let session = new_session();
+            assert_eq!(session.len(), 36);
+            assert_eq!(session.as_bytes()[14], b'4');
+            assert!(b"89ab".contains(&session.as_bytes()[19]));
+        }
     }
 }
