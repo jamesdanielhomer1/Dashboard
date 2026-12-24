@@ -208,9 +208,17 @@ bash\x1fx86_64\x1f0:5.3-2\x1f\x1f\x1fA shell\x1f\x1e\n";
             one("bash", "2", false),
             one("glibc", "3", false),
             one("glibc", "4", true),
+            one("less", "5", false),
+            one("nano", "6", true),
         ];
         merge(&mut packages);
-        assert_eq!(packages, [one("bash", "2", false), one("glibc", "3", true)]);
+        let good = [
+            one("bash", "2", false),
+            one("glibc", "3", true),
+            one("less", "5", false),
+            one("nano", "6", true),
+        ];
+        assert_eq!(packages, good);
     }
 
     #[test]
@@ -231,6 +239,7 @@ bash\x1fx86_64\x1f0:5.3-2\x1f\x1f\x1fA shell\x1f\x1e\n";
         );
         assert_eq!(hello.old, None);
         assert_eq!(hello.title, "Says hello");
+        assert_eq!(hello.homepage.as_deref(), Some("https://example.org"));
         assert_eq!(
             hello.about,
             "A small tool that says hello.\n\nAnother part."

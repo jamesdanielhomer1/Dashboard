@@ -92,3 +92,23 @@ async fn an_agent_gets_the_package_even_without_its_notes() {
     assert_eq!(answer["changes"], "Fixes a crash.");
     assert!(answer["changes_error"].is_null());
 }
+
+#[tokio::test]
+async fn the_state_counts_what_waits() {
+    let site = site().await;
+    let cookie = site.cookie("alex").await;
+    let sent = request("POST", "/api/commands", &cookie, r#"{"text":"state"}"#);
+    let answer = site.send(sent).await.1;
+    let updates = &answer["updates"];
+    assert_eq!(
+        (&updates["waiting"], &updates["security"]),
+        (&json!(2), &json!(1))
+    );
+    assert_eq!(updates["install"], "sudo made up");
+
+    // Without a package manager there is nothing to say.
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    let sent = request("POST", "/api/commands", &cookie, r#"{"text":"state"}"#);
+    assert_eq!(site.send(sent).await.1["updates"], Value::Null);
+}
