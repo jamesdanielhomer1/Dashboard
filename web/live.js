@@ -8,14 +8,18 @@ export class Feed {
   values = Object.fromEntries(Object.keys(METRICS).map((name) => [name, []]));
   sources = {};
   notices = [];
+  /** What agents asked for and did. Null until the server said it. */
+  desk = null;
   /** When the last reading arrived, on this device's own clock. */
   arrived = -Infinity;
 
   /** Takes one event from the server. */
   take(event, now) {
+    if (event.topic === "desk") this.desk = event.data;
     if (event.topic !== "metrics") return;
     if (event.type === "state") {
-      this.sources = event.data.sources;
+      // Only what changed is sent.
+      this.sources = { ...this.sources, ...event.data.sources };
       this.notices = event.data.notices;
       return;
     }
@@ -67,9 +71,9 @@ export class Feed {
     return this.values[name].findLast((v) => v !== null) ?? null;
   }
 
-  /** The source behind a metric: { state, error, details }. */
+  /** A source by its name, or the one behind a metric: { state, error, details }. */
   source(name) {
-    const found = Object.values(this.sources).find((s) => s.metrics.includes(name));
+    const found = this.sources[name] ?? Object.values(this.sources).find((s) => s.metrics.includes(name));
     return found ?? { state: "starting", details: null };
   }
 

@@ -12,6 +12,8 @@ use tokio::{
 };
 use tower::ServiceExt;
 
+mod doing;
+
 use super::*;
 use crate::{plugins::live::tests::places, testing::temp_dir};
 
@@ -57,9 +59,18 @@ impl Site {
             LiveConfig::load(&dir.join("config.yaml"), &dir).unwrap(),
             Store::new(&dir),
             Hub::start(vec![]),
-            dir.join("helper.sock"),
-            SessionClient {
-                folder: dir.clone(),
+            Ways {
+                helper: HelperClient {
+                    socket: dir.join("helper.sock"),
+                },
+                files: SessionClient {
+                    folder: dir.clone(),
+                },
+                watcher: dir.join("watch.sock"),
+                groups_of: |user| match user {
+                    "alex" => vec!["docker".into()],
+                    _ => vec![],
+                },
             },
             System {
                 hostname: "box".into(),
@@ -225,6 +236,11 @@ async fn five_wrong_passwords_lock_that_name_and_address() {
         let (parts, body) = site.login("alex", "wrong").await;
         assert_eq!(parts.status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"], "Wrong name or password.");
+        assert_eq!(
+            body.as_object().unwrap().len(),
+            2,
+            "nothing more than that: {body}"
+        );
     }
     let (parts, body) = site.login("alex", "right").await;
     assert_eq!(parts.status, StatusCode::TOO_MANY_REQUESTS);
@@ -429,18 +445,84 @@ async fn every_minute_is_averaged_once_even_after_the_clock_is_set_back() {
 
 /// Opens the event stream over a real connection, without HTTPS.
 async fn stream(site: &Site, cookie: &str, since: u64) -> tokio::net::TcpStream {
+    live(site, cookie, &format!("events?since={since}")).await
+}
+
+async fn live(site: &Site, cookie: &str, path: &str) -> tokio::net::TcpStream {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let service = router(site.app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, service).await });
     let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
     let request = format!(
-        "GET /api/events?since={since} HTTP/1.1\r\nHost: {HOST}\r\nOrigin: https://{HOST}\r\n\
+        "GET /api/{path} HTTP/1.1\r\nHost: {HOST}\r\nOrigin: https://{HOST}\r\n\
          Cookie: {cookie}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
          Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
     );
     socket.write_all(request.as_bytes()).await.unwrap();
     socket
+}
+
+#[tokio::test]
+async fn a_log_reaches_the_page_line_by_line() {
+    let site = Site::new();
+    let refused = read_until(&mut live(&site, "", "logs?of=all").await, "\r\n\r\n").await;
+    assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
+    let cookie = site.cookie("alex").await;
+    for (path, status) in [
+        ("/api/logs?of=all", StatusCode::UPGRADE_REQUIRED),
+        ("/api/logs?of=../x", StatusCode::BAD_REQUEST),
+        ("/api/logs?of=service:-x", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(site.status("GET", path, &cookie).await, status, "{path}");
+    }
+
+    // The logs of containers come from the watcher.
+    let watcher = UnixListener::bind(site.dir.join("watch.sock")).unwrap();
+    let mut page = live(&site, &cookie, "logs?of=container:films").await;
+    let (mut stream, _) = watcher.accept().await.unwrap();
+    let mut asked = String::new();
+    let mut reader = BufReader::new(&mut stream);
+    reader.read_line(&mut asked).await.unwrap();
+    assert_eq!(asked.trim(), r#"{"log":{"container":"films","lines":300}}"#);
+    let lines = b"{\"at\":1,\"text\":\"one\"}\n{\"at\":2,\"text\":\"two\"}\n{\"at\":3,";
+    stream.write_all(lines).await.unwrap();
+    let both = r#"[{"at":1,"text":"one"},{"at":2,"text":"two"}]"#;
+    read_until(&mut page, both).await;
+    stream.write_all(b"\"text\":\"half\"}\n").await.unwrap();
+    read_until(&mut page, r#"[{"at":3,"text":"half"}]"#).await;
+    // When the page closes, so does the connection to the watcher.
+    drop(page);
+    let mut rest = [0; 1];
+    let read = tokio::io::AsyncReadExt::read(&mut stream, &mut rest);
+    let end = tokio::time::timeout(Duration::from_secs(5), read).await;
+    assert_eq!(end.unwrap().unwrap(), 0);
+
+    // Someone who could not read them on the server cannot read them here.
+    let sam = site.cookie("sam").await;
+    let mut page = live(&site, &sam, "logs?of=container:films").await;
+    read_until(&mut page, "group docker").await;
+    let asked = tokio::time::timeout(Duration::from_millis(200), watcher.accept()).await;
+    assert!(asked.is_err(), "the watcher was asked all the same");
+
+    // The journal comes from the session process, which is not there now.
+    let mut page = live(&site, &cookie, "logs?of=service:ssh").await;
+    read_until(&mut page, "cannot be reached").await;
+}
+
+#[tokio::test]
+async fn only_so_many_logs_are_followed_at_once() {
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    let all = u32::try_from(defaults::LOGS_AT_ONCE).unwrap();
+    let room = site.app.logs.clone().acquire_many_owned(all).await;
+    let mut page = live(&site, &cookie, "logs?of=container:films").await;
+    let answer = read_until(&mut page, "\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 429"), "{answer}");
+    drop(room);
+    let mut page = live(&site, &cookie, "logs?of=container:films").await;
+    let answer = read_until(&mut page, "\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 101"), "{answer}");
 }
 
 /// Reads until `text` arrives, and returns everything read. Fails after five seconds.

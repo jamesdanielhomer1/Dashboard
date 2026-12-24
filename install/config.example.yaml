@@ -19,3 +19,6 @@ session_timeout_minutes: 15
 # Other names you use to open the dashboard. IP addresses and the server's own name
 # always work.
 names: []
+
+# Whether people who sign in can open a terminal. It has the same rights as they have over SSH.
+terminal: true

@@ -1,0 +1,883 @@
+//! Doing things to the server: buttons, requests of agents, their keys and commands. The
+//! person's own process, the root helper and Docker are stand-ins.
+
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+use super::*;
+use crate::{
+    actions::OPS,
+    agents::Agent,
+    sources::{Reading, Source},
+};
+
+/// Containers `films` and `locked`, which needs a password, and the service `web`.
+struct Things(&'static str);
+
+impl Source for Things {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+    fn metrics(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn read(&mut self) -> Result<Reading, String> {
+        let one = |name: &str| json!({ "name": name, "state": "running", "boot": "enabled" });
+        let details = match self.0 {
+            "containers" => json!([one("films"), one("locked"), one("slow")]),
+            _ => {
+                json!({ "services": [one("web")], "timers": [{ "name": "tidy", "starts": "clean" }] })
+            }
+        };
+        Ok(Reading::Ready {
+            values: vec![],
+            details,
+        })
+    }
+}
+
+struct Doing {
+    site: Site,
+    /// How often something really ran.
+    ran: Arc<AtomicUsize>,
+    asked: Arc<Mutex<Vec<Value>>>,
+}
+
+const KEY: &str = "mainlib_scout";
+
+impl Doing {
+    /// `agent` is the agent that has the key.
+    async fn new(agent: Value) -> Self {
+        let mut site = Site::without_helper();
+        let app = Arc::get_mut(&mut site.app).unwrap();
+        app.hub = Hub::start(vec![
+            Box::new(Things("containers")),
+            Box::new(Things("services")),
+        ]);
+        while app.hub.states(now())["services"].details.is_null()
+            || app.hub.states(now())["containers"].details.is_null()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let helper = UnixListener::bind(site.dir.join("helper.sock")).unwrap();
+        answer_all(helper, move |request| {
+            if request["request"] == "agent_in" && request["key"] == KEY {
+                json!({ "answer": "agent_in", "agent": agent, "uid": 7 })
+            } else if request["password"] == "right" {
+                let uid = if request["user"] == "sam" { 8 } else { 7 };
+                json!({ "answer": "signed_in", "user": request["user"], "uid": uid })
+            } else {
+                json!({ "answer": "refused", "reason": "no" })
+            }
+        });
+        let ran = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::<Mutex<Vec<Value>>>::default();
+        for uid in [7, 8] {
+            let act = UnixListener::bind(site.dir.join(format!("{uid}-act.sock"))).unwrap();
+            let (ran, asked) = (ran.clone(), asked.clone());
+            answer_all(act, move |request| {
+                if request["request"] == "rights" {
+                    let no_sudo = (uid == 8).then_some("you may not use sudo on this server");
+                    return json!({ "answer": "rights", "root": false, "docker": uid == 7, "no_sudo": no_sudo });
+                }
+                asked.lock().unwrap().push(request.clone());
+                if request["target"] == "locked" && request["password"] != "right" {
+                    let answer = if request["password"].is_null() {
+                        "needs_password"
+                    } else {
+                        "wrong_password"
+                    };
+                    return json!({ "answer": answer });
+                }
+                if uid == 8 {
+                    return json!({ "answer": "failed", "error": "permission denied" });
+                }
+                ran.fetch_add(1, SeqCst);
+                // This one is `sudo` that remembers the password, and did not look at a new one.
+                let right = request["target"] == "locked";
+                json!({ "answer": "done", "password_was_right": right })
+            });
+        }
+        Self { site, ran, asked }
+    }
+
+    fn ran(&self) -> usize {
+        self.ran.load(SeqCst)
+    }
+
+    async fn post(&self, cookie: &str, path: &str, body: Value) -> (u16, Value) {
+        let request = request("POST", path, cookie, &body.to_string());
+        let (parts, answer) = self.site.send(request).await;
+        (parts.status.as_u16(), answer)
+    }
+
+    /// A command of the agent.
+    async fn says(&self, text: &str) -> (u16, Value) {
+        let body = json!({ "text": text }).to_string();
+        let mut request = request("POST", "/api/commands", "", &body);
+        request.headers_mut().remove(header::ORIGIN);
+        let bearer = format!("Bearer {KEY}");
+        let request = with_header(request, header::AUTHORIZATION, &bearer);
+        let (parts, answer) = self.site.send(request).await;
+        (parts.status.as_u16(), answer)
+    }
+
+    async fn log(&self) -> String {
+        let lines = self.site.app.store.log_for("root", 100).await.unwrap();
+        json!(lines).to_string()
+    }
+}
+
+fn answer_all(listener: UnixListener, answer: impl Fn(&Value) -> Value + Send + Sync + 'static) {
+    let answer = Arc::new(answer);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let answer = answer.clone();
+            tokio::spawn(async move {
+                let mut line = String::new();
+                let mut reader = BufReader::new(&mut stream);
+                reader.read_line(&mut line).await.unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap();
+                if request["target"] == "slow" {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                let text = answer(&request).to_string();
+                let _ = stream.write_all(text.as_bytes()).await;
+            });
+        }
+    });
+}
+
+fn agent(rights: &str, may: &[&str]) -> Value {
+    json!({ "name": "scout", "user": "alex", "rights": rights, "may": may })
+}
+
+fn restart(id: &str, target: &str) -> Value {
+    json!({ "id": id, "op": "container.restart", "target": target, "confirm": true })
+}
+
+#[tokio::test]
+async fn two_clicks_run_one_restart() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    // Two buttons at the same moment, each with an id of its own.
+    let (one, two) = tokio::join!(
+        doing.post(&cookie, "/api/actions", restart("first-click", "slow")),
+        doing.post(&cookie, "/api/actions", restart("second-click", "slow")),
+    );
+    let mut status = [one.0, two.0];
+    status.sort();
+    assert_eq!(status, [200, 409], "{one:?} {two:?}");
+    let refused = if one.0 == 409 { one.1 } else { two.1 };
+    assert_eq!(refused["error"], "slow is just being restarted.");
+    // The same request sent again, as after a lost connection, gives the same answer.
+    let (_, again) = doing
+        .post(&cookie, "/api/actions", restart("click-again", "films"))
+        .await;
+    assert_eq!(again["text"], "films is running.");
+    assert_eq!(again["state"], "running");
+    let repeat = doing
+        .post(&cookie, "/api/actions", restart("click-again", "films"))
+        .await;
+    assert_eq!(repeat, (200, again));
+    assert_eq!(doing.ran(), 2);
+    // An id is for one thing only, and is not guessed by accident.
+    let (status, _) = doing
+        .post(&cookie, "/api/actions", restart("click-again", "slow"))
+        .await;
+    assert_eq!(status, 409);
+    let short = doing
+        .post(&cookie, "/api/actions", restart("short", "slow"))
+        .await;
+    assert_eq!(short.0, 400);
+    assert_eq!(doing.ran(), 2);
+    let log = doing.log().await;
+    assert_eq!(log.matches("container.restart").count(), 2, "{log}");
+    assert!(log.contains("ok, now running"), "{log}");
+}
+
+#[tokio::test]
+async fn what_makes_no_sense_or_was_not_confirmed_does_not_run() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    for (op, target, status, words) in [
+        ("container.restart", "films", 409, "stops for a moment"),
+        ("container.start", "films", 409, "It is running."),
+        ("container.stop", "gone", 404, "There is no container"),
+        ("container.stop", "", 400, "Say which container"),
+        ("server.reboot", "now", 400, "takes no name"),
+        ("server.explode", "", 404, "There is no such action"),
+    ] {
+        let wanted = json!({ "id": "not-confirmed", "op": op, "target": target });
+        let (got, answer) = doing.post(&cookie, "/api/actions", wanted).await;
+        assert_eq!(got, status, "{op} {answer}");
+        assert!(
+            answer["error"].as_str().unwrap().contains(words),
+            "{answer}"
+        );
+        if op == "container.restart" {
+            assert_eq!(answer["needs"], "confirm");
+        }
+    }
+    assert_eq!(doing.ran(), 0);
+    // A timer runs what it starts.
+    let timer = json!({ "id": "run-the-timer", "op": "timer.run", "target": "tidy" });
+    let (_, answer) = doing.post(&cookie, "/api/actions", timer).await;
+    assert_eq!(answer["text"], "tidy was started.");
+    assert_eq!(doing.asked.lock().unwrap()[0]["target"], "clean");
+}
+
+#[tokio::test]
+async fn without_the_log_nothing_runs() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    // A folder in its place, and nothing that was open before.
+    let broken = temp_dir().join("missing");
+    let mut site = doing.site;
+    Arc::get_mut(&mut site.app).unwrap().store = Store::new(&broken);
+    let doing = Doing { site, ..doing };
+    let (status, answer) = doing
+        .post(&cookie, "/api/actions", restart("no-log-at-all", "films"))
+        .await;
+    assert_eq!(status, 503, "{answer}");
+    assert_eq!(doing.ran(), 0);
+}
+
+#[tokio::test]
+async fn a_password_goes_on_with_the_same_click() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    let mut wanted = restart("with-password", "locked");
+    let (status, answer) = doing.post(&cookie, "/api/actions", wanted.clone()).await;
+    assert_eq!((status, &answer["needs"]), (403, &json!("password")));
+    wanted["password"] = "wrong".into();
+    let (status, answer) = doing.post(&cookie, "/api/actions", wanted.clone()).await;
+    assert_eq!((status, &answer["error"]), (403, &json!("Wrong password.")));
+    wanted["password"] = "right".into();
+    let (status, answer) = doing.post(&cookie, "/api/actions", wanted.clone()).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(doing.ran(), 1);
+    let log = doing.log().await;
+    assert_eq!(log.matches("container.restart").count(), 1, "one line only");
+    assert!(!log.contains("right"), "{log}");
+}
+
+#[tokio::test]
+async fn passwords_for_sudo_cannot_be_guessed() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    let mut last = 0;
+    for i in 0..8 {
+        let mut wanted = restart(&format!("guess-number-{i}"), "locked");
+        wanted["password"] = format!("guess {i}").into();
+        last = doing.post(&cookie, "/api/actions", wanted).await.0;
+    }
+    assert_eq!(last, 429);
+    let mut wanted = restart("the-right-one", "locked");
+    wanted["password"] = "right".into();
+    assert_eq!(doing.post(&cookie, "/api/actions", wanted).await.0, 429);
+    assert_eq!(doing.ran(), 0);
+}
+
+#[tokio::test]
+async fn a_password_that_nobody_checked_says_nothing() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    let post = async |target: &str, password: &str, i: usize| {
+        let mut wanted = restart(&format!("{target}-{password}-{i}"), target);
+        wanted["password"] = password.into();
+        doing.post(&cookie, "/api/actions", wanted).await.0
+    };
+    // It neither counts as a wrong one nor wipes out the wrong ones from before.
+    let mut wrong = 0;
+    for i in 0..20 {
+        if post("films", "whatever", i).await == 429 || post("locked", "wrong", i).await == 429 {
+            break;
+        }
+        wrong += 1;
+    }
+    assert!((1..10).contains(&wrong), "{wrong} guesses");
+
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    for i in 0..20 {
+        let mut wanted = restart(&format!("unchecked-{i}"), "films");
+        wanted["password"] = "whatever".into();
+        assert_eq!(doing.post(&cookie, "/api/actions", wanted).await.0, 200);
+    }
+}
+
+#[tokio::test]
+async fn an_action_goes_on_when_the_page_is_left() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    // The page goes away at every moment there is.
+    for i in 0..30 {
+        let wanted = restart(&format!("left-early-{i}"), "films");
+        let sent = doing.post(&cookie, "/api/actions", wanted);
+        let _ = tokio::time::timeout(Duration::from_micros(100 * i), sent).await;
+    }
+    let done = async {
+        loop {
+            let wanted = restart(&format!("last-one-{}", now()), "films");
+            if doing.post(&cookie, "/api/actions", wanted).await.0 == 200 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let done = tokio::time::timeout(Duration::from_secs(10), done).await;
+    assert!(done.is_ok(), "it stayed busy for ever");
+}
+
+#[tokio::test]
+async fn a_person_without_rights_is_refused_by_the_server() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("sam").await;
+    let path = "/api/actions?of=container:films";
+    let (_, offers) = doing.site.send(request("GET", path, &cookie, "")).await;
+    let ready = |offers: &Value| -> Vec<(String, String)> {
+        let text = |one: &Value| one.as_str().unwrap_or_default().to_string();
+        let offers = offers["actions"].as_array().unwrap().iter();
+        offers
+            .map(|one| (text(&one["op"]), text(&one["ready"])))
+            .collect()
+    };
+    assert!(ready(&offers).contains(&("container.stop".into(), "no".into())));
+    assert!(ready(&offers).contains(&("container.start".into(), "later".into())));
+    // A hand-made request gets no further than the person's own rights.
+    let (status, answer) = doing
+        .post(&cookie, "/api/actions", restart("by-hand-made", "films"))
+        .await;
+    assert_eq!(status, 422);
+    assert_eq!(answer["hint"], "permission denied");
+    assert_eq!(doing.ran(), 0);
+
+    let alex = doing.site.cookie("alex").await;
+    let (_, offers) = doing.site.send(request("GET", path, &alex, "")).await;
+    assert!(ready(&offers).contains(&("container.stop".into(), "yes".into())));
+    let path = "/api/actions?of=service:web";
+    let (_, offers) = doing.site.send(request("GET", path, &alex, "")).await;
+    assert!(ready(&offers).contains(&("service.stop".into(), "sudo".into())));
+    for path in ["/api/actions?of=what", "/api/actions?of=pool:tank"] {
+        assert!(
+            doing
+                .site
+                .status("GET", path, &alex)
+                .await
+                .is_client_error()
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_agents_request_does_nothing_until_a_person_allows_it() {
+    let doing = Doing::new(agent("ask", &["container.restart"])).await;
+    let (status, answer) = doing.says("do container.restart films").await;
+    assert_eq!((status, &answer["field"]), (400, &json!("why")));
+    let text = "do container.restart films why=\"it leaks\" confirm=yes";
+    let (status, answer) = doing.says(text).await;
+    assert_eq!(status, 200, "{answer}");
+    let id = answer["request"]["id"].as_str().unwrap().to_string();
+    assert_eq!(answer["request"]["state"], "waiting");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(doing.ran(), 0);
+
+    // A key cannot allow it, and neither can someone else.
+    let path = format!("/api/requests/{id}");
+    let allow = json!({ "allow": true });
+    let bearer = format!("Bearer {KEY}");
+    let with_key = with_header(
+        request("POST", &path, "", &allow.to_string()),
+        header::AUTHORIZATION,
+        &bearer,
+    );
+    assert_eq!(
+        doing.site.send(with_key).await.0.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let sam = doing.site.cookie("sam").await;
+    assert_eq!(doing.post(&sam, &path, allow.clone()).await.0, 404);
+    assert_eq!(doing.ran(), 0);
+
+    let alex = doing.site.cookie("alex").await;
+    let (status, answer) = doing.post(&alex, &path, allow.clone()).await;
+    assert_eq!(
+        (status, &answer["text"]),
+        (200, &json!("films is running."))
+    );
+    assert_eq!(doing.ran(), 1);
+    let (_, answer) = doing.says(&format!("request {id}")).await;
+    assert_eq!(answer["request"]["state"], "done");
+    assert_eq!(answer["request"]["result"], "films is running.");
+    assert_eq!(doing.post(&alex, &path, allow).await.0, 409, "only once");
+    assert_eq!(doing.ran(), 1);
+    let log = doing.log().await;
+    assert!(log.contains("agent scout, allowed"), "{log}");
+}
+
+#[tokio::test]
+async fn a_person_can_decline_and_an_agent_can_take_it_back() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let alex = doing.site.cookie("alex").await;
+    let (_, answer) = doing.says("do container.stop films why=x").await;
+    let id = answer["request"]["id"].as_str().unwrap().to_string();
+    let decline = json!({ "allow": false });
+    let path = format!("/api/requests/{id}");
+    assert_eq!(doing.post(&alex, &path, decline).await.0, 200);
+    let (_, answer) = doing.says("requests").await;
+    assert_eq!(answer["requests"][0]["state"], "declined");
+
+    let (_, answer) = doing.says("do server.shutdown why=x").await;
+    let id = answer["request"]["id"].as_str().unwrap().to_string();
+    let (status, _) = doing.says(&format!("cancel {id}")).await;
+    assert_eq!(status, 200);
+    let path = format!("/api/requests/{id}");
+    let allow = json!({ "allow": true });
+    assert_eq!(doing.post(&alex, &path, allow).await.0, 409);
+    assert_eq!(doing.ran(), 0);
+}
+
+#[tokio::test]
+async fn a_request_that_needs_a_password_waits_for_it() {
+    let doing = Doing::new(agent("change", &["container.restart"])).await;
+    let alex = doing.site.cookie("alex").await;
+    // It may do this alone, but the password can only come from a person.
+    let (_, answer) = doing.says("do container.restart locked why=x").await;
+    let id = answer["request"]["id"].as_str().unwrap().to_string();
+    assert_eq!(doing.asked.lock().unwrap()[0]["alone"], true);
+    let path = format!("/api/requests/{id}");
+    let (status, answer) = doing.post(&alex, &path, json!({ "allow": true })).await;
+    assert_eq!((status, &answer["needs"]), (403, &json!("password")));
+    let allow = json!({ "allow": true, "password": "right" });
+    let (status, answer) = doing.post(&alex, &path, allow).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(doing.ran(), 1);
+    assert_eq!(
+        doing.asked.lock().unwrap().last().unwrap()["alone"],
+        false,
+        "a person allowed it"
+    );
+}
+
+#[tokio::test]
+async fn a_request_waits_on_while_something_is_in_the_way() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let alex = doing.site.cookie("alex").await;
+    let (_, answer) = doing.says("do container.stop slow why=x").await;
+    let id = answer["request"]["id"].as_str().unwrap().to_string();
+    let path = format!("/api/requests/{id}");
+    let allow = json!({ "allow": true });
+    // A person restarts the same container just now, so this cannot run yet.
+    let busy = doing.post(&alex, "/api/actions", restart("in-the-way", "slow"));
+    let early = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        doing.post(&alex, &path, allow.clone()).await
+    };
+    let (busy, early) = tokio::join!(busy, early);
+    assert_eq!((busy.0, early.0), (200, 409), "{early:?}");
+    let (_, answer) = doing.says(&format!("request {id}")).await;
+    assert_eq!(answer["request"]["state"], "waiting");
+    let (status, answer) = doing.post(&alex, &path, allow).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(doing.ran(), 2);
+}
+
+#[tokio::test]
+async fn rights_decide_what_an_agent_does_alone() {
+    let doing = Doing::new(agent("change", &["container.restart"])).await;
+    let (_, answer) = doing.says("do container.restart films").await;
+    assert_eq!(answer["text"], "films is running.");
+    assert_eq!(doing.ran(), 1);
+    // What is not on its list is asked, and turning the server off always is.
+    for text in ["do container.stop films why=x", "do server.reboot why=x"] {
+        let (_, answer) = doing.says(text).await;
+        assert_eq!(answer["request"]["state"], "waiting", "{answer}");
+    }
+    assert_eq!(doing.ran(), 1);
+
+    let looker = Doing::new(agent("look", &["container.restart"])).await;
+    for text in [
+        "do container.restart films why=x",
+        "add-tile overview\ntype: audit",
+        "notify hello",
+    ] {
+        let (status, answer) = looker.says(text).await;
+        assert_eq!(status, 403, "{text}: {answer}");
+    }
+    assert_eq!(looker.says("list containers").await.0, 200);
+}
+
+#[tokio::test]
+async fn a_key_opens_commands_and_nothing_else() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let bearer = format!("Bearer {KEY}");
+    for (method, path) in [
+        ("GET", "/api/dashboards"),
+        ("GET", "/api/log"),
+        ("GET", "/api/sessions"),
+        ("GET", "/api/terminal?columns=80&rows=24"),
+        ("POST", "/api/changes/c1/undo"),
+        ("POST", "/api/logout-all"),
+    ] {
+        let request = with_header(
+            request(method, path, "", ""),
+            header::AUTHORIZATION,
+            &bearer,
+        );
+        let (parts, _) = doing.site.send(request).await;
+        assert_eq!(parts.status, StatusCode::UNAUTHORIZED, "{method} {path}");
+    }
+    let wrong = with_header(
+        request("POST", "/api/commands", "", r#"{"text":"help"}"#),
+        header::AUTHORIZATION,
+        "Bearer mainlib_other",
+    );
+    assert_eq!(
+        doing.site.send(wrong).await.0.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // Another website cannot use the person's cookie here.
+    let cookie = doing.site.cookie("alex").await;
+    let other = with_header(
+        request("POST", "/api/commands", &cookie, r#"{"text":"help"}"#),
+        header::ORIGIN,
+        "https://evil.example",
+    );
+    assert_eq!(doing.site.send(other).await.0.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_key_ends_with_the_right_to_sign_in() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    assert_eq!(doing.says("help").await.0, 200);
+    let known = keys::agent(&doing.site.app, KEY, "x").await.ok().unwrap();
+    assert_eq!(known.uid, 7);
+    assert!(doing.site.app.keys.any_of(7, 15));
+    assert!(!doing.site.app.keys.any_of(8, 15));
+    assert!(
+        doing.site.app.started.lock().unwrap().contains(&7),
+        "its process is ended later"
+    );
+}
+
+#[tokio::test]
+async fn nothing_new_is_open_without_signing_in() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    for (method, path, body) in [
+        ("GET", "/api/actions?of=server", ""),
+        (
+            "POST",
+            "/api/actions",
+            r#"{"id":"12345678","op":"server.reboot","target":"","confirm":true}"#,
+        ),
+        ("POST", "/api/requests/r1", r#"{"allow":true}"#),
+        ("POST", "/api/changes/c1/undo", ""),
+        ("PUT", "/api/editing", r#"{"dashboard":"x"}"#),
+        ("POST", "/api/commands", r#"{"text":"help"}"#),
+        ("GET", "/api/terminal?columns=80&rows=24", ""),
+    ] {
+        let request = request(method, path, "__Host-mainlib=guess", body);
+        let (parts, _) = doing.site.send(request).await;
+        assert_eq!(parts.status, StatusCode::UNAUTHORIZED, "{method} {path}");
+    }
+    assert_eq!(doing.ran(), 0);
+}
+
+#[tokio::test]
+async fn agents_change_dashboards_and_a_person_takes_it_back() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    start_files(&doing.site);
+    let alex = doing.site.cookie("alex").await;
+    let (_, before) = doing.says("yaml overview").await;
+    let (status, added) = doing
+        .says("add-tile overview\ntype: terminal\ncontainer: films\n")
+        .await;
+    assert_eq!(status, 200, "{added}");
+    let (_, tiles) = doing.says("tiles Overview").await;
+    let tile = json!({ "type": "terminal", "container": "films" });
+    assert_eq!(
+        tiles["tiles"].as_array().unwrap().last().unwrap()["tile"],
+        tile
+    );
+
+    // While a person edits, an agent waits.
+    let edits = |dashboard: Value| {
+        let body = json!({ "dashboard": dashboard }).to_string();
+        doing
+            .site
+            .send(request("PUT", "/api/editing", &alex, &body))
+    };
+    edits("overview".into()).await;
+    assert_eq!(doing.says("remove-tile overview 1").await.0, 409);
+    edits(Value::Null).await;
+    let (status, removed) = doing.says("remove-tile overview 1").await;
+    assert_eq!(status, 200, "{removed}");
+
+    let undo = |answer: &Value| format!("/api/changes/{}/undo", answer["change"].as_str().unwrap());
+    let early = doing.post(&alex, &undo(&added), Value::Null).await;
+    assert_eq!(early.0, 409, "a later change is still there: {early:?}");
+    let sam = doing.site.cookie("sam").await;
+    assert_eq!(doing.post(&sam, &undo(&removed), Value::Null).await.0, 404);
+    for change in [&removed, &added] {
+        let (status, answer) = doing.post(&alex, &undo(change), Value::Null).await;
+        assert_eq!(status, 200, "{answer}");
+    }
+    let (_, after) = doing.says("yaml overview").await;
+    assert_eq!(after["yaml"], before["yaml"]);
+    assert_eq!(doing.post(&alex, &undo(&added), Value::Null).await.0, 400);
+}
+
+#[tokio::test]
+async fn tabs_and_the_theme_can_be_put_back() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let home = start_files(&doing.site);
+    let alex = doing.site.cookie("alex").await;
+    doing.says("new-dashboard Films\ntype: audit").await;
+    let tabs = async || {
+        let (_, answer) = doing.says("tabs").await;
+        let list = answer["dashboards"].as_array().unwrap();
+        json!(list.iter().map(|one| &one["id"]).collect::<Vec<_>>())
+    };
+    assert_eq!(tabs().await, json!(["films", "overview"]));
+    let (_, first) = doing.says("move-tab films 2").await;
+    let (_, second) = doing.says("move-tab films 1").await;
+    let undo = |answer: &Value| format!("/api/changes/{}/undo", answer["change"].as_str().unwrap());
+    let early = doing.post(&alex, &undo(&first), Value::Null).await;
+    assert_eq!(early.0, 409, "{early:?}");
+    for (change, order) in [
+        (&second, ["overview", "films"]),
+        (&first, ["films", "overview"]),
+    ] {
+        let (status, answer) = doing.post(&alex, &undo(change), Value::Null).await;
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(tabs().await, json!(order));
+    }
+    let view = doing.site.app.desk.view(7);
+    let said = |i: usize| view["changes"][i]["what"].as_str().unwrap().to_string();
+    assert_eq!(
+        [said(0), said(1)],
+        ["made Films".into(), "moved the tab Films".to_string()]
+    );
+
+    let folder = home.join(".config/mainlib/themes");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("night.yaml"), "name: Night\n").unwrap();
+    let (status, chosen) = doing.says("theme night").await;
+    assert_eq!(status, 200, "{chosen}");
+    let theme = async || {
+        let request = request("GET", "/api/dashboards", &alex, "");
+        let (_, answer) = doing.site.send(request).await;
+        answer["theme"]["id"].clone()
+    };
+    assert_eq!(theme().await, "night");
+    assert_eq!(doing.post(&alex, &undo(&chosen), Value::Null).await.0, 200);
+    assert_eq!(theme().await, Value::Null);
+}
+
+#[tokio::test]
+async fn an_agent_reads_a_log_to_its_end() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let watcher = UnixListener::bind(doing.site.dir.join("watch.sock")).unwrap();
+    let watch = async {
+        let (mut stream, _) = watcher.accept().await.unwrap();
+        let mut asked = String::new();
+        let mut reader = BufReader::new(&mut stream);
+        reader.read_line(&mut asked).await.unwrap();
+        for i in 0..150 {
+            // A slow log is not cut off.
+            if i == 75 {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+            let line = json!({ "at": i, "text": format!("line {i}") });
+            stream
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .unwrap();
+        }
+        asked
+    };
+    let ((status, answer), asked) =
+        tokio::join!(doing.says("logs container films lines=100"), watch);
+    assert_eq!(status, 200, "{answer}");
+    assert!(asked.contains(r#""ends":true"#), "{asked}");
+    let lines = answer["lines"].as_array().unwrap();
+    assert_eq!((lines.len(), &lines[99]["text"]), (100, &json!("line 149")));
+}
+
+#[tokio::test]
+async fn every_command_does_something() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    start_files(&doing.site);
+    let (_, help) = doing.says("help").await;
+    let mut names: Vec<_> = help["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["use"].as_str().unwrap().split(' ').next().unwrap())
+        .collect();
+    for (text, part) in [
+        ("help do", "command"),
+        ("state", "readings"),
+        ("list services", "list"),
+        ("get container films", "actions"),
+        ("history cpu hours=2", "points"),
+        ("actions", "actions"),
+        ("actions service web", "actions"),
+        ("audit lines=5", "lines"),
+        ("tile-types", "types"),
+        ("new-dashboard \"My films\"\ntype: audit", "change"),
+        ("tabs", "dashboards"),
+        ("yaml my-films", "yaml"),
+        ("move-tab my-films 1", "tabs"),
+        (
+            "apply my-films\nname: My films\nlayout: {type: logs}",
+            "change",
+        ),
+        (
+            "add-tile my-films\ntype: actions\nbuttons: [server.reboot]",
+            "change",
+        ),
+        ("remove-tile my-films 1", "change"),
+        ("tiles my-films", "tiles"),
+        ("open my-films", "ok"),
+        ("notify \"All done\"", "ok"),
+        ("theme", "ok"),
+        ("changes", "changes"),
+        ("remove-dashboard my-films", "change"),
+        ("undo c7", "ok"),
+        ("do container.stop films why=x", "request"),
+        ("requests", "requests"),
+    ] {
+        let (status, answer) = doing.says(text).await;
+        let undo = text.starts_with("undo");
+        assert!(status == 200 || undo && status == 404, "{text}: {answer}");
+        assert!(undo || !answer[part].is_null(), "{text}: {answer}");
+        let name = text.split([' ', '\n']).next().unwrap();
+        names.retain(|one| *one != name);
+    }
+    // These two have tests of their own above, and logs needs a journal.
+    assert_eq!(names, ["logs", "request", "cancel"]);
+    let (_, list) = doing.says("actions").await;
+    assert_eq!(list["actions"].as_array().unwrap().len(), OPS.len());
+    let view = doing.site.app.desk.view(7);
+    assert!(view["notes"].to_string().contains("All done"));
+    assert_eq!(doing.says("what").await.0, 404);
+}
+
+#[tokio::test]
+async fn the_command_line_tool_needs_a_key_too() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let path = doing.site.dir.join("commands.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    tokio::spawn(commands::serve_local(doing.site.app.clone(), listener));
+    let ask = async |sent: Value| -> Value {
+        let mut stream = tokio::net::UnixStream::connect(&path).await.unwrap();
+        stream
+            .write_all(format!("{sent}\n").as_bytes())
+            .await
+            .unwrap();
+        let mut answer = String::new();
+        BufReader::new(stream).read_line(&mut answer).await.unwrap();
+        serde_json::from_str(&answer).unwrap()
+    };
+    let good = ask(json!({ "key": KEY, "text": "list containers" })).await;
+    assert_eq!((&good["ok"], &good["count"]), (&json!(true), &json!(3)));
+    let bad = ask(json!({ "key": "mainlib_no", "text": "help" })).await;
+    assert_eq!(bad["ok"], false);
+    // A tool that only looks cannot be used to change something.
+    let text = "do container.stop films why=x";
+    let look = ask(json!({ "key": KEY, "text": text, "look": true })).await;
+    assert_eq!(look["ok"], false, "{look}");
+    assert!(doing.site.app.desk.requests(7, None).is_empty());
+    assert_eq!(ask(json!({ "hello": 1 })).await["ok"], false);
+    // Commands that never come take only so many places.
+    let mut idle = Vec::new();
+    for _ in 0..defaults::COMMANDS_AT_ONCE {
+        idle.push(tokio::net::UnixStream::connect(&path).await.unwrap());
+    }
+    let full = ask(json!({ "key": KEY, "text": "help" })).await;
+    assert!(full["error"].to_string().contains("Too many"), "{full}");
+    drop(idle);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let again = ask(json!({ "key": KEY, "text": "help" })).await;
+    assert_eq!(again["ok"], true, "{again}");
+}
+
+#[tokio::test]
+async fn requests_reach_the_page_at_once() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    let mut socket = stream(&doing.site, &cookie, 0).await;
+    read_until(&mut socket, "\"topic\":\"desk\"").await;
+    doing
+        .says("do container.stop films why=\"to clean up\"")
+        .await;
+    let text = read_until(&mut socket, "to clean up").await;
+    assert!(text.contains("container.stop"));
+}
+
+#[tokio::test]
+async fn a_terminal_is_the_persons_own_and_can_be_switched_off() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    fs::remove_file(doing.site.dir.join("7-act.sock")).unwrap();
+    let path = doing.site.dir.join("7-act.sock");
+    let listener = UnixListener::bind(path).unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut line = String::new();
+        let mut reader = BufReader::new(&mut stream);
+        reader.read_line(&mut line).await.unwrap();
+        assert!(line.contains("\"terminal\"") && line.contains("films"));
+        stream.write_all(b"hello from the shell").await.unwrap();
+    });
+    let address = "/api/terminal?columns=80&rows=24&container=films";
+    let mut socket = live(&doing.site, &cookie, &address["/api/".len()..]).await;
+    read_until(&mut socket, "hello from the shell").await;
+    let bad = "/api/terminal?columns=80&rows=24&container=--all";
+    assert_eq!(
+        doing.site.status("GET", bad, &cookie).await,
+        StatusCode::BAD_REQUEST
+    );
+    let mut log = String::new();
+    for _ in 0..50 {
+        log = doing.log().await;
+        if log.contains("closed") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        log.contains("open a terminal") && log.contains("closed"),
+        "{log}"
+    );
+
+    let other = with_header(
+        request("GET", address, &cookie, ""),
+        header::ORIGIN,
+        "https://evil.example",
+    );
+    let other = with_header(other, header::UPGRADE, "websocket");
+    assert_eq!(doing.site.send(other).await.0.status, StatusCode::FORBIDDEN);
+
+    let off = format!("{SETTINGS}terminal: false\n");
+    let mut site = Site::new();
+    fs::write(site.dir.join("config.yaml"), off).unwrap();
+    let config = LiveConfig::load(&site.dir.join("config.yaml"), &site.dir).unwrap();
+    Arc::get_mut(&mut site.app).unwrap().config = config;
+    let cookie = site.cookie("alex").await;
+    assert_eq!(
+        site.status("GET", address, &cookie).await,
+        StatusCode::FORBIDDEN
+    );
+    let (_, can) = site
+        .send(request("GET", "/api/capabilities", &cookie, ""))
+        .await;
+    assert_eq!(can["terminal"], false);
+}
+
+#[test]
+fn the_stand_in_agent_is_a_real_one() {
+    let agent: Agent = serde_json::from_value(agent("change", &["container.stop"])).unwrap();
+    assert_eq!(agent.name, "scout");
+}

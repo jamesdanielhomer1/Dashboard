@@ -1,6 +1,7 @@
 //! Who may do what. Every decision here is a plain function of its inputs:
 //! no files, no clock, no network. The web service and the root helper both ask here.
 
+pub mod agents;
 mod limiter;
 mod origin;
 
@@ -55,9 +56,27 @@ pub fn may_use_plugin(on: bool, people: &[String], user: &str) -> bool {
     on && may_sign_in(people, user)
 }
 
+/// Whether someone in these groups may read what containers write, which can be private.
+/// These are the people who can ask Docker for it on the server itself.
+pub fn may_read_container_logs(user: &str, groups: &[String]) -> bool {
+    user == "root" || groups.iter().any(|name| name == "docker")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn container_logs_are_for_those_who_can_read_them_anyway() {
+        assert!(may_read_container_logs("root", &[]));
+        assert!(may_read_container_logs("alex", &list(&["alex", "docker"])));
+        assert!(!may_read_container_logs("alex", &list(&["adm", "sudo"])));
+        assert!(!may_read_container_logs(
+            "alex",
+            &list(&["alex", "dockers", "users"])
+        ));
+        assert!(!may_read_container_logs("alex", &[]));
+    }
 
     fn list(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()

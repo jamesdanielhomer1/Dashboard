@@ -7,7 +7,9 @@ import { noRoom } from "./grid.js";
 import * as L from "./layout.js";
 import { pluginTiles } from "./plugins.js";
 import { METRICS } from "./settings.js";
+import { listOf, timersOf } from "./things.js";
 import { titleOf } from "./tiles/frame.js";
+import { logChoice } from "./tiles/logs/tile.js";
 import { yamlBox } from "./yaml.js";
 
 const UNDO_STEPS = 60;
@@ -310,7 +312,7 @@ export function startEditor(dashboard, ctx) {
           body.append(box.el);
           me.refresh();
         } else {
-          const form = tileForm(about, () => L.settingsOf(L.find(now.layout, id)), set);
+          const form = tileForm({ ...about, feed: ctx.feed }, () => L.settingsOf(L.find(now.layout, id)), set);
           me.refresh = form.refresh;
           body.append(form.el);
         }
@@ -418,10 +420,10 @@ function fresh(type) {
   return tile;
 }
 
-const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", max: "End of the scale", warning: "Warning from", critical: "Critical from" };
+const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", max: "End of the scale", warning: "Warning from", critical: "Critical from", source: "Log", show: "Show", container: "Inside the container" };
 
 /** The settings of one tile as a form, made from what the server accepts. */
-function tileForm({ tiles, common, metrics, history: lengths }, get, set) {
+function tileForm({ tiles, common, metrics, history: lengths, actions, feed }, get, set) {
   const el = h("div", { class: "fields" });
   let drawn = "";
 
@@ -481,6 +483,48 @@ function tileForm({ tiles, common, metrics, history: lengths }, get, set) {
       const input = h("select", {}, h("option", { value: "", selected: !value }, "Usual (15 min)"), lengths.map((n) => h("option", { selected: n === value }, n)));
       input.addEventListener("change", () => put(name, input.value || undefined));
       return field(name, input);
+    },
+    show(name, value) {
+      const input = h("select", {}, Object.entries({ containers: "Containers", services: "Services" }).map(([n, words]) => h("option", { value: n, selected: n === value }, words)));
+      input.addEventListener("change", () => put(name, input.value));
+      return field(name, input);
+    },
+    log(name, value = "selected") {
+      const input = logChoice(feed, value);
+      input.addEventListener("change", () => put(name, input.value));
+      return field(name, input);
+    },
+    container(name, value) {
+      const names = listOf(feed, "container").map((one) => one.name);
+      if (value && !names.includes(value)) names.unshift(value);
+      const input = h("select", {}, h("option", { value: "", selected: !value }, "None, a shell on the server"), names.map((n) => h("option", { selected: n === value }, n)));
+      input.addEventListener("change", () => put(name, input.value || undefined));
+      return field(name, input);
+    },
+    buttons(name, value = []) {
+      const targets = { container: () => listOf(feed, "container"), service: () => listOf(feed, "service"), timer: () => timersOf(feed) };
+      const op = h("select", { "aria-label": "Action" }, actions.map(({ name: n, label }) => h("option", { value: n }, n.startsWith("server.") ? label : `${n.split(".")[0]}: ${label.toLowerCase()}`)));
+      const target = h("select", { "aria-label": "Of what" });
+      const fill = () => {
+        const list = targets[op.value.split(".")[0]]?.() ?? [];
+        target.replaceChildren(...list.map((one) => h("option", {}, one.name)));
+        target.hidden = op.value.startsWith("server.");
+      };
+      op.addEventListener("change", fill);
+      fill();
+      const change = (next) => (put(name, next.length ? next : undefined), draw());
+      const add = () => {
+        const one = target.hidden ? op.value : target.value && `${op.value} ${target.value}`;
+        if (one && !value.includes(one)) change([...value, one]);
+      };
+      return h(
+        "fieldset",
+        { class: "field" },
+        h("legend", {}, "Buttons"),
+        value.map((one) => h("div", { class: "check" }, h("span", {}, one), h("button", { class: "button small", type: "button", "aria-label": `Remove ${one}`, onclick: () => change(value.filter((n) => n !== one)) }, "Remove"))),
+        h("div", { class: "pair" }, op, target),
+        h("button", { class: "button", type: "button", onclick: add }, "Add this button"),
+      );
     },
     condition(name, value) {
       const metric = metricList(value?.metric, "Always");

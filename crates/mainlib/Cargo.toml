@@ -14,7 +14,7 @@ rules = { path = "../rules" }
 plugin-kit = { path = "../plugin-kit" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
-nix = { version = "0.32", features = ["fs", "hostname", "socket", "user"] }
+nix = { version = "0.32", features = ["fs", "hostname", "poll", "signal", "socket", "term", "user"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 aws-lc-rs = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
