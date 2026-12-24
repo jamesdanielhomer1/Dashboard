@@ -221,6 +221,11 @@ async fn five_wrong_passwords_lock_that_name_and_address() {
         let (parts, body) = site.login("alex", "wrong").await;
         assert_eq!(parts.status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"], "Wrong name or password.");
+        assert_eq!(
+            body.as_object().unwrap().len(),
+            2,
+            "nothing more than that: {body}"
+        );
     }
     let (parts, body) = site.login("alex", "right").await;
     assert_eq!(parts.status, StatusCode::TOO_MANY_REQUESTS);

@@ -140,10 +140,11 @@ async fn sign_in(
         }
         Ok(Answer::Refused { reason }) => {
             finish(&format!("refused: {reason}")).await;
-            Err(
-                ApiError::new(StatusCode::UNAUTHORIZED, "Wrong name or password.")
-                    .hint("Only Linux users on the allowed list can sign in."),
-            )
+            // One answer for every reason, so nobody learns which names may sign in.
+            Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "Wrong name or password.",
+            ))
         }
         Ok(Answer::SignedIn { user, uid }) => {
             app.by_name.lock().unwrap().succeeded(&name_key);
