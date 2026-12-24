@@ -262,6 +262,28 @@ mod tests {
     }
 
     #[test]
+    fn what_a_person_wrote_between_models_stays() {
+        let file = files().settings;
+        let text = "version: 1\nmodels:\n  - name: a\n    url: http://localhost:1\n  # Mine";
+        write(&file, text).unwrap();
+        add(&file, &model("b", "http://localhost:2")).unwrap();
+        remove(&file, "a").unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(
+            text.starts_with("version: 1\nmodels:\n  # Mine\n  - name: \"b\"\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_name_has_a_length_that_fits() {
+        let long = |length: usize| check(&model(&"n".repeat(length), "http://localhost:1"));
+        assert_eq!(long(100), Ok(()));
+        assert!(long(101).is_err());
+        assert!(check(&model("-x", "http://localhost:1")).is_err());
+    }
+
+    #[test]
     fn a_file_in_another_style_is_not_damaged() {
         let file = files().settings;
         let text = "version: 1\nmodels: [{name: a, url: 'http://localhost:1'}]\n";
@@ -298,6 +320,7 @@ mod tests {
             "http://127.0.0.1:11434"
         );
         assert_eq!(at("http://[::1]:80").unwrap(), "http://[::1]:80");
+        assert_eq!(at("http://[::1]").unwrap(), "http://[::1]:80");
         assert_eq!(
             at("https://192.168.1.5").unwrap(),
             "https://192.168.1.5:443"

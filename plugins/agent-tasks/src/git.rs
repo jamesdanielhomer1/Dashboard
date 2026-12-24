@@ -389,6 +389,8 @@ pub mod tests {
 
         let first = commit(&tree, "Change it", "A note").unwrap();
         assert_ne!(first, start);
+        let said = one_line(&tree, &["log", "-1", "--format=%s: %b"]).unwrap();
+        assert_eq!(said, "Change it: A note");
         assert_eq!(commit(&tree, "Nothing", "").unwrap(), first);
         fs::write(tree.join("later"), "z\n").unwrap();
         assert_eq!(changes(&tree, &start, Some(&first)).unwrap(), both);
@@ -469,6 +471,23 @@ pub mod tests {
                 .contains("no lines")
         );
         assert_eq!(diff(&repo, &start, None, "src/a.txt").unwrap(), "");
+    }
+
+    #[test]
+    fn each_kind_of_rules_is_noticed_alone() {
+        for name in [
+            "CLAUDE.md",
+            "CLAUDE.local.md",
+            ".claude/CLAUDE.md",
+            ".claude/rules",
+            ".claude/skills",
+            ".claude/agents",
+            ".claude/commands",
+        ] {
+            let dir = temp_dir();
+            fs::create_dir_all(dir.join(name)).unwrap();
+            assert_eq!(own_rules(&dir).len(), 1, "{name}");
+        }
     }
 
     #[test]

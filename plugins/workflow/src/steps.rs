@@ -17,7 +17,7 @@ use std::{
 use mainlib::dashboards::files::version;
 use nix::{
     sys::signal::{Signal, killpg},
-    unistd::{Pid, Uid},
+    unistd::Pid,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -146,15 +146,9 @@ impl Server {
         env::split_paths(&self.path).any(|folder| folder.join(name).is_file())
     }
 
-    /// A program that also finds the person's own services. A plugin is started by the whole
-    /// server, which does not say where they are.
     fn start(&self, name: impl AsRef<OsStr>) -> Command {
         let mut command = Command::new(name);
         command.env("PATH", &self.path);
-        let place = format!("/run/user/{}", Uid::current());
-        if env::var_os("XDG_RUNTIME_DIR").is_none() && Path::new(&place).is_dir() {
-            command.env("XDG_RUNTIME_DIR", place);
-        }
         command
     }
 
@@ -776,17 +770,6 @@ mod tests {
         let refused = "Failed to restart web.service: Interactive authentication required.";
         assert!(not_allowed("web", refused.into()).contains("may not restart web"));
         assert_eq!(not_allowed("web", "it broke".into()), "it broke");
-    }
-
-    #[test]
-    fn programs_find_the_persons_own_services() {
-        let place = format!("/run/user/{}", Uid::current());
-        let given = Server::new(&temp_dir())
-            .start("sh")
-            .get_envs()
-            .any(|(name, value)| name == "XDG_RUNTIME_DIR" && value == Some(place.as_ref()));
-        let there = Path::new(&place).is_dir() && env::var_os("XDG_RUNTIME_DIR").is_none();
-        assert_eq!(given, there);
     }
 
     /// A server with stand-ins for these programs. They write down how they were called.

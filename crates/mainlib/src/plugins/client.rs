@@ -69,3 +69,52 @@ impl EventLines {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use tokio::net::UnixListener;
+
+    use super::*;
+
+    /// A program that reads one line and answers with this text.
+    fn says(name: &str, text: &'static str) -> PathBuf {
+        let file = crate::testing::temp_dir().join(name);
+        let listener = UnixListener::bind(&file).unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            stream.read_line(&mut String::new()).await.unwrap();
+            stream.write_all(text.as_bytes()).await.unwrap();
+        });
+        file
+    }
+
+    #[tokio::test]
+    async fn only_an_answer_with_ok_counts() {
+        let second = Duration::from_secs(1);
+        for (name, text, wanted) in [
+            ("good", r#"{"ok":false,"a":1}"#, None),
+            ("list", "[1]", Some("odd")),
+            ("words", r#"{"ok":"yes"}"#, Some("odd")),
+            ("half", r#"{"ok":tr"#, Some("did not answer")),
+        ] {
+            let file = says(name, text);
+            let answer = ask(&file, Caller::person("alex"), json!({}), second).await;
+            match wanted {
+                None => assert_eq!(answer.unwrap()["a"], 1),
+                Some(words) => assert!(answer.unwrap_err().contains(words), "{name}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn events_come_line_by_line_without_the_empty_ones() {
+        let file = says("events", "\n{\"id\":1}\n\n\n{\"id\":2}\n{\"id\":");
+        let mut events = events(&file, Caller::person("alex"), 0).await.unwrap();
+        assert_eq!(events.next().await.as_deref(), Some("{\"id\":1}\n"));
+        assert_eq!(events.next().await.as_deref(), Some("{\"id\":2}\n"));
+        assert_eq!(events.next().await, None, "half a line is not an event");
+    }
+}

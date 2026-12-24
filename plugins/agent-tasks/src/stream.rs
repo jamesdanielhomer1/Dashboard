@@ -344,6 +344,28 @@ mod tests {
     }
 
     #[test]
+    fn each_tool_has_words_of_its_own() {
+        let input = json!({ "notebook_path": "/app/a.ipynb", "pattern": "door", "query": "keys",
+            "url": "https://example.org", "description": "tests" });
+        for (name, words) in [
+            ("NotebookEdit", "Edited a.ipynb"),
+            ("Glob", "Looked for door"),
+            ("Grep", "Searched for door"),
+            ("WebSearch", "Searched the web for keys"),
+            ("WebFetch", "Read https://example.org"),
+            ("Task", "A helper worked on tests"),
+            ("Agent", "A helper worked on tests"),
+            ("mcp__db__query", "Used query"),
+        ] {
+            assert_eq!(in_words(name, &input, "/app").1, words);
+        }
+        assert_eq!(
+            in_words("AskUserQuestion", &input, "/app").1.trim(),
+            "Asked you"
+        );
+    }
+
+    #[test]
     fn a_wish_shows_the_exact_command_or_change() {
         let (title, detail, always) = wish(
             "Bash",

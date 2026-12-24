@@ -40,6 +40,11 @@ pub const MOST_STEPS: usize = 60;
 pub const MOST_AGENTS: usize = 40;
 /// Lines of one file's changes that the page gets.
 pub const DIFF_LINES: usize = 3000;
+/// A new local model may take this long for its trial: it has to be loaded first.
+pub const TRY_FOR: Duration = Duration::from_secs(600);
+/// One answer of a local model may take an hour, in milliseconds. The time limit of the
+/// message still counts.
+pub const SLOW_ANSWER_MS: &str = "3600000";
 /// The changed files are looked up at most this often while an agent works.
 pub const LOOK_EVERY: Duration = Duration::from_secs(2);
 

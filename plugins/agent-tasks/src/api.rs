@@ -443,3 +443,80 @@ fn choice(now: Option<&Choice>, f: &Fields, model: String) -> Choice {
         model,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::record::{Agent, Ask, Level, Question, tests::agent};
+
+    #[test]
+    fn one_line_says_how_an_agent_is_doing() {
+        let is = |change: &dyn Fn(&mut Agent)| {
+            let mut agent = agent();
+            agent.doing = "Reading a.rs".into();
+            agent.summary = "All good".into();
+            agent.log(1, Level::Error, "It broke");
+            change(&mut agent);
+            says(&agent)
+        };
+        assert_eq!(is(&|a| a.status = Status::Running), "Reading a.rs");
+        let in_step = is(&|a| {
+            a.status = Status::Running;
+            a.add_step("Look around", "", From::Agent, None).unwrap();
+            a.steps[0].status = StepStatus::Running;
+        });
+        assert_eq!(in_step, "Look around. Reading a.rs");
+        assert_eq!(is(&|a| a.status = Status::Done), "All good");
+        assert_eq!(is(&|a| a.status = Status::Paused), "Paused");
+        assert_eq!(is(&|a| a.status = Status::Failed), "It broke");
+        assert!(is(&|a| a.status = Status::Ready).starts_with("Ready"));
+
+        let asks = |need: Need| {
+            is(&|a| {
+                a.asks.push(Ask {
+                    id: "q1".into(),
+                    t: 1,
+                    need: need.clone(),
+                    tool: "Bash".into(),
+                    input: json!({}),
+                    parked: false,
+                })
+            })
+        };
+        let question = |text: &str, answer: Option<&str>| Question {
+            text: text.into(),
+            header: String::new(),
+            options: Vec::new(),
+            several: false,
+            answer: answer.map(String::from),
+        };
+        let two = vec![question("First?", Some("yes")), question("Second?", None)];
+        assert_eq!(asks(Need::Questions(two)), "Second?");
+        let permission = Need::Permission {
+            title: "Run the tests".into(),
+            detail: String::new(),
+            always: String::new(),
+        };
+        assert_eq!(asks(permission), "Asks to: Run the tests");
+    }
+
+    #[test]
+    fn another_model_starts_with_its_own_effort() {
+        let now = Choice {
+            model: "claude-opus-5-6".into(),
+            effort: "max".into(),
+            thinking: false,
+        };
+        let same = choice(Some(&now), &Fields::default(), now.model.clone());
+        assert_eq!(same, now);
+        let other = choice(Some(&now), &Fields::default(), "claude-fable-5-2".into());
+        assert_eq!((other.effort.as_str(), other.thinking), ("high", false));
+        let wanted = Fields {
+            effort: Some("low".into()),
+            thinking: Some(true),
+            ..Fields::default()
+        };
+        let chosen = choice(Some(&now), &wanted, now.model.clone());
+        assert_eq!((chosen.effort.as_str(), chosen.thinking), ("low", true));
+    }
+}

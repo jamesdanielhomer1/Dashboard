@@ -15,11 +15,18 @@ use crate::{
     files::Files,
     local::{self, Local},
     record::Choice,
-    settings::ABOUT_THE_PAGE,
+    settings::{ABOUT_THE_PAGE, SLOW_ANSWER_MS},
 };
 
 /// The name of our own tools in Claude's program.
 pub const TOOLS: &str = "mcp__dashboard__";
+/// How long Claude's program waits for a model to start answering, and to go on.
+const SLOW_ANSWERS: [&str; 4] = [
+    "API_TIMEOUT_MS",
+    "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS",
+    "CLAUDE_STREAM_IDLE_TIMEOUT_MS",
+    "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS",
+];
 pub const INSTALL: &str = "https://code.claude.com/docs/en/setup";
 
 /// The folders with programs that the person has when they sign in in a terminal. A service
@@ -140,6 +147,12 @@ pub fn output_args() -> Vec<String> {
     args.map(String::from).to_vec()
 }
 
+/// What the program must not take over from this one: other accounts, and systemd's sockets.
+fn stays_out(variable: &str) -> bool {
+    let starts = ["CLAUDE", "ANTHROPIC", "LISTEN_"];
+    starts.iter().any(|start| variable.starts_with(start))
+}
+
 /// Claude's program with a clean environment and the right account: the person's key, or
 /// their own server for a local model.
 pub fn command(
@@ -151,11 +164,7 @@ pub fn command(
 ) -> Result<Command, String> {
     let mut command = Command::new(program);
     for (name, _) in env::vars_os() {
-        let text = name.to_string_lossy();
-        if text.starts_with("CLAUDE")
-            || text.starts_with("ANTHROPIC")
-            || text.starts_with("LISTEN_")
-        {
+        if stays_out(&name.to_string_lossy()) {
             command.env_remove(&name);
         }
     }
@@ -179,6 +188,10 @@ pub fn command(
             .env("ANTHROPIC_DEFAULT_HAIKU_MODEL", name)
             .env("ANTHROPIC_DEFAULT_SONNET_MODEL", name)
             .env("ANTHROPIC_DEFAULT_OPUS_MODEL", name);
+        // Without a graphics card, a model can take many minutes to read the instructions
+        for name in SLOW_ANSWERS {
+            command.env(name, SLOW_ANSWER_MS);
+        }
         if !(model.think && with.thinking) {
             command.env("MAX_THINKING_TOKENS", "0");
         }
@@ -272,6 +285,10 @@ mod tests {
             set(&local, "ANTHROPIC_BASE_URL").unwrap(),
             "http://127.0.0.1:11434"
         );
+        for name in SLOW_ANSWERS {
+            assert_eq!(set(&local, name).as_deref(), Some(SLOW_ANSWER_MS));
+            assert_eq!(set(&claude, name), None);
+        }
         assert_eq!(set(&local, "MAX_THINKING_TOKENS"), None);
         with.thinking = false;
         let quiet = make(&with, std::slice::from_ref(&model)).unwrap();
@@ -299,5 +316,13 @@ mod tests {
         fs::set_permissions(dir.join("b/claude"), fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(find(&path), Some(dir.join("b/claude")));
         assert!(persons_path(Path::new("/home/alex")).ends_with("/home/alex/.local/bin"));
+    }
+
+    #[test]
+    fn other_accounts_stay_out() {
+        for name in ["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "LISTEN_FDS"] {
+            assert!(stays_out(name), "{name}");
+        }
+        assert!(!stays_out("LANG") && !stays_out("MY_CLAUDE"));
     }
 }
