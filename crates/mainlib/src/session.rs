@@ -9,7 +9,7 @@ use std::{
         unix::net::{UnixListener, UnixStream},
     },
     panic::{AssertUnwindSafe, catch_unwind},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Arc,
     thread,
@@ -201,6 +201,12 @@ pub fn serve(listener: &UnixListener, files: &Files) -> io::Result<()> {
 fn follow(log: &Log, ends: bool, stream: &UnixStream) {
     let mut args = log.journal().unwrap_or_default();
     args.retain(|arg| !ends || arg != "--follow");
+    if logs::is_kept_out(&logs::JOURNALS.map(Path::new)) {
+        args.push("--quiet".into()); // Else it may say the same once more
+        let mut text = serde_json::to_vec(&Line::note(logs::ONLY_YOURS)).unwrap_or_default();
+        text.push(b'\n');
+        let _ = (&*stream).write_all(&text);
+    }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let one_service = matches!(log, Log::Service(_) | Log::Kernel);
     relay(command::command("journalctl", &args), one_service, stream);

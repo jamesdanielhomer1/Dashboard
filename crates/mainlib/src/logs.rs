@@ -1,5 +1,7 @@
 //! Lines of a log, in one shape whether they come from the journal or from a container.
 
+use std::{fs, io, path::Path};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -109,14 +111,30 @@ pub fn clean(text: &str) -> String {
     out
 }
 
+pub const ONLY_YOURS: &str = "You only see your own lines. To see all of them, an administrator can add you to the group systemd-journal; then sign in again.";
+
+/// Where the journal is, on disk or until the next start.
+pub const JOURNALS: [&str; 2] = ["/var/log/journal", "/run/log/journal"];
+
+/// Whether this program may not read the journal of the system. `journalctl` does not always
+/// say so: systemd 262 is silent when the person has lines of their own.
+pub fn is_kept_out(journals: &[&Path]) -> bool {
+    let denied = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
+    journals.iter().any(|journal| match fs::read_dir(journal) {
+        Ok(folder) => folder.flatten().any(|folder| {
+            let file = fs::File::open(folder.path().join("system.journal"));
+            file.is_err_and(|e| denied(&e))
+        }),
+        Err(error) => denied(&error),
+    })
+}
+
 /// What `journalctl` says beside the lines, in words that help. Nothing if it only explains
 /// what was said before.
 pub fn journal_note(text: &str) -> Option<&str> {
     let text = text.trim();
     if text.contains("not seeing messages") || text.contains("insufficient permissions") {
-        return Some(
-            "You only see your own lines. To see all of them, an administrator can add you to the group systemd-journal; then sign in again.",
-        );
+        return Some(ONLY_YOURS);
     }
     let known = ["Users in", "Pass -q", "groups can"];
     (!text.is_empty() && !known.iter().any(|start| text.starts_with(start))).then_some(text)
@@ -197,6 +215,33 @@ mod tests {
         );
         assert_eq!(clean("  kept"), "  kept");
         assert_eq!(clean("\u{1b}["), "");
+    }
+
+    #[test]
+    fn it_is_known_who_may_not_read_the_journal() {
+        use std::os::unix::fs::PermissionsExt;
+        let name = format!("mainlib-journal-{}", std::process::id());
+        let journal = std::env::temp_dir().join(name);
+        assert!(!is_kept_out(&[&journal]), "there is no journal");
+        fs::create_dir_all(journal.join("machine")).unwrap();
+        assert!(!is_kept_out(&[&journal]), "it is empty");
+        let file = journal.join("machine/system.journal");
+        fs::write(&file, "").unwrap();
+        assert!(!is_kept_out(&[&journal]));
+        // Nothing is closed to root
+        if !nix::unistd::geteuid().is_root() {
+            let close = |path: &Path| {
+                fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+            };
+            close(&file);
+            assert!(is_kept_out(&[&journal]));
+            fs::remove_file(&file).unwrap();
+            assert!(!is_kept_out(&[&journal]));
+            close(&journal);
+            assert!(is_kept_out(&[Path::new("/no/such"), &journal]));
+            fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        fs::remove_dir_all(&journal).unwrap();
     }
 
     #[test]
