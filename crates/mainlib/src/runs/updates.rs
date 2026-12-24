@@ -393,6 +393,29 @@ mod tests {
     }
 
     #[test]
+    fn a_server_is_known_by_its_files_and_gets_its_own_commands() {
+        let known = |file: &str| {
+            let found = ALL.iter().find(|one| one.installed()[0] == file).unwrap();
+            let marks = found.marks_security();
+            (found.name(), found.install(), found.refresh(), marks)
+        };
+        let apt = ("apt", "sudo apt upgrade", "sudo apt update", true);
+        assert_eq!(known("var/lib/dpkg/status"), apt);
+        let dnf = ("dnf", "sudo dnf upgrade", "sudo dnf makecache", true);
+        assert_eq!(known("usr/bin/dnf"), dnf);
+        let both = "sudo pacman -Syu";
+        assert_eq!(known("var/lib/pacman/local"), ("pacman", both, both, false));
+        // Where each keeps the lists it fetched
+        let lists = ALL.map(|one| one.lists()[0]);
+        let good = [
+            "var/lib/apt/lists",
+            "var/cache/libdnf5",
+            "var/lib/pacman/sync",
+        ];
+        assert_eq!(lists, good);
+    }
+
+    #[test]
     fn empty_notes_are_no_notes() {
         assert_eq!(tidy(" \n".into()), None);
         assert_eq!(tidy("\nFixes a crash.\n".into()).unwrap(), "Fixes a crash.");
