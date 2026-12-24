@@ -9,10 +9,15 @@ import { HISTORY, KEPT_HERE, METRICS } from "../../settings.js";
 const COLOURS = ["--line1", "--line2", "--line3"];
 const MINUTE = 60_000;
 
+/** Percentages and degrees share a scale up to 100. Everything else has its own. */
+const kindOf = (name) => ({ "%": "share", "°C": "share" })[METRICS[name].unit] ?? METRICS[name].unit;
+
 export default {
+  title: ({ metrics }) => metrics.map((name) => METRICS[name].name).join(", "),
+  least: [270, 215],
   metrics: ({ metrics }) => metrics,
 
-  create(body, { metrics, history }, { feed }) {
+  create(body, { metrics, history = "15 min" }, { feed }) {
     const names = metrics.filter((name) => feed.source(name).state !== "absent");
     let length = HISTORY[history];
     let cursor = null;
@@ -23,8 +28,11 @@ export default {
     let stopped = false;
 
     const values = names.map(() => h("b"));
+    const kind = kindOf(names[0]);
+    // Lines of another kind get a scale of their own, so the numbers beside the plot are not theirs.
+    const mixed = names.some((name) => kindOf(name) !== kind);
     const legend = names.map((name, i) =>
-      h("span", {}, h("i", { class: `key${i + 1}` }), METRICS[name].name, " ", values[i]),
+      h("span", {}, h("i", { class: `key${i + 1}` }), METRICS[name].name, " ", values[i], mixed && i === 0 ? " (scale)" : ""),
     );
     const choice = h(
       "select",
@@ -106,11 +114,20 @@ export default {
       const style = getComputedStyle(body);
       const colour = (name) => style.getPropertyValue(name).trim();
       const series = names.map((name, i) => ({ colour: colour(COLOURS[i]), points: pointsOf(name, from) }));
-      const rates = METRICS[names[0]].unit === "B/s";
-      const highest = Math.max(0, ...series.flatMap((s) => s.points.map((p) => p[1] ?? 0)));
-      const top = rates ? niceTop(Math.max(1000, highest * 1.05)) : 100;
+      const topOf = (wanted) => {
+        if (wanted === "share") return 100;
+        const highest = Math.max(0, ...series.flatMap((s, i) => (kindOf(names[i]) === wanted ? s.points.map((p) => p[1] ?? 0) : [])));
+        return niceTop(Math.max(wanted === "B/s" ? 1000 : 1, highest * 1.05));
+      };
+      const rates = kind === "B/s";
+      const top = topOf(kind);
+      const lines = series.map(({ colour, points }, i) => {
+        if (kindOf(names[i]) === kind) return { colour, points };
+        const own = topOf(kindOf(names[i]));
+        return { colour, points: points.map(([at, value]) => [at, value === null ? null : (value / own) * top]) };
+      });
       draw(canvas, {
-        series,
+        series: lines,
         from,
         to,
         top,

@@ -3,10 +3,12 @@
 pub mod assets;
 pub mod cert;
 pub mod config;
+pub mod dashboards;
 pub mod defaults;
 pub mod helper;
 pub mod hub;
 mod pam;
+pub mod session;
 pub mod sessions;
 pub mod sources;
 pub mod store;

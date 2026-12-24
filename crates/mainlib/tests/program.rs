@@ -4,7 +4,10 @@ use std::{
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::OwnedFd,
+        unix::net::{UnixListener, UnixStream},
+    },
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     thread,
@@ -129,4 +132,45 @@ fn the_web_service_opens_its_address_as_soon_as_it_is_free() {
     let mut stderr = web.0.stderr.take().unwrap();
     stderr.read_to_string(&mut said).unwrap();
     assert!(said.contains("trying again"), "{said}");
+}
+
+#[test]
+fn the_session_process_answers_until_it_is_stopped() {
+    let dir = Folder::new("session");
+    let socket = dir.0.join("me.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut command = program(&dir.0, &["session"]);
+    let mut session = Running(command.stdin(OwnedFd::from(listener)).spawn().unwrap());
+    let ask = |line: &str| {
+        let mut stream = UnixStream::connect(&socket).unwrap();
+        stream.write_all(line.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    };
+    // Only requests that leave the files of whoever runs this test alone.
+    let check = r#"{"request":"check","kind":"themes","text":"name: Sea"}"#;
+    for _ in 0..2 {
+        assert_eq!(ask(&format!("{check}\n")), r#"{"Ok":{"name":"Sea"}}"#);
+        assert!(ask("nonsense\n").contains("could not read the request"));
+    }
+    assert!(session.0.try_wait().unwrap().is_none(), "it ended early");
+}
+
+#[test]
+fn dashboard_files_can_be_checked_by_hand() {
+    let dir = Folder::new("files");
+    let file = dir.0.join("a.yaml");
+    fs::write(&file, "name: A\nlayout: {type: audit}\n").unwrap();
+    let path = file.to_str().unwrap();
+    assert!(run(&dir.0, &["check-dashboard", path]).status.success());
+    fs::write(&file, "name: A\nlayout: {type: graph}\n").unwrap();
+    let out = run(&dir.0, &["check-dashboard", path]);
+    assert!(!out.status.success());
+    assert!(text(&out.stderr).contains("a.yaml: Line 2: type"));
+    assert!(!run(&dir.0, &["check-dashboard"]).status.success());
+    for (command, title) in [("schema", "Dashboard"), ("theme-schema", "Theme")] {
+        let schema = text(&run(&dir.0, &[command]).stdout);
+        assert!(schema.contains(&format!("\"title\": \"{title}\"")));
+    }
 }

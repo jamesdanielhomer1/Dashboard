@@ -7,6 +7,8 @@ pub const TLS_DIR: &str = "/etc/mainlib/tls";
 pub const DATA_DIR: &str = "/var/lib/mainlib";
 pub const HELPER_DATA_DIR: &str = "/var/lib/mainlib-helper";
 pub const HELPER_SOCKET: &str = "/run/mainlib-helper.sock";
+/// One socket for each person who is signed in.
+pub const SESSION_FOLDER: &str = "/run/mainlib-session";
 /// The Linux user the web service runs as, and the PAM service name.
 pub const SERVICE_NAME: &str = "mainlib";
 
@@ -32,6 +34,11 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SIGN_INS_AT_ONCE: usize = 8;
 
 pub const MAX_REQUEST: usize = 16 * 1024;
+/// A dashboard as text and as a layout, and room to spare.
+pub const MAX_FILE_REQUEST: usize = 1024 * 1024;
+pub const SESSION_ANSWER_TIME: Duration = Duration::from_secs(10);
+/// A session process with nothing to do ends after this. The next request starts it again.
+pub const SESSION_IDLE_TIME: Duration = Duration::from_secs(300);
 /// How long a new or idle connection may stay open without sending a request.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);

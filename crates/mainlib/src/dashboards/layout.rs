@@ -1,0 +1,630 @@
+//! What a dashboard file may contain. The tables here are the only list of tile types and
+//! their settings on the server: the check, the forms on the page and the published schema
+//! all use them.
+
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use super::yaml::{Data, Item, Key, Mistake};
+use crate::sources::METRICS;
+
+/// What a setting accepts.
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Accepts {
+    Text,
+    Number,
+    Metric,
+    /// A list of metrics, as many as a chart has colours for.
+    Metrics,
+    History,
+    Condition,
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub struct Setting {
+    pub name: &'static str,
+    pub accepts: Accepts,
+    pub required: bool,
+}
+
+const fn setting(name: &'static str, accepts: Accepts) -> Setting {
+    Setting {
+        name,
+        accepts,
+        required: false,
+    }
+}
+
+const fn required(name: &'static str, accepts: Accepts) -> Setting {
+    Setting {
+        name,
+        accepts,
+        required: true,
+    }
+}
+
+#[derive(Serialize)]
+pub struct TileType {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub about: &'static str,
+    /// Its own settings. Every type also has those in `COMMON`.
+    pub settings: &'static [Setting],
+}
+
+/// To add a tile type, add it here and give it a folder in `web/tiles/`.
+pub const TILE_TYPES: [TileType; 5] = [
+    TileType {
+        name: "stat",
+        label: "Number",
+        about: "One reading as a large number with a scale",
+        settings: &[
+            required("metric", Accepts::Metric),
+            setting("max", Accepts::Number),
+            setting("warning", Accepts::Number),
+            setting("critical", Accepts::Number),
+        ],
+    },
+    TileType {
+        name: "chart",
+        label: "Chart",
+        about: "Up to three readings over time",
+        settings: &[
+            required("metrics", Accepts::Metrics),
+            setting("history", Accepts::History),
+        ],
+    },
+    TileType {
+        name: "system",
+        label: "System",
+        about: "Facts about this server",
+        settings: &[],
+    },
+    TileType {
+        name: "filesystems",
+        label: "File systems",
+        about: "Free space on each file system",
+        settings: &[],
+    },
+    TileType {
+        name: "audit",
+        label: "Action log",
+        about: "Who did what, and when",
+        settings: &[],
+    },
+];
+
+pub const COMMON: [Setting; 2] = [
+    setting("title", Accepts::Text),
+    setting("only_when", Accepts::Condition),
+];
+
+/// The page knows how long each one is.
+pub const HISTORY: [&str; 5] = ["5 min", "15 min", "1 hour", "6 hours", "24 hours"];
+
+pub const LISTS: [&str; 3] = ["columns", "rows", "tabs"];
+const MOST_METRICS: usize = 3;
+const DEEPEST: usize = 12;
+const MOST_PARTS: usize = 300;
+const LONGEST_NAME: usize = 40;
+const LONGEST_TITLE: usize = 60;
+
+/// One part of a layout: a tile, or a list of parts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Node {
+    /// Settings by name, with `size` and without the list.
+    pub settings: Map<String, Value>,
+    /// `columns`, `rows` or `tabs` with its parts. Nothing for a tile.
+    pub list: Option<(&'static str, Vec<Node>)>,
+    /// In a file: its number, counted from the top. From the page: the number of the part it
+    /// was before, so that its comments can stay with it.
+    pub from: Option<usize>,
+    /// Where it starts in the file.
+    pub line: usize,
+    pub column: usize,
+    /// Where the name of its list is.
+    pub list_line: usize,
+    pub list_column: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dashboard {
+    pub name: String,
+    /// Nothing for an empty dashboard.
+    pub layout: Option<Node>,
+}
+
+impl Node {
+    pub fn parts(&self) -> &[Node] {
+        self.list.as_ref().map_or(&[], |(_, parts)| parts)
+    }
+
+    pub fn to_json(&self) -> Value {
+        let mut map = self.settings.clone();
+        if let Some((name, parts)) = &self.list {
+            let parts = parts.iter().map(Self::to_json).collect();
+            map.insert(name.to_string(), Value::Array(parts));
+        }
+        if let Some(from) = self.from {
+            map.insert("from".into(), from.into());
+        }
+        Value::Object(map)
+    }
+
+    /// Whether both mean the same, wherever they came from.
+    pub fn same(&self, other: &Self) -> bool {
+        self.settings == other.settings
+            && self.list.as_ref().map(|l| l.0) == other.list.as_ref().map(|l| l.0)
+            && self.parts().len() == other.parts().len()
+            && self
+                .parts()
+                .iter()
+                .zip(other.parts())
+                .all(|(a, b)| a.same(b))
+    }
+}
+
+/// Checks a whole file.
+pub fn check(item: &Item) -> Result<Dashboard, Mistake> {
+    const SHAPE: &str = "a dashboard has a name and a layout";
+    let Data::Map(entries) = &item.data else {
+        return Err(Mistake::new(item.line, SHAPE));
+    };
+    let mut name = None;
+    let mut layout = None;
+    for (key, value) in entries {
+        match key.name.as_str() {
+            "version" if plain(value) == Some(&json!(1)) => {}
+            "version" => return Err(Mistake::new(value.line, "version: use 1")),
+            "name" => name = Some(text(key, value, LONGEST_NAME)?),
+            "layout" => layout = Some(value),
+            other => {
+                let words = format!("\"{other}\" does not belong here; {SHAPE}");
+                return Err(Mistake::new(key.line, words));
+            }
+        }
+    }
+    let (Some(name), Some(layout)) = (name, layout) else {
+        return Err(Mistake::new(item.line, SHAPE));
+    };
+    if name.trim().is_empty() {
+        return Err(Mistake::new(item.line, "name: give the dashboard a name"));
+    }
+    let layout = layout_of(layout)?;
+    Ok(Dashboard { name, layout })
+}
+
+/// Checks a layout alone. Its parts are numbered in the order of the file.
+pub fn layout_of(item: &Item) -> Result<Option<Node>, Mistake> {
+    if item.is_empty() {
+        return Ok(None);
+    }
+    part(item, 0, &mut 0).map(Some)
+}
+
+fn plain(item: &Item) -> Option<&Value> {
+    match &item.data {
+        Data::Plain(value) => Some(value),
+        _ => None,
+    }
+}
+
+fn text(key: &Key, item: &Item, longest: usize) -> Result<String, Mistake> {
+    let text = match plain(item) {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => {
+            let words = format!("{} must be text; put it in quotes", key.name);
+            return Err(Mistake::new(item.line, words));
+        }
+    };
+    if text.chars().count() > longest || text.chars().any(char::is_control) {
+        let words = format!("{}: use one line of at most {longest} letters", key.name);
+        return Err(Mistake::new(item.line, words));
+    }
+    Ok(text)
+}
+
+fn number(key: &Key, item: &Item) -> Result<Value, Mistake> {
+    match plain(item).and_then(Value::as_f64) {
+        // Whole numbers look the same with and without a point, so they are kept as one kind.
+        Some(n) if n.fract() == 0.0 && n.abs() < 1e15 => Ok(json!(n as i64)),
+        Some(n) => Ok(json!(n)),
+        None => Err(Mistake::new(
+            item.line,
+            format!("{} must be a number", key.name),
+        )),
+    }
+}
+
+fn one_of(key: &Key, item: &Item, choices: &[&str]) -> Result<Value, Mistake> {
+    match plain(item).and_then(Value::as_str) {
+        Some(value) if choices.contains(&value) => Ok(value.into()),
+        _ => Err(Mistake::new(
+            item.line,
+            format!("{}: use one of {}", key.name, choices.join(", ")),
+        )),
+    }
+}
+
+fn condition(key: &Key, item: &Item) -> Result<Value, Mistake> {
+    let shape = || {
+        Mistake::new(
+            item.line,
+            "only_when needs metric, is (above or below) and value",
+        )
+    };
+    let Data::Map(entries) = &item.data else {
+        return Err(shape());
+    };
+    let mut made = Map::new();
+    for (key, value) in entries {
+        let value = match key.name.as_str() {
+            "metric" => one_of(key, value, &METRICS)?,
+            "is" => one_of(key, value, &["above", "below"])?,
+            "value" => number(key, value)?,
+            _ => return Err(shape()),
+        };
+        made.insert(key.name.clone(), value);
+    }
+    if made.len() != 3 {
+        return Err(Mistake::new(key.line, shape().text));
+    }
+    Ok(Value::Object(made))
+}
+
+fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
+    match accepts {
+        Accepts::Text => text(key, item, LONGEST_TITLE).map(Value::String),
+        Accepts::Number => number(key, item),
+        Accepts::Metric => one_of(key, item, &METRICS),
+        Accepts::History => one_of(key, item, &HISTORY),
+        Accepts::Condition => condition(key, item),
+        Accepts::Metrics => match &item.data {
+            Data::List(list) if (1..=MOST_METRICS).contains(&list.len()) => list
+                .iter()
+                .map(|item| one_of(key, item, &METRICS))
+                .collect(),
+            _ => Err(Mistake::new(
+                item.line,
+                format!("{}: use a list of 1 to {MOST_METRICS} metrics", key.name),
+            )),
+        },
+    }
+}
+
+/// Checks one part and everything in it. `count` numbers the parts.
+fn part(item: &Item, depth: usize, count: &mut usize) -> Result<Node, Mistake> {
+    const SHAPE: &str = "each part of a layout is a tile with a type, or has columns, rows or tabs";
+    let Data::Map(entries) = &item.data else {
+        return Err(Mistake::new(item.line, SHAPE));
+    };
+    if depth > DEEPEST {
+        let words = format!("a layout can be at most {DEEPEST} levels deep");
+        return Err(Mistake::new(item.line, words));
+    }
+    let mut node = Node {
+        settings: Map::new(),
+        list: None,
+        from: Some(*count),
+        line: item.line,
+        column: item.column,
+        list_line: 0,
+        list_column: 0,
+    };
+    *count += 1;
+    if *count > MOST_PARTS {
+        let words = format!("a dashboard can have at most {MOST_PARTS} parts");
+        return Err(Mistake::new(item.line, words));
+    }
+    let find = |name: &str| entries.iter().find(|(key, _)| key.name == name);
+    let list = LISTS.into_iter().find(|name| find(name).is_some());
+    if item.line == 0 {
+        let from = find("from").and_then(|(_, item)| plain(item)?.as_u64());
+        node.from = from.map(|n| n as usize);
+    }
+    if let Some(name) = list {
+        let (key, value) = find(name).unwrap();
+        for (key, value) in entries {
+            let value = match key.name.as_str() {
+                other if other == name => continue,
+                "size" => size(key, value)?,
+                "from" if item.line == 0 => continue,
+                "open_tab" if name == "tabs" => number(key, value)?,
+                other => {
+                    let words = format!("\"{other}\" cannot be beside {name}");
+                    return Err(Mistake::new(key.line, words));
+                }
+            };
+            node.settings.insert(key.name.clone(), value);
+        }
+        let parts = match &value.data {
+            Data::List(parts) if !parts.is_empty() => parts,
+            _ => {
+                let words = format!("{name} needs a list of tiles");
+                return Err(Mistake::new(value.line, words));
+            }
+        };
+        let parts: Result<Vec<_>, _> = parts.iter().map(|p| part(p, depth + 1, count)).collect();
+        let parts = parts?;
+        if name == "tabs"
+            && let Some(bad) = parts.iter().find(|p| p.list.is_some())
+        {
+            return Err(Mistake::new(bad.line, "tabs can only hold tiles"));
+        }
+        node.list = Some((name, parts));
+        (node.list_line, node.list_column) = (key.line, key.column);
+        return Ok(node);
+    }
+    let Some((_, kind)) = find("type") else {
+        return Err(Mistake::new(item.line, SHAPE));
+    };
+    let name = plain(kind).and_then(Value::as_str).unwrap_or_default();
+    let tile = TILE_TYPES.iter().find(|t| t.name == name);
+    // A tile of a plugin is named plugin/tile. A plugin that is missing is not a mistake in
+    // the file: its tile says so, and keeps its settings.
+    let of_plugin = name.split_once('/').is_some_and(|(plugin, tile)| {
+        let good = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        !plugin.is_empty() && !tile.is_empty() && (plugin.to_string() + tile).chars().all(good)
+    });
+    if tile.is_none() && !of_plugin {
+        let names: Vec<_> = TILE_TYPES.iter().map(|t| t.name).collect();
+        let words = format!("type: use one of {}", names.join(", "));
+        return Err(Mistake::new(kind.line, words));
+    }
+    let own = tile.map_or(&[][..], |t| t.settings);
+    for (key, value) in entries {
+        let known = COMMON.iter().chain(own).find(|s| s.name == key.name);
+        let value = match (key.name.as_str(), known) {
+            ("type", _) => name.into(),
+            ("size", _) => size(key, value)?,
+            ("from", _) if item.line == 0 => continue,
+            (_, Some(setting)) => accept(setting.accepts, key, value)?,
+            (_, None) if of_plugin => to_json(value),
+            (other, None) => {
+                let names: Vec<_> = COMMON.iter().chain(own).map(|s| s.name).collect();
+                let words = format!(
+                    "\"{other}\" is not a setting of {name}; it has {}",
+                    names.join(", ")
+                );
+                return Err(Mistake::new(key.line, words));
+            }
+        };
+        node.settings.insert(key.name.clone(), value);
+    }
+    if let Some(missing) = own
+        .iter()
+        .find(|s| s.required && !node.settings.contains_key(s.name))
+    {
+        let words = format!("this {name} tile needs a {}", missing.name);
+        return Err(Mistake::new(item.line, words));
+    }
+    Ok(node)
+}
+
+fn size(key: &Key, item: &Item) -> Result<Value, Mistake> {
+    let size = number(key, item)?;
+    if size.as_f64().is_some_and(|n| n > 0.0 && n <= 1e6) {
+        return Ok(size);
+    }
+    Err(Mistake::new(item.line, "size must be a number above 0"))
+}
+
+fn to_json(item: &Item) -> Value {
+    match &item.data {
+        Data::Plain(value) => value.clone(),
+        Data::List(list) => list.iter().map(to_json).collect(),
+        Data::Map(map) => map
+            .iter()
+            .map(|(key, value)| (key.name.clone(), to_json(value)))
+            .collect::<Map<_, _>>()
+            .into(),
+    }
+}
+
+/// A JSON Schema for dashboard files, so text editors can suggest names and check them.
+pub fn schema() -> Value {
+    let accepts = |accepts| match accepts {
+        Accepts::Text => json!({ "type": "string", "maxLength": LONGEST_TITLE }),
+        Accepts::Number => json!({ "type": "number" }),
+        Accepts::Metric => json!({ "enum": METRICS }),
+        Accepts::History => json!({ "enum": HISTORY }),
+        Accepts::Metrics => json!({
+            "type": "array", "items": { "enum": METRICS },
+            "minItems": 1, "maxItems": MOST_METRICS,
+        }),
+        Accepts::Condition => json!({
+            "type": "object", "additionalProperties": false,
+            "required": ["metric", "is", "value"],
+            "properties": {
+                "metric": { "enum": METRICS },
+                "is": { "enum": ["above", "below"] },
+                "value": { "type": "number" },
+            },
+        }),
+    };
+    let size = json!({ "type": "number", "exclusiveMinimum": 0 });
+    let mut parts: Vec<Value> = TILE_TYPES
+        .iter()
+        .map(|tile| {
+            let mut settings = Map::new();
+            settings.insert("type".into(), json!({ "const": tile.name }));
+            settings.insert("size".into(), size.clone());
+            for setting in COMMON.iter().chain(tile.settings) {
+                settings.insert(setting.name.into(), accepts(setting.accepts));
+            }
+            let needed = tile.settings.iter().filter(|s| s.required).map(|s| s.name);
+            let needed: Vec<_> = ["type"].into_iter().chain(needed).collect();
+            json!({
+                "title": tile.label, "description": tile.about, "type": "object",
+                "properties": settings, "required": needed, "additionalProperties": false,
+            })
+        })
+        .collect();
+    parts.push(json!({
+        "title": "Tile of a plugin", "type": "object", "required": ["type"],
+        "properties": { "type": { "type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9-]+$" } },
+    }));
+    for name in LISTS {
+        let list = json!({ "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/part" } });
+        let mut settings = json!({ name: list, "size": size });
+        if name == "tabs" {
+            settings["open_tab"] = json!({ "type": "integer", "minimum": 1 });
+        }
+        parts.push(json!({
+            "title": name, "type": "object", "properties": settings,
+            "required": [name], "additionalProperties": false,
+        }));
+    }
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Dashboard",
+        "type": "object",
+        "properties": {
+            "version": { "const": 1 },
+            "name": { "type": "string", "maxLength": LONGEST_NAME },
+            "layout": { "anyOf": [
+                { "$ref": "#/$defs/part" },
+                { "type": "null" },
+                { "type": "object", "maxProperties": 0 },
+            ] },
+        },
+        "required": ["name", "layout"],
+        "additionalProperties": false,
+        "$defs": { "part": { "anyOf": parts } },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::yaml::read, *};
+
+    fn parse(text: &str) -> Result<Dashboard, Mistake> {
+        check(&read(text)?)
+    }
+
+    #[test]
+    fn mistakes_are_named_with_their_line() {
+        let tile = |lines: &str| format!("name: A\nlayout:\n  type: {lines}\n");
+        let deep = format!(
+            "name: A\nlayout: {}{{type: audit}}{}\n",
+            "{rows: [".repeat(13),
+            "]}".repeat(13)
+        );
+        let cases = [
+            ("- a\n".to_string(), 1, "a name and a layout"),
+            ("name: A\n".into(), 1, "a name and a layout"),
+            ("name: A\nlayout: {}\ncolour: red\n".into(), 3, "colour"),
+            ("version: 2\nname: A\nlayout: {}\n".into(), 1, "use 1"),
+            ("name: ' '\nlayout: {}\n".into(), 1, "give the"),
+            ("name: true\nlayout: {}\n".into(), 1, "quotes"),
+            ("name: A\nlayout: 5\n".into(), 2, "is a tile"),
+            ("name: A\nlayout:\n  rows: []\n".into(), 3, "list of tiles"),
+            ("name: A\nlayout:\n  size: 5\n".into(), 3, "is a tile"),
+            (
+                "name: A\nlayout:\n  rows:\n    - type: audit\n  title: x\n".into(),
+                5,
+                "beside rows",
+            ),
+            (
+                "name: A\nlayout:\n  tabs:\n    - rows: [{type: audit}]\n".into(),
+                4,
+                "only hold tiles",
+            ),
+            (tile("graph"), 3, "use one of stat"),
+            (tile("stat"), 3, "needs a metric"),
+            (tile("stat\n  metric: heat"), 4, "use one of cpu"),
+            (tile("stat\n  metric: cpu\n  max: big"), 5, "a number"),
+            (
+                tile("stat\n  metric: cpu\n  metrics: [cpu]"),
+                5,
+                "not a setting",
+            ),
+            (tile("stat\n  metric: cpu\n  size: 0"), 5, "above 0"),
+            (
+                tile("chart\n  metrics: [cpu, memp, temp, load]"),
+                4,
+                "1 to 3",
+            ),
+            (tile("chart\n  metrics: []"), 4, "1 to 3"),
+            (
+                tile("chart\n  metrics: [cpu]\n  history: 2 weeks"),
+                5,
+                "15 min",
+            ),
+            (
+                tile("audit\n  only_when: {metric: cpu, is: above}"),
+                4,
+                "only_when needs",
+            ),
+            (tile("audit\n  only_when: cpu"), 4, "only_when needs"),
+            (tile("audit\n  title: \"a\\nb\""), 4, "one line"),
+            (tile("audit\n  from: 3"), 4, "not a setting"),
+            (tile("/x"), 3, "use one of"),
+            (deep, 2, "12 levels"),
+        ];
+        for (text, line, words) in cases {
+            let mistake = parse(&text).unwrap_err();
+            assert!(mistake.text.contains(words), "{text}\n{mistake}");
+            assert_eq!(mistake.line, line, "{text}\n{mistake}");
+        }
+        let many = "\n    - type: audit".repeat(300);
+        assert!(parse(&format!("name: A\nlayout:\n  rows:{many}\n")).is_err());
+    }
+
+    #[test]
+    fn reads_every_kind_of_part_and_numbers_them() {
+        let text = "\
+version: 1
+name: 2027
+layout:
+  columns:
+    - {type: stat, metric: cpu, size: 25.0, max: 90.5}
+    - open_tab: 2
+      tabs:
+        - {type: chart, metrics: [cpu], only_when: {metric: temp, is: below, value: 5}}
+        - {type: agent-tasks/task, colour: red}
+";
+        let dashboard = parse(text).unwrap();
+        assert_eq!(dashboard.name, "2027");
+        let expected = json!({ "from": 0, "columns": [
+            { "from": 1, "type": "stat", "metric": "cpu", "size": 25, "max": 90.5 },
+            { "from": 2, "open_tab": 2, "tabs": [
+                { "from": 3, "type": "chart", "metrics": ["cpu"],
+                  "only_when": { "metric": "temp", "is": "below", "value": 5 } },
+                { "from": 4, "type": "agent-tasks/task", "colour": "red" },
+            ] },
+        ] });
+        let layout = dashboard.layout.unwrap();
+        assert_eq!(layout.to_json(), expected);
+        let again = layout_of(&Item::from_json(&expected)).unwrap().unwrap();
+        assert!(again.same(&layout));
+        assert_eq!(again.parts()[1].from, Some(2));
+        assert!(parse("name: A\nlayout: {}\n").unwrap().layout.is_none());
+        assert!(parse("name: A\nlayout:\n").unwrap().layout.is_none());
+    }
+
+    #[test]
+    fn the_schema_lists_every_type_and_setting() {
+        let schema = schema().to_string();
+        for tile in &TILE_TYPES {
+            assert!(schema.contains(&format!("{{\"const\":\"{}\"}}", tile.name)));
+            for setting in tile.settings {
+                assert!(schema.contains(&format!("\"{}\":", setting.name)));
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_has_every_tile_type_and_length_of_history() {
+        let page = include_str!("../../../../web/settings.js");
+        for name in HISTORY {
+            assert!(page.contains(&format!("\"{name}\":")), "{name}");
+        }
+        let tiles = include_str!("../../../../web/tiles/index.js");
+        for tile in &TILE_TYPES {
+            assert!(tiles.contains(&format!("./{}/tile.js", tile.name)));
+        }
+    }
+}

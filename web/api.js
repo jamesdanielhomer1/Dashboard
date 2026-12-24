@@ -6,6 +6,8 @@ export class ApiError extends Error {
     this.status = status;
     this.hint = body.hint ?? "";
     this.wait = body.wait ?? 0;
+    /** The whole answer, for errors that carry more. */
+    this.body = body;
   }
 }
 

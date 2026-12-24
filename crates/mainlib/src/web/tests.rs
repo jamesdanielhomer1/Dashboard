@@ -30,7 +30,7 @@ fn start_helper(socket: &Path) {
                 .unwrap();
             let request: Value = serde_json::from_str(&line).unwrap();
             let answer = if request["password"] == "right" {
-                json!({ "answer": "signed_in", "user": request["user"] })
+                json!({ "answer": "signed_in", "user": request["user"], "uid": 7 })
             } else {
                 json!({ "answer": "refused", "reason": "wrong name or password" })
             };
@@ -56,6 +56,9 @@ impl Site {
             Store::new(&dir),
             Hub::start(vec![]),
             dir.join("helper.sock"),
+            SessionClient {
+                folder: dir.clone(),
+            },
             System {
                 hostname: "box".into(),
                 ..System::default()
@@ -163,6 +166,12 @@ async fn nothing_but_the_page_itself_is_open_without_signing_in() {
         ("POST", "/api/active"),
         ("POST", "/api/logout-all"),
         ("DELETE", "/api/sessions/x"),
+        ("GET", "/api/dashboards"),
+        ("GET", "/api/dashboards/x"),
+        ("DELETE", "/api/dashboards/x"),
+        ("GET", "/api/themes/x"),
+        ("DELETE", "/api/themes/x"),
+        ("GET", "/api/schema"),
     ] {
         let status = site.status(method, path, "__Host-mainlib=guess").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
@@ -500,4 +509,184 @@ async fn the_helper_hears_about_settings_that_work() {
         }
     });
     asked.await.unwrap();
+}
+
+/// A session process for user 7, the way systemd would start it, but as whoever runs the test.
+fn start_files(site: &Site) -> PathBuf {
+    let home = temp_dir();
+    let files = crate::dashboards::files::Files::new(&home);
+    let listener = std::os::unix::net::UnixListener::bind(site.dir.join("7.sock")).unwrap();
+    std::thread::spawn(move || crate::session::serve(&listener, &files));
+    home
+}
+
+#[tokio::test]
+async fn dashboards_are_added_changed_and_deleted() {
+    let site = Site::new();
+    let home = start_files(&site);
+    let cookie = site.cookie("alex").await;
+    let send = async |method, path: &str, body: Value| {
+        let (parts, answer) = site
+            .send(request(method, path, &cookie, &body.to_string()))
+            .await;
+        (parts.status.as_u16(), answer)
+    };
+    let (status, list) = send("GET", "/api/dashboards", Value::Null).await;
+    assert_eq!((status, &list["ok"]), (200, &json!(true)));
+    assert_eq!(list["dashboards"][0]["name"], "Overview");
+
+    let layout = json!({ "do": "arrange", "name": "Mine", "layout": { "type": "audit" } });
+    let (_, made) = send("POST", "/api/yaml", layout).await;
+    let new = json!({ "text": made["text"] });
+    let (status, mine) = send("POST", "/api/dashboards", new).await;
+    assert_eq!((status, &mine["id"]), (200, &json!("mine")));
+    let change = json!({ "version": mine["version"], "text": "name: Ours\nlayout:\n" });
+    let (status, _) = send("PUT", "/api/dashboards/mine", change.clone()).await;
+    assert_eq!(status, 200);
+    let (status, answer) = send("PUT", "/api/dashboards/mine", change).await;
+    assert_eq!(status, 409, "{answer}");
+    let (_, ours) = send("GET", "/api/dashboards/mine", Value::Null).await;
+    assert_eq!(ours["name"], "Ours");
+    let bad = json!({ "version": ours["version"], "text": "name: Ours\nlayout: {type: x}\n" });
+    let (status, answer) = send("PUT", "/api/dashboards/mine", bad).await;
+    assert_eq!((status, &answer["line"]), (422, &json!(2)), "{answer}");
+
+    let (status, _) = send("POST", "/api/themes", json!({ "text": "name: Sea\n" })).await;
+    assert_eq!(status, 200);
+    let choices = json!({ "tabs": ["mine"], "theme": "sea" });
+    let (_, list) = send("PUT", "/api/choices", choices).await;
+    assert_eq!(list["dashboards"][0]["id"], "mine");
+    assert_eq!(list["theme"]["name"], "Sea");
+    let (_, list) = send("PUT", "/api/choices", json!({ "tabs": [] })).await;
+    assert_eq!(
+        list["theme"]["name"], "Sea",
+        "nothing was said about the theme"
+    );
+    let (_, list) = send("PUT", "/api/choices", json!({ "theme": null })).await;
+    assert_eq!(list["theme"], Value::Null);
+
+    assert_eq!(
+        send("DELETE", "/api/dashboards/mine", Value::Null).await.0,
+        200
+    );
+    assert_eq!(
+        send("GET", "/api/dashboards/mine", Value::Null).await.0,
+        404
+    );
+    assert_eq!(
+        send("DELETE", "/api/dashboards/overview", Value::Null)
+            .await
+            .0,
+        400
+    );
+    assert!(
+        home.join(".config/mainlib/dashboards/overview.yaml")
+            .exists()
+    );
+
+    let (_, log) = send("GET", "/api/log", Value::Null).await;
+    let log = log["lines"].to_string();
+    for action in [
+        "add a dashboard",
+        "change a dashboard",
+        "delete a dashboard",
+        "add a theme",
+    ] {
+        assert_eq!(log.matches(action).count(), 1, "{action} in {log}");
+    }
+}
+
+#[tokio::test]
+async fn without_a_session_process_the_overview_is_still_there() {
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    let (parts, answer) = site
+        .send(request("GET", "/api/dashboards", &cookie, ""))
+        .await;
+    assert_eq!(parts.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(answer["unreachable"], true);
+    assert_eq!(answer["overview"]["name"], "Overview");
+    assert!(answer["overview"]["layout"]["rows"].is_array());
+    let (_, schema) = site.send(request("GET", "/api/schema", &cookie, "")).await;
+    assert_eq!(schema["tiles"][0]["name"], "stat");
+    assert_eq!(schema["metrics"], json!(METRICS));
+}
+
+#[tokio::test]
+async fn session_processes_end_when_the_last_session_does() {
+    let site = Site::without_helper();
+    let listener = UnixListener::bind(site.dir.join("helper.sock")).unwrap();
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut line = String::new();
+            let mut reader = BufReader::new(&mut stream);
+            reader.read_line(&mut line).await.unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let answer = if request["request"] == "sign_in" {
+                json!({ "answer": "signed_in", "user": request["user"], "uid": 7 })
+            } else {
+                tell.send(request).unwrap();
+                json!({ "answer": "ended" })
+            };
+            let answer = answer.to_string();
+            stream.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    tokio::spawn(end_sessions(site.app.clone()));
+    let first = told.recv().await.unwrap();
+    assert_eq!(first, json!({ "request": "end_session", "uid": null }));
+    let one = site.cookie("alex").await;
+    let two = site.cookie("alex").await;
+    site.status("POST", "/api/logout", &one).await;
+    let early = tokio::time::timeout(Duration::from_millis(1500), told.recv()).await;
+    assert!(
+        early.is_err(),
+        "ended while someone is signed in: {early:?}"
+    );
+    site.status("POST", "/api/logout", &two).await;
+    let last = told.recv().await.unwrap();
+    assert_eq!(last, json!({ "request": "end_session", "uid": 7 }));
+}
+
+#[tokio::test]
+async fn a_session_process_is_ended_even_if_nobody_waited_for_the_sign_in() {
+    let site = Site::without_helper();
+    let listener = UnixListener::bind(site.dir.join("helper.sock")).unwrap();
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut tries = 0;
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut line = String::new();
+            let mut reader = BufReader::new(&mut stream);
+            reader.read_line(&mut line).await.unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let answer = if request["request"] == "sign_in" {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                json!({ "answer": "signed_in", "user": request["user"], "uid": 7 })
+            } else {
+                tries += 1;
+                tell.send(request).unwrap();
+                match tries {
+                    1 => json!({ "answer": "refused", "reason": "systemctl failed" }),
+                    _ => json!({ "answer": "ended" }),
+                }
+            };
+            let _ = stream.write_all(answer.to_string().as_bytes()).await;
+        }
+    });
+    // The browser gives up before the answer
+    let given_up = tokio::time::timeout(Duration::from_millis(100), site.login("alex", "x")).await;
+    assert!(given_up.is_err());
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(site.app.started.lock().unwrap().contains(&7));
+    site.app.sessions.end_all_of("alex");
+    tokio::spawn(end_sessions(site.app.clone()));
+    // The first try fails, and it tries again
+    for _ in 0..2 {
+        let request = told.recv().await.unwrap();
+        assert_eq!(request, json!({ "request": "end_session", "uid": 7 }));
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(site.app.started.lock().unwrap().is_empty());
 }

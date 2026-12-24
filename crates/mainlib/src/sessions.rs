@@ -12,6 +12,8 @@ pub struct Session {
     /// Public name of the session, for ending it. Not the secret in the cookie.
     pub id: String,
     pub user: String,
+    #[serde(skip)]
+    pub uid: u32,
     pub address: String,
     pub browser: String,
     pub started: u64,
@@ -34,11 +36,12 @@ pub fn random_hex(bytes: usize) -> String {
 
 impl Sessions {
     /// Starts a session and returns the secret token for the cookie.
-    pub fn start(&self, user: &str, address: &str, browser: &str, now: u64) -> String {
+    pub fn start(&self, user: &str, uid: u32, address: &str, browser: &str, now: u64) -> String {
         let token = random_hex(32);
         let session = Session {
             id: random_hex(8),
             user: user.to_string(),
+            uid,
             address: address.to_string(),
             browser: browser
                 .chars()
@@ -100,6 +103,11 @@ impl Sessions {
         before - sessions.len()
     }
 
+    pub fn any_of(&self, uid: u32) -> bool {
+        let sessions = self.by_token.lock().unwrap();
+        sessions.values().any(|s| s.uid == uid)
+    }
+
     pub fn list(&self, user: &str) -> Vec<Session> {
         let sessions = self.by_token.lock().unwrap();
         let mut mine: Vec<_> = sessions
@@ -137,7 +145,7 @@ mod tests {
     fn only_activity_keeps_a_session_open() {
         let sessions = Sessions::default();
         let config = config("alex");
-        let token = sessions.start("alex", "::1", "test", 0);
+        let token = sessions.start("alex", 7, "::1", "test", 0);
         assert!(sessions.check(&token, 10 * MINUTE, &config, true).is_some());
         assert!(
             sessions
@@ -151,7 +159,7 @@ mod tests {
     #[test]
     fn removing_a_user_from_the_list_ends_their_session() {
         let sessions = Sessions::default();
-        let token = sessions.start("alex", "::1", "test", 0);
+        let token = sessions.start("alex", 7, "::1", "test", 0);
         assert!(sessions.check(&token, 1, &config("sam"), true).is_none());
         assert!(sessions.check(&token, 1, &config("alex"), true).is_none());
     }
@@ -160,9 +168,9 @@ mod tests {
     fn ending_sessions_only_touches_your_own() {
         let sessions = Sessions::default();
         let both = config("alex, sam");
-        let a = sessions.start("alex", "::1", "a", 1);
-        let b = sessions.start("alex", "::1", "b", 2);
-        let c = sessions.start("sam", "::1", "c", 3);
+        let a = sessions.start("alex", 7, "::1", "a", 1);
+        let b = sessions.start("alex", 7, "::1", "b", 2);
+        let c = sessions.start("sam", 7, "::1", "c", 3);
         let sams = sessions.list("sam")[0].id.clone();
         assert!(!sessions.end_by_id("alex", &sams));
         let browsers: Vec<_> = sessions
@@ -185,9 +193,9 @@ mod tests {
     fn a_user_cannot_pile_up_sessions() {
         let sessions = Sessions::default();
         let config = config("alex");
-        let first = sessions.start("alex", "::1", "first", 0);
+        let first = sessions.start("alex", 7, "::1", "first", 0);
         for i in 0..defaults::MAX_SESSIONS_PER_USER as u64 {
-            sessions.start("alex", "::1", "x", i + 1);
+            sessions.start("alex", 7, "::1", "x", i + 1);
         }
         assert_eq!(sessions.list("alex").len(), defaults::MAX_SESSIONS_PER_USER);
         assert!(sessions.check(&first, 30, &config, false).is_none());

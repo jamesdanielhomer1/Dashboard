@@ -36,10 +36,9 @@ export function join([number, unit]) {
   return unit === "%" || unit === "°C" || unit === "" ? number + unit : `${number} ${unit}`;
 }
 
-/** "ok", "warning" or "critical" */
-export function level(name, value) {
-  const { warning, critical } = METRICS[name];
-  if (value === null || value === undefined || warning === undefined) return "ok";
+/** "ok", "warning" or "critical". A tile can have limits of its own. */
+export function level(name, value, { warning, critical } = METRICS[name]) {
+  if (value === null || value === undefined) return "ok";
   return value >= critical ? "critical" : value >= warning ? "warning" : "ok";
 }
 

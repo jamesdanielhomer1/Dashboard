@@ -6,6 +6,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::IpAddr,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     thread,
     time::Instant,
 };
@@ -31,6 +32,8 @@ pub enum Request {
     /// Says that the settings file changed, so the helper keeps its own copy of a good one.
     /// It reads the file itself, because it never takes settings from the web service.
     KeepSettings {},
+    /// Ends the session process of a person who has signed out, or of everyone.
+    EndSession { uid: Option<u32> },
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -38,12 +41,14 @@ pub enum Request {
 pub enum Answer {
     SignedIn {
         user: String,
+        uid: u32,
     },
     /// `reason` is for the action log, never for the person signing in.
     Refused {
         reason: String,
     },
     Kept,
+    Ended,
 }
 
 fn refused(reason: &str) -> Answer {
@@ -57,6 +62,7 @@ fn sign_in(
     allowed: &[String],
     user: &str,
     check: impl FnOnce() -> Result<String, &'static str>,
+    uid_of: impl FnOnce(&str) -> Option<u32>,
 ) -> Answer {
     // A name that is not allowed never reaches PAM, so its password is never confirmed.
     if !rules::may_sign_in(allowed, user) {
@@ -64,10 +70,36 @@ fn sign_in(
     }
     match check() {
         // PAM may turn one name into another, so the rule applies to its answer too.
-        Ok(name) if rules::may_sign_in(allowed, &name) => Answer::SignedIn { user: name },
+        Ok(name) if rules::may_sign_in(allowed, &name) => match uid_of(&name) {
+            Some(uid) => Answer::SignedIn { user: name, uid },
+            None => refused("this user has no account"),
+        },
         Ok(_) => refused("not on the allowed list"),
         Err(reason) => refused(reason),
     }
+}
+
+pub fn uid_of(name: &str) -> Option<u32> {
+    User::from_name(name).ok()?.map(|user| user.uid.as_raw())
+}
+
+/// Starts or stops the units of `mainlib-session@.socket` and `.service`.
+fn session_units(action: &str, uid: Option<u32>) -> Result<(), String> {
+    let which = uid.map_or("*".to_string(), |uid| uid.to_string());
+    let mut units = vec![format!("mainlib-session@{which}.socket")];
+    if action == "stop" {
+        units.push(format!("mainlib-session@{which}.service"));
+    }
+    let output = Command::new("systemctl")
+        .arg(action)
+        .args(units)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("systemctl: {e}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
 }
 
 fn handle(request: Request, config: &LiveConfig) -> Answer {
@@ -78,11 +110,16 @@ fn handle(request: Request, config: &LiveConfig) -> Answer {
             from,
         } => {
             let started = Instant::now();
-            let answer = sign_in(&config.current().allowed_users, &user, || {
-                pam::check(defaults::SERVICE_NAME, &user, &password, &from.to_string())
-            });
+            let check = || pam::check(defaults::SERVICE_NAME, &user, &password, &from.to_string());
+            let answer = sign_in(&config.current().allowed_users, &user, check, uid_of);
             if matches!(answer, Answer::Refused { .. }) {
                 thread::sleep(defaults::REFUSAL_TIME.saturating_sub(started.elapsed()));
+            }
+            if let Answer::SignedIn { uid, .. } = answer {
+                // Without it the person can still sign in, and the page says what is missing.
+                if let Err(error) = session_units("start", Some(uid)) {
+                    eprintln!("mainlib: the session process did not start: {error}");
+                }
             }
             answer
         }
@@ -90,6 +127,10 @@ fn handle(request: Request, config: &LiveConfig) -> Answer {
         Request::KeepSettings {} => match config.problem() {
             None => Answer::Kept,
             Some(problem) => refused(&problem),
+        },
+        Request::EndSession { uid } => match session_units("stop", uid) {
+            Ok(()) => Answer::Ended,
+            Err(error) => refused(&error),
         },
     }
 }
@@ -155,27 +196,41 @@ mod tests {
 
     #[test]
     fn a_name_not_on_the_list_never_reaches_pam() {
-        let answer = sign_in(&allowed(), "root", || panic!("PAM was asked"));
+        let answer = sign_in(&allowed(), "root", || panic!("PAM was asked"), |_| Some(7));
         assert_eq!(answer, refused("not on the allowed list"));
     }
 
     #[test]
     fn pam_decides_for_names_on_the_list() {
-        let ok = sign_in(&allowed(), "alex", || Ok("alex".into()));
+        let ok = sign_in(&allowed(), "alex", || Ok("alex".into()), |_| Some(7));
         assert_eq!(
             ok,
             Answer::SignedIn {
-                user: "alex".into()
+                user: "alex".into(),
+                uid: 7
             }
         );
-        let wrong = sign_in(&allowed(), "alex", || Err("wrong name or password"));
+        let wrong = sign_in(
+            &allowed(),
+            "alex",
+            || Err("wrong name or password"),
+            |_| Some(7),
+        );
         assert_eq!(wrong, refused("wrong name or password"));
     }
 
     #[test]
     fn a_name_pam_changes_must_be_allowed_too() {
-        let answer = sign_in(&allowed(), "alex", || Ok("root".into()));
+        let answer = sign_in(&allowed(), "alex", || Ok("root".into()), |_| Some(7));
         assert_eq!(answer, refused("not on the allowed list"));
+    }
+
+    #[test]
+    fn someone_without_an_account_is_refused() {
+        let with = |uid| sign_in(&allowed(), "alex", || Ok("alex".into()), |_| uid);
+        assert_eq!(with(None), refused("this user has no account"));
+        assert_eq!(uid_of("root"), Some(0));
+        assert_eq!(uid_of("no-such-user-here"), None);
     }
 
     #[test]

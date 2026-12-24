@@ -4,6 +4,8 @@ import { h, setText } from "../../dom.js";
 import { duration, join, memory, metric, moment } from "../../format.js";
 
 export default {
+  title: () => "System",
+  least: [250, 230, 600],
   metrics: () => [],
 
   create(body, _settings, { feed, server }) {

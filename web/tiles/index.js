@@ -1,7 +1,10 @@
-// The list of tile types. To add one: copy a tile's folder, then add it here and to
-// crates/mainlib/src/assets.rs.
+// The list of tile types. To add one: copy a tile's folder, then add it here, to
+// crates/mainlib/src/assets.rs, and with its settings to crates/mainlib/src/dashboards/layout.rs.
 //
 // A tile exports:
+//   title(settings)           its name when the file gives none
+//   least                     smallest [width, height]; with a third number, the tile grows with
+//                             its content up to that height
 //   metrics(settings)          the metrics it needs; without any of them it is not offered
 //   create(body, settings, page)  fills `body` and returns { update(), stop?() }
 // `page` holds { feed, server, stale() }. update() runs after every reading.

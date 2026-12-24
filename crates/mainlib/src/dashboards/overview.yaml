@@ -1,0 +1,50 @@
+# The dashboard you start with. Change it here or with Edit on the page: both change this file,
+# and your comments stay. Tiles for hardware this server does not have are left out.
+version: 1
+name: Overview
+
+layout:
+  rows:
+    - size: 25
+      columns:
+        - type: stat
+          title: Processor
+          metric: cpu
+        - type: stat
+          title: Memory
+          metric: memp
+        - type: stat
+          title: Storage
+          metric: disk
+        - type: stat
+          title: Temperature
+          metric: temp
+
+    - size: 75
+      columns:
+        - size: 64
+          rows:
+            - size: 58
+              tabs:
+                - type: chart
+                  title: Load
+                  metrics: [cpu, memp, temp]
+                  history: 15 min
+                - type: chart
+                  title: Network
+                  metrics: [rx, tx]
+                  history: 15 min
+                - type: chart
+                  title: Drives
+                  metrics: [rd, wr]
+                  history: 15 min
+            - size: 42
+              type: audit
+              title: Action log
+
+        - size: 36
+          rows:
+            - type: system
+              title: System
+            - type: filesystems
+              title: File systems

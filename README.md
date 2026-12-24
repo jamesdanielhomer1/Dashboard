@@ -3,9 +3,10 @@
 A web dashboard for one Linux server: see how it is doing, from any browser on your network or
 VPN. It is one program that runs on any Linux with systemd.
 
-It is in development. Today you can sign in with your Linux account and watch the server live:
-processor, memory, storage, temperature, network and drives, with 24 hours of history. Only
-real readings are shown. What comes next is in [docs/PLAN.md](docs/PLAN.md).
+It is in development. Today you can sign in with your Linux account, watch the server live
+and arrange the page your way. It shows processor, memory, storage, temperature, network and
+drives, with 24 hours of history. Only real readings are shown. What comes next is in
+[docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 
@@ -31,11 +32,37 @@ sudo ./install.sh --listen 192.0.2.10:8443
 
 Run the installer again to update. `sudo ./install.sh --remove` takes it off.
 
+## Make it your own
+
+Choose Edit on the page to move, resize, add and set up tiles. Everyone has their own dashboards
+and themes. They are YAML files in `~/.config/mainlib/`, so you can also change them with a text
+editor, copy them to another server, or let an agent do it:
+
+```yaml
+version: 1
+name: Overview
+layout:
+  columns:
+    - type: stat
+      metric: cpu
+      warning: 60
+    - type: chart
+      size: 3
+      metrics: [rx, tx]
+      history: 1 hour
+```
+
+The page follows the file within a few seconds, and your comments stay when you edit on the page.
+After a mistake the last good version stays on screen, with the line to correct. `mainlib schema`
+prints a JSON Schema for text editors, and `mainlib check-dashboard FILE` checks a file.
+
 ## How it is kept safe
 
 - The part that faces the network has no root rights. It cannot read passwords or use Docker.
 - A small root helper checks passwords with the server's own login rules. Only the web service
   can reach it, and it accepts a short fixed list of requests.
+- Your own files are read and written by a process that runs as you, not by the web service. It
+  ends when you sign out.
 - Five wrong passwords lock that name and address for 30 seconds, then longer each time.
 - Requests that another website makes for you are refused.
 - Sessions end after 15 minutes without activity, and you can sign out everywhere.

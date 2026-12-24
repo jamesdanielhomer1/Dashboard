@@ -12,8 +12,10 @@ use axum_server::tls_rustls::RustlsConfig;
 use mainlib::{
     cert,
     config::{Config, LiveConfig},
+    dashboards::{self, files::Kind},
     defaults, helper,
     hub::Hub,
+    session::{self, SessionClient},
     sources,
     store::Store,
     system,
@@ -24,20 +26,25 @@ const HELP: &str = "Dashboard for one Linux server.
 
   mainlib web                 run the web service (systemd starts this)
   mainlib helper              answer one request as root (systemd starts this)
+  mainlib session             look after one person's dashboards (systemd starts this)
   mainlib check-config        say whether the settings file is right
   mainlib addresses           list the addresses in the settings file
   mainlib make-cert NAME...   make an HTTPS certificate for these names and addresses
   mainlib fingerprint         show the certificate's fingerprint, to compare in your browser
+  mainlib schema              print a JSON Schema for dashboard files, for text editors
+  mainlib theme-schema        the same for theme files
+  mainlib check-dashboard FILE...  say whether dashboard files are right
   mainlib version
 
 Options, all with a default:
-  --config FILE  --data DIR  --tls DIR  --socket FILE";
+  --config FILE  --data DIR  --tls DIR  --socket FILE  --sessions DIR";
 
 struct Options {
     config: PathBuf,
     data: Option<PathBuf>,
     tls: PathBuf,
     socket: PathBuf,
+    sessions: PathBuf,
     rest: Vec<String>,
 }
 
@@ -47,6 +54,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         data: None,
         tls: defaults::TLS_DIR.into(),
         socket: defaults::HELPER_SOCKET.into(),
+        sessions: defaults::SESSION_FOLDER.into(),
         rest: Vec::new(),
     };
     while let Some(arg) = args.next() {
@@ -56,6 +64,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--data" => options.data = Some(value()?.into()),
             "--tls" => options.tls = value()?.into(),
             "--socket" => options.socket = value()?.into(),
+            "--sessions" => options.sessions = value()?.into(),
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             _ => options.rest.push(arg),
         }
@@ -72,6 +81,16 @@ fn main() -> ExitCode {
             let data = options.data.unwrap_or(defaults::HELPER_DATA_DIR.into());
             helper::run(&options.config, &data)
         }
+        "session" => session::run(),
+        "schema" => {
+            println!("{:#}", dashboards::layout::schema());
+            Ok(())
+        }
+        "theme-schema" => {
+            println!("{:#}", dashboards::theme::schema());
+            Ok(())
+        }
+        "check-dashboard" => check_dashboards(&options.rest),
         "check-config" => {
             read_config(&options.config).map(|_| println!("The settings file is right."))
         }
@@ -106,6 +125,20 @@ fn read_config(file: &Path) -> Result<Config, String> {
     Config::parse(&text)
 }
 
+fn check_dashboards(files: &[String]) -> Result<(), String> {
+    if files.is_empty() {
+        return Err("say which files".into());
+    }
+    for file in files {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+        Kind::Dashboards
+            .check(&text)
+            .map_err(|mistake| format!("{file}: {mistake}"))?;
+        println!("{file} is right.");
+    }
+    Ok(())
+}
+
 fn run_web(options: Options) -> Result<(), String> {
     let data = options.data.unwrap_or(defaults::DATA_DIR.into());
     let config = LiveConfig::load(&options.config, &data)?;
@@ -124,12 +157,16 @@ fn run_web(options: Options) -> Result<(), String> {
                 Store::new(&data),
                 Hub::start(sources::all(root)),
                 options.socket,
+                SessionClient {
+                    folder: options.sessions,
+                },
                 system::read(root),
             );
             for address in listen {
                 tokio::spawn(keep_open(app.clone(), address, tls.clone()));
             }
             tokio::spawn(web::share_settings(app.clone()));
+            tokio::spawn(web::end_sessions(app.clone()));
             tokio::spawn(web::keep_time(app));
             let mut stop =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
