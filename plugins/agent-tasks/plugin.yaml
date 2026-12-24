@@ -1,0 +1,21 @@
+id: agent-tasks
+name: Agents
+about: AI agents that work on this server, one tab and two tiles
+version: 0.1.0
+api: 1
+tab: true
+page: index.html
+program: mainlib-agents
+always: true
+network: true
+permissions: [tiles, notify]
+tiles:
+  - type: state
+    name: All agents
+    about: Every agent and what it is doing
+    every: 3
+  - type: task
+    name: One agent
+    about: One agent with its plan and progress
+    every: 3
+    settings: [agent]
