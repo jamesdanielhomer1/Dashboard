@@ -39,8 +39,9 @@ done
 
 if [ "$REMOVE" = yes ]; then
   systemctl disable --now mainlib.service mainlib-helper.socket mainlib-watch.socket 2>/dev/null || true
-  systemctl stop 'mainlib-session@*' 'mainlib-watch@*' 2>/dev/null || true
+  systemctl stop 'mainlib-session@*' 'mainlib-act@*' 'mainlib-watch@*' 2>/dev/null || true
   rm -f "$UNITS/mainlib-session@.socket" "$UNITS/mainlib-session@.service"
+  rm -f "$UNITS/mainlib-act@.socket" "$UNITS/mainlib-act@.service"
   rm -f "$UNITS/mainlib.service" "$UNITS/mainlib-helper.socket" "$UNITS/mainlib-helper@.service"
   rm -f "$UNITS/mainlib-watch.socket" "$UNITS/mainlib-watch@.service"
   rm -f "$PROGRAM" "$PROGRAM.previous" /etc/pam.d/mainlib /run/mainlib-helper.sock /run/mainlib-watch.sock
@@ -133,7 +134,7 @@ account  required  pam_nologin.so
 account  include   $ACCOUNT
 EOF
 
-for unit in mainlib.service mainlib-helper.socket mainlib-helper@.service mainlib-watch.socket mainlib-watch@.service mainlib-session@.socket mainlib-session@.service; do
+for unit in mainlib.service mainlib-helper.socket mainlib-helper@.service mainlib-watch.socket mainlib-watch@.service mainlib-session@.socket mainlib-session@.service mainlib-act@.socket mainlib-act@.service; do
   install -m 0644 "$HERE/$unit" "$UNITS/$unit"
 done
 systemctl daemon-reload

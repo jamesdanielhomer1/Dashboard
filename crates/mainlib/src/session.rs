@@ -95,6 +95,9 @@ pub enum Request {
     /// Lines of the journal as this person may see them, until the connection closes.
     Log {
         log: Log,
+        /// Stop after the last line in place of waiting for more.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        ends: bool,
     },
 }
 
@@ -179,12 +182,12 @@ pub fn serve(listener: &UnixListener, files: &Files) -> io::Result<()> {
         if reader.read_line(&mut line).is_err() {
             continue;
         }
-        if let Ok(Request::Log { log }) = serde_json::from_str(&line)
+        if let Ok(Request::Log { log, ends }) = serde_json::from_str(&line)
             && !matches!(log, Log::Container(_))
         {
             let one = following.clone();
             thread::spawn(move || {
-                follow(&log, &stream);
+                follow(&log, ends, &stream);
                 drop(one);
             });
             continue;
@@ -195,8 +198,9 @@ pub fn serve(listener: &UnixListener, files: &Files) -> io::Result<()> {
 }
 
 /// Sends the lines of a log until the page is closed.
-fn follow(log: &Log, stream: &UnixStream) {
-    let args = log.journal().unwrap_or_default();
+fn follow(log: &Log, ends: bool, stream: &UnixStream) {
+    let mut args = log.journal().unwrap_or_default();
+    args.retain(|arg| !ends || arg != "--follow");
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let one_service = matches!(log, Log::Service(_) | Log::Kernel);
     relay(command::command("journalctl", &args), one_service, stream);

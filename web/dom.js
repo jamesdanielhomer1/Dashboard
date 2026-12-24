@@ -36,6 +36,9 @@ const ICONS = {
   pause: ["M8 5v14M16 5v14"],
   play: ["M7 5l12 7-12 7z"],
   close: ["M6 6l12 12M18 6 6 18"],
+  key: ["M8 11a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9z", "M11.500 12.500 20 4M16 8l3 3"],
+  terminal: ["M5 7l5 5-5 5M12 18h7"],
+  bolt: ["M13 3 5 14h6l-1 7 8-11h-6z"],
 };
 
 export function icon(name) {
@@ -56,11 +59,15 @@ export function setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
-/** A short message in the corner that goes away by itself. */
-export function toast(text) {
-  const el = h("div", { class: "toast" }, text);
-  document.getElementById("toasts").append(el);
-  setTimeout(() => el.remove(), 6000);
+/** A short message in the corner that goes away by itself. `words` is text, or a list of parts. */
+export function toast(words, time = 6000) {
+  const el = h("div", { class: "toast" }, words);
+  const box = document.getElementById("toasts");
+  box.append(el);
+  // Shown anew, so that it lies above a window that was opened in the meantime.
+  if (box.matches(":popover-open")) box.hidePopover();
+  box.showPopover?.();
+  setTimeout(() => el.remove(), time);
 }
 
 /** A window over the page. `fill(close)` returns what is in it. Returns { dialog, close }. */

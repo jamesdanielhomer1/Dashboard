@@ -18,7 +18,11 @@ use nix::{
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::{config::LiveConfig, defaults, pam};
+use crate::{
+    agents::{Agent, Agents},
+    config::LiveConfig,
+    defaults, pam,
+};
 
 /// Everything the helper can be asked to do.
 #[derive(Deserialize, Serialize)]
@@ -32,7 +36,9 @@ pub enum Request {
     /// Says that the settings file changed, so the helper keeps its own copy of a good one.
     /// It reads the file itself, because it never takes settings from the web service.
     KeepSettings {},
-    /// Ends the session process of a person who has signed out, or of everyone.
+    /// Finds the agent with this key, and starts the processes of the person it works for.
+    AgentIn { key: String },
+    /// Ends the processes of a person who has signed out, or of everyone.
     EndSession { uid: Option<u32> },
 }
 
@@ -41,6 +47,10 @@ pub enum Request {
 pub enum Answer {
     SignedIn {
         user: String,
+        uid: u32,
+    },
+    AgentIn {
+        agent: Agent,
         uid: u32,
     },
     /// `reason` is for the action log, never for the person signing in.
@@ -83,12 +93,35 @@ pub fn uid_of(name: &str) -> Option<u32> {
     User::from_name(name).ok()?.map(|user| user.uid.as_raw())
 }
 
-/// Starts or stops the units of `mainlib-session@.socket` and `.service`.
+/// The same for an agent. The person it works for must still be allowed to sign in.
+fn agent_in(
+    allowed: &[String],
+    agents: &Agents,
+    key: &str,
+    uid_of: impl FnOnce(&str) -> Option<u32>,
+) -> Answer {
+    let agent = match agents.check(key) {
+        Ok(agent) => agent,
+        Err(reason) => return refused(&reason),
+    };
+    if !rules::may_sign_in(allowed, &agent.user) {
+        return refused("the person it works for is not on the allowed list");
+    }
+    match uid_of(&agent.user) {
+        Some(uid) => Answer::AgentIn { agent, uid },
+        None => refused("the person it works for has no account"),
+    }
+}
+
+/// Starts or stops the units of `mainlib-session@` and `mainlib-act@`.
 fn session_units(action: &str, uid: Option<u32>) -> Result<(), String> {
     let which = uid.map_or("*".to_string(), |uid| uid.to_string());
-    let mut units = vec![format!("mainlib-session@{which}.socket")];
-    if action == "stop" {
-        units.push(format!("mainlib-session@{which}.service"));
+    let mut units = Vec::new();
+    for part in ["session", "act"] {
+        units.push(format!("mainlib-{part}@{which}.socket"));
+        if action == "stop" {
+            units.push(format!("mainlib-{part}@{which}.service"));
+        }
     }
     let output = Command::new("systemctl")
         .arg(action)
@@ -100,6 +133,17 @@ fn session_units(action: &str, uid: Option<u32>) -> Result<(), String> {
         return Ok(());
     }
     Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+}
+
+/// Starts the processes of someone who is in now.
+fn start_for(answer: Answer) -> Answer {
+    if let Answer::SignedIn { uid, .. } | Answer::AgentIn { uid, .. } = answer {
+        // Without them the person can still sign in, and the page says what is missing.
+        if let Err(error) = session_units("start", Some(uid)) {
+            eprintln!("mainlib: the session process did not start: {error}");
+        }
+    }
+    answer
 }
 
 fn handle(request: Request, config: &LiveConfig) -> Answer {
@@ -115,13 +159,19 @@ fn handle(request: Request, config: &LiveConfig) -> Answer {
             if matches!(answer, Answer::Refused { .. }) {
                 thread::sleep(defaults::REFUSAL_TIME.saturating_sub(started.elapsed()));
             }
-            if let Answer::SignedIn { uid, .. } = answer {
-                // Without it the person can still sign in, and the page says what is missing.
-                if let Err(error) = session_units("start", Some(uid)) {
-                    eprintln!("mainlib: the session process did not start: {error}");
-                }
-            }
-            answer
+            start_for(answer)
+        }
+        Request::AgentIn { key } => {
+            let agents = Agents {
+                file: defaults::AGENTS_FILE.into(),
+                keys: defaults::AGENT_KEYS.into(),
+            };
+            start_for(agent_in(
+                &config.current().allowed_users,
+                &agents,
+                &key,
+                uid_of,
+            ))
         }
         // Loading the settings, which every request does, already kept the copy.
         Request::KeepSettings {} => match config.problem() {

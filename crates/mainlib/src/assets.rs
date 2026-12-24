@@ -15,6 +15,7 @@ const FILES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../../../web/fonts/hanken-grotesk.woff2"),
     ),
     ("/app.js", JS, include_bytes!("../../../web/app.js")),
+    ("/agents.js", JS, include_bytes!("../../../web/agents.js")),
     ("/api.js", JS, include_bytes!("../../../web/api.js")),
     ("/account.js", JS, include_bytes!("../../../web/account.js")),
     (
@@ -25,6 +26,7 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/editor.js", JS, include_bytes!("../../../web/editor.js")),
     ("/grid.js", JS, include_bytes!("../../../web/grid.js")),
     ("/layout.js", JS, include_bytes!("../../../web/layout.js")),
+    ("/term.js", JS, include_bytes!("../../../web/term.js")),
     ("/theme.js", JS, include_bytes!("../../../web/theme.js")),
     ("/things.js", JS, include_bytes!("../../../web/things.js")),
     ("/search.js", JS, include_bytes!("../../../web/search.js")),
@@ -35,6 +37,7 @@ const FILES: &[(&str, &str, &[u8])] = &[
         JS,
         include_bytes!("../../../web/tiles/frame.js"),
     ),
+    ("/doing.js", JS, include_bytes!("../../../web/doing.js")),
     ("/dom.js", JS, include_bytes!("../../../web/dom.js")),
     ("/format.js", JS, include_bytes!("../../../web/format.js")),
     ("/live.js", JS, include_bytes!("../../../web/live.js")),
@@ -53,6 +56,16 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/tiles/containers/tile.js",
         JS,
         include_bytes!("../../../web/tiles/containers/tile.js"),
+    ),
+    (
+        "/tiles/actions/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/actions/tile.js"),
+    ),
+    (
+        "/tiles/terminal/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/terminal/tile.js"),
     ),
     (
         "/tiles/detail/tile.js",

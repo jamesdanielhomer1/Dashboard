@@ -1,7 +1,7 @@
 //! Runs programs of the server, such as `systemctl`, without a shell and with a time limit.
 
 use std::{
-    io::{ErrorKind, Read},
+    io::{ErrorKind, Read, Write},
     process::{Command, Stdio},
     sync::mpsc,
     thread,
@@ -47,7 +47,21 @@ pub fn command(program: &str, args: &[&str]) -> Command {
 
 /// Runs a program to its end. Gives nothing if this server does not have it.
 pub fn run(program: &str, args: &[&str], limit: Duration) -> Result<Option<Output>, String> {
-    let started = command(program, args)
+    run_with(program, args, limit, None)
+}
+
+/// The same, for a program that reads `input`.
+pub fn run_with(
+    program: &str,
+    args: &[&str],
+    limit: Duration,
+    input: Option<&str>,
+) -> Result<Option<Output>, String> {
+    let mut command = command(program, args);
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
+    let started = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn();
@@ -56,6 +70,10 @@ pub fn run(program: &str, args: &[&str], limit: Duration) -> Result<Option<Outpu
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{program}: {error}")),
     };
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // It is short, so it fits without waiting. A program that ended already says why itself.
+        let _ = stdin.write_all(input.as_bytes());
+    }
     let collect = |from: Option<Box<dyn Read + Send>>| {
         let (send, receive) = mpsc::channel();
         thread::spawn(move || {

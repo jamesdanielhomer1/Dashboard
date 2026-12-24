@@ -388,7 +388,12 @@ fn is_name(name: &str) -> bool {
 }
 
 /// Sends the log of a container as lines, and goes on until the other side is gone.
-pub fn follow_log(container: &str, lines: u32, output: impl Write) -> Result<(), String> {
+pub fn follow_log(
+    container: &str,
+    lines: u32,
+    follow: bool,
+    output: impl Write,
+) -> Result<(), String> {
     let root = Path::new("/");
     let sockets = SOCKETS.map(|socket| root.join(socket));
     let socket = sockets.iter().find(|socket| socket.exists());
@@ -396,10 +401,16 @@ pub fn follow_log(container: &str, lines: u32, output: impl Write) -> Result<(),
     if !has_process(root) && stopped() {
         return Err(STOPPED.into());
     }
-    log(socket, container, lines, output)
+    send_log(socket, container, lines, follow, output)
 }
 
-fn log(socket: &Path, container: &str, lines: u32, mut output: impl Write) -> Result<(), String> {
+fn send_log(
+    socket: &Path,
+    container: &str,
+    lines: u32,
+    follow: bool,
+    mut output: impl Write,
+) -> Result<(), String> {
     let mut say = |line: &logs::Line| {
         let mut text = serde_json::to_vec(line)?;
         text.push(b'\n');
@@ -424,7 +435,8 @@ fn log(socket: &Path, container: &str, lines: u32, mut output: impl Write) -> Re
     let plain = inspected["Config"]["Tty"] == true;
     let lines = lines.min(defaults::MOST_LOG_LINES);
     let path = format!(
-        "/containers/{container}/logs?stdout=1&stderr=1&timestamps=1&follow=1&tail={lines}"
+        "/containers/{container}/logs?stdout=1&stderr=1&timestamps=1&follow={}&tail={lines}",
+        u8::from(follow)
     );
     let (status, body) =
         ask(socket, &path, None).map_err(|error| format!("Docker does not answer: {error}"))?;
@@ -451,7 +463,9 @@ fn log(socket: &Path, container: &str, lines: u32, mut output: impl Write) -> Re
             .take(defaults::LONGEST_LOG_LINE as u64)
             .read_until(b'\n', &mut bytes);
         if read.map_err(|e| e.to_string())? == 0 {
-            let _ = say(&logs::Line::end("The container stopped."));
+            if follow {
+                let _ = say(&logs::Line::end("The container stopped."));
+            }
             return Ok(());
         }
         let text = String::from_utf8_lossy(&bytes);
@@ -766,10 +780,11 @@ mod tests {
     /// The lines someone gets who follows this container.
     fn followed(root: &Path, container: &str) -> Vec<logs::Line> {
         let mut out = Vec::new();
-        log(
+        send_log(
             &root.join("run/docker.sock"),
             container,
             9_999_999,
+            true,
             &mut out,
         )
         .unwrap();
@@ -834,7 +849,10 @@ mod tests {
         assert_eq!(texts("other"), [note("Docker says: No such container: x")]);
         let socket = root.join("run/docker.sock");
         for bad in ["", "../x", "-x", "a b", "a/b"] {
-            assert!(log(&socket, bad, 1, Vec::new()).is_err(), "{bad}");
+            assert!(
+                send_log(&socket, bad, 1, true, Vec::new()).is_err(),
+                "{bad}"
+            );
         }
     }
 }

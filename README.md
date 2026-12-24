@@ -3,10 +3,10 @@
 A web dashboard for one Linux server: see how it is doing, from any browser on your network or
 VPN. It is one program that runs on any Linux with systemd.
 
-It is in development. Today you can sign in with your Linux account, watch the server live
-and arrange the page your way. It shows processor, memory, storage, temperature, network and
+Sign in with your Linux account, watch the server live, arrange the page your way, and start,
+stop and restart what runs on it. It shows processor, memory, storage, temperature, network and
 drives, with 24 hours of history, and your containers, services, timers, pools and logs. Only
-real readings are shown. What comes next is in [docs/PLAN.md](docs/PLAN.md).
+real readings are shown. It is new: [docs/STATUS.md](docs/STATUS.md) says what was checked and what was not.
 
 ## Install
 
@@ -68,6 +68,30 @@ Everyone who may sign in sees which containers and services run. Logs follow the
 rules: those of services need the group `systemd-journal`, and those of
 containers the group `docker`.
 
+## Doing things
+
+Select a container or service to get its buttons. They can do what you can do in a terminal, and no
+more: with a key on them they use sudo, which may ask for your password. What would interrupt
+something asks first. The tile Actions holds the buttons you use most.
+
+Press `T` for a terminal, or add one as a tile. It keeps running when you open another dashboard, and
+ends when you close the page or sign out. `terminal: false` in `/etc/mainlib/config.yaml` turns it off.
+
+## Agents
+
+Everything on the dashboard can also be done with short commands; press `C` to see and try them. To
+let an AI agent use them, give it a key of its own:
+
+```bash
+sudo mainlib agent add NAME
+```
+
+On this server the agent runs `mainlib run help` with the key in `MAINLIB_KEY`, or `mainlib mcp` if it
+speaks MCP. From elsewhere it sends the same commands to `/api/commands`. It can look at everything you
+can see and change your dashboards, which you can undo. When it wants to do something to the server,
+you get a request with Allow and Decline, and nothing happens before that. `/etc/mainlib/agents.yaml` can
+give an agent less, or let it do single things such as `container.restart` alone.
+
 ## How it is kept safe
 
 - The part that faces the network has no root rights. It cannot read passwords or use Docker.
@@ -76,7 +100,7 @@ containers the group `docker`.
 - A separate watcher looks at Docker, storage pools and drives as root. It can only read, and
   cannot reach the network.
 - Your own files are read and written by a process that runs as you, not by the web service. It
-  ends when you sign out.
+  ends when you sign out. Buttons and terminals run as you too, in a second process.
 - Five wrong passwords lock that name and address for 30 seconds, then longer each time.
 - Requests that another website makes for you are refused.
 - Sessions end after 15 minutes without activity, and you can sign out everywhere.

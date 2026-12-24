@@ -18,13 +18,18 @@ the person reads and writes them.
 its own source. Logs, line by line as they are written. Your services with links to their pages,
 from containers and from `services.yaml`. Search, which opens a service's page with Enter.
 
+**Milestone 5, doing things.** Buttons that start, stop and restart containers and services, run timers,
+and restart or shut down the server, through sudo where the person's own rights are not enough. A
+terminal. Commands for people and agents, agent keys, requests with Allow and Decline, and Undo for
+what agents change on dashboards.
+
 ## Next
 
-Milestone 5: actions, sudo, terminal, commands and agent keys.
+The first version is complete. What comes after it is under "Not in this plan" in `PLAN.md`.
 
 ## How it was checked
 
-- `install/test/run.sh` passes on Ubuntu 24.04, Red Hat 9 and Arch. The pull request also runs it
+- `install/test/run.sh` passes on Ubuntu 24.04 and 26.04, Red Hat 9 and Arch. The pull request also runs it
   on Debian 13, Fedora 45 and AlmaLinux 9.
 - In a real browser: sign-in, both themes, all history lengths, phone width, a pulled network
   cable, a stopped service, a mistake in the settings, and a tile made to crash.
@@ -33,12 +38,19 @@ Milestone 5: actions, sudo, terminal, commands and agent keys.
 - Milestone 4 with a real Docker: a container stopped elsewhere showed as stopped within 2 seconds,
   and typing its name and Enter opened its page. Broken on purpose, one at a time: Docker, the
   watcher, a service, `services.yaml`, and a log without the right to read it.
+- Milestone 5 with a real Docker, sudo and systemd: two clicks ran one restart, also when both came at
+  the same moment. A person without rights was refused by the server. A request of an agent did
+  nothing until someone pressed Allow. The terminal with `vi` and `htop`, 60,000 long lines at once, a
+  shell inside a container, and phone width. Restarting with a wrong and then the right password also on
+  Ubuntu 26.04, which has another program for sudo.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 
 ## Not checked
 
 - Temperature against `sensors`, and processor use against `top`.
 - Pools and drives on real hardware: ZFS, Btrfs, RAID and `smartctl`. Tests cover what they print.
+- A program inside a container that ignores Ctrl+C and Ctrl+D, such as an editor, keeps running there when
+  its terminal is closed. Docker offers no way to end it without asking for the rights again.
 - A real server. Everything ran in containers.
 - A review of the root helper and the watcher by a person. Do this before opening the dashboard to a network.
 
@@ -58,6 +70,19 @@ Milestone 5: actions, sudo, terminal, commands and agent keys.
   services come from `systemctl`, which every version of systemd answers the same way.
 - **The watcher is apart from the helper.** One checks passwords, the other looks at things every few
   seconds, and neither needs the rights of the other.
+- **Actions run in a process of their own, apart from the session process.** That one is locked down as it
+  only needs files, and sudo and a shell cannot work under those locks.
+- **Nothing runs twice.** Each click has its own id, one thing can only have one action at a time, and what
+  counts is how the thing is afterwards, read again, not that the command ended well.
+- **sudo decides, not the dashboard.** The password goes straight to it and is not kept. sudo may
+  remember it for some minutes, as in a terminal, but never for an agent that acts alone.
+- **Agents start with the right to ask.** They change dashboards at once, because that can be taken back.
+  Restarting and shutting down the server always waits for a person, whatever `agents.yaml` says.
+- **Requests, changes and notes are kept in memory only.** After a restart an agent asks again. The action
+  log keeps what was done.
+- **The terminal is on** for everyone who may sign in, because they have the same over SSH. `terminal: false`
+  switches it off. The log says when one was opened and closed, never what was typed.
+- **Our own screen for the terminal and our own MCP**, because both are small here and need no library.
 - **Container logs are only for people who can read them anyway**: root and the group docker. The
   journal checks the person itself.
 - **A Docker that someone stopped is left alone.** Connecting to its socket would start it again.

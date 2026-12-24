@@ -12,6 +12,8 @@ use tokio::{
 };
 use tower::ServiceExt;
 
+mod doing;
+
 use super::*;
 use crate::testing::temp_dir;
 

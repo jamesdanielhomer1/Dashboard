@@ -28,6 +28,13 @@ pub struct Config {
     /// Other names people use to open the dashboard, such as `dash.example.com`.
     #[serde(default)]
     pub names: Vec<String>,
+    /// Whether people can open a terminal.
+    #[serde(default = "yes")]
+    pub terminal: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn session_minutes() -> u64 {
@@ -292,5 +299,18 @@ mod tests {
         assert!(LiveConfig::load(&dir.join("missing.yaml"), &dir).is_err());
         fs::write(dir.join("config.yaml"), "allowed_users: [root]").unwrap();
         assert!(LiveConfig::load(&dir.join("config.yaml"), &dir).is_err());
+    }
+
+    #[test]
+    fn a_line_is_named_once() {
+        for text in [
+            "version: 1\nnope: 2\n",
+            "version: 1\nlisten: [\n",
+            "version: x\n",
+        ] {
+            let error = Config::parse(text).unwrap_err();
+            let named = error.to_lowercase().matches("line ").count();
+            assert_eq!(named, 1, "{error}");
+        }
     }
 }

@@ -45,6 +45,9 @@ pub enum Request {
     Log {
         container: String,
         lines: u32,
+        /// Stop after the last line in place of waiting for more.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        ends: bool,
     },
 }
 
@@ -85,7 +88,7 @@ pub fn run() -> Result<(), String> {
     if !caller.is_root() && Some(caller) != service.map(|u| u.uid) {
         return Err(format!("refused a request from user id {caller}"));
     }
-    let Some((container, lines)) = serve(stdin.lock(), std::io::stdout(), looker)? else {
+    let Some((container, lines, ends)) = serve(stdin.lock(), std::io::stdout(), looker)? else {
         return Ok(());
     };
     // A container can be silent for days, so this waits for the page to go away.
@@ -93,7 +96,7 @@ pub fn run() -> Result<(), String> {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         std::process::exit(0);
     });
-    docker::follow_log(&container, lines, std::io::stdout())
+    docker::follow_log(&container, lines, !ends, std::io::stdout())
 }
 
 /// Answers each line until the other side is gone, or until it asks for a log.
@@ -101,7 +104,7 @@ fn serve(
     mut input: impl BufRead,
     mut output: impl Write,
     looker: impl Fn(Look) -> Box<dyn Looker>,
-) -> Result<Option<(String, u32)>, String> {
+) -> Result<Option<(String, u32, bool)>, String> {
     let mut current: Option<(Look, Box<dyn Looker>)> = None;
     loop {
         let mut line = String::new();
@@ -112,7 +115,11 @@ fn serve(
         let request = serde_json::from_str(&line).map_err(|_| "could not read the request")?;
         let look = match request {
             Request::Look(look) => look,
-            Request::Log { container, lines } => return Ok(Some((container, lines))),
+            Request::Log {
+                container,
+                lines,
+                ends,
+            } => return Ok(Some((container, lines, ends))),
         };
         let (_, looker) = match &mut current {
             Some(same) if same.0 == look => same,

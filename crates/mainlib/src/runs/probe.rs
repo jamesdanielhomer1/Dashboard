@@ -261,4 +261,69 @@ pub mod tests {
         let error = probe("127.0.0.1", port, "/", None, short).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
     }
+
+    /// Gives its pieces one by one, and then this error.
+    struct Pieces(Vec<&'static str>, io::ErrorKind);
+
+    impl Read for Pieces {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(self.1.into());
+            }
+            let piece = self.0.remove(0).as_bytes();
+            out[..piece.len()].copy_from_slice(piece);
+            Ok(piece.len())
+        }
+    }
+
+    impl Write for Pieces {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn an_answer_can_come_in_pieces_and_end_badly() {
+        let read = |pieces: &[&'static str], until| {
+            head(
+                Pieces(pieces.to_vec(), io::ErrorKind::ConnectionReset),
+                "h",
+                "/",
+                until,
+            )
+        };
+        let soon = Instant::now() + LIMIT;
+        let whole = read(&["HTTP/1.1 200 OK\r\n", "A: b\r\n\r\n", "never read"], soon);
+        assert_eq!(whole.unwrap(), "HTTP/1.1 200 OK\r\nA: b\r\n\r\n");
+        let cut = read(&["HTTP/1.1 204 None\r\n"], soon);
+        assert_eq!(cut.unwrap(), "HTTP/1.1 204 None\r\n");
+        let nothing = read(&[], soon).unwrap_err();
+        assert_eq!(nothing.kind(), io::ErrorKind::ConnectionReset);
+        let late = read(&["HTTP/1.1 200 OK\r\n"], Instant::now() - LIMIT).unwrap_err();
+        assert_eq!(late.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn both_ways_are_only_tried_when_the_first_says_little() {
+        // Counts how often someone connects.
+        let counting = |answer: &'static str| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (tell, told) = std::sync::mpsc::channel();
+            thread::spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let _ = tell.send(());
+                    let _ = stream.read(&mut [0; 2048]);
+                    let _ = stream.write_all(answer.as_bytes());
+                }
+            });
+            let page = probe("127.0.0.1", port, "/", None, LIMIT);
+            (page.map(|page| page.status).ok(), told.try_iter().count())
+        };
+        assert_eq!(counting("HTTP/1.1 200 OK\r\n\r\n"), (Some(200), 1));
+        assert_eq!(counting("HTTP/1.1 400 Bad\r\n\r\n"), (Some(400), 2));
+    }
 }

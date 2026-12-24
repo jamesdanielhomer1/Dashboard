@@ -85,7 +85,7 @@ impl Log {
 }
 
 /// Names of services and containers. Systemd also uses `@`, `:` and `\`.
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     let good =
         |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '@' | ':' | '\\');
     (1..=255).contains(&name.len()) && !name.starts_with('-') && name.chars().all(good)
@@ -230,5 +230,16 @@ mod tests {
         assert!(line.text.len() < defaults::LONGEST_LOG_LINE && line.text.ends_with('…'));
         assert_eq!(from_journal("-- cursor", true), None);
         assert_eq!(from_journal("{}", true), None);
+    }
+
+    #[test]
+    fn the_end_of_a_log_is_a_note_that_ends_it() {
+        let end = Line::end("gone");
+        assert!(end.end && end.note);
+        assert!(!Line::note("still here").end);
+        let whole = "a".repeat(defaults::LONGEST_LOG_LINE);
+        let entry = json!({ "MESSAGE": whole, "__REALTIME_TIMESTAMP": "2001999" }).to_string();
+        let line = from_journal(&entry, true).unwrap();
+        assert_eq!((line.at, line.text.len()), (Some(2001), whole.len()));
     }
 }

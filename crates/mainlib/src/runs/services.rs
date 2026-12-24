@@ -186,6 +186,8 @@ pub struct Services {
     list: String,
     read_at: Option<Instant>,
     details: serde_json::Value,
+    /// Runs systemctl. Another one in tests.
+    systemctl: fn(&[&str]) -> Result<String, String>,
 }
 
 impl Services {
@@ -196,6 +198,7 @@ impl Services {
             list: String::new(),
             read_at: None,
             details: serde_json::Value::Null,
+            systemctl,
         }
     }
 
@@ -224,11 +227,15 @@ impl Source for Services {
         defaults::SERVICES_EVERY
     }
 
+    fn hurry(&mut self) {
+        self.read_at = None;
+    }
+
     fn read(&mut self) -> Result<Reading, String> {
         if !self.root.join("run/systemd/system").exists() {
             return Ok(Reading::Absent);
         }
-        let list = systemctl(&[
+        let list = (self.systemctl)(&[
             "list-units",
             "--all",
             "--type=service,timer",
@@ -243,8 +250,8 @@ impl Source for Services {
         if old || list != self.list {
             let mut args = vec!["show", "*.service", "*.timer", "--no-pager"];
             args.extend(DETAILS.split(' '));
-            let text = systemctl(&args)?;
-            let files = systemctl(&[
+            let text = (self.systemctl)(&args)?;
+            let files = (self.systemctl)(&[
                 "list-unit-files",
                 "--type=service",
                 "--plain",
@@ -397,5 +404,87 @@ Id=backup.timer
         let root = crate::testing::temp_dir();
         let mut source = Services::new(&root, Arc::default());
         assert_eq!(source.read(), Ok(Reading::Absent));
+    }
+
+    #[test]
+    fn the_long_look_is_only_taken_when_something_changed() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static LONG: AtomicUsize = AtomicUsize::new(0);
+        static CHANGED: AtomicUsize = AtomicUsize::new(0);
+        let root = crate::testing::temp_dir();
+        std::fs::create_dir_all(root.join("run/systemd/system")).unwrap();
+        std::fs::create_dir_all(root.join("proc")).unwrap();
+        std::fs::write(root.join("proc/uptime"), "100.50 300.00\n").unwrap();
+        let seen = Arc::<Seen>::default();
+        let mut source = Services::new(&root, seen.clone());
+        source.systemctl = |args| {
+            Ok(match args[0] {
+                "list-units" => format!("list {}", CHANGED.load(SeqCst)),
+                "show" => {
+                    LONG.fetch_add(1, SeqCst);
+                    format!(
+                        "{}\n\nId=mainlib-watch@4.service\nLoadState=loaded\n\nId=gone.service\nLoadState=not-found\n",
+                        SHOW.replace("LoadState=loaded\n", "")
+                            .replace("\nId=", "\nLoadState=loaded\nId=")
+                    )
+                }
+                _ => "idle.service disabled enabled\n".into(),
+            })
+        };
+        let mut read = || match source.read() {
+            Ok(Reading::Ready { details, .. }) => details,
+            other => panic!("not ready: {other:?}"),
+        };
+        let first = read();
+        let names = |list: &serde_json::Value| -> Vec<String> {
+            let list = list.as_array().unwrap().iter();
+            list.map(|one| one["name"].as_str().unwrap().into())
+                .collect()
+        };
+        let services = names(&first["services"]);
+        assert!(services.contains(&"web".into()) && services.contains(&"idle".into()));
+        assert!(
+            !services
+                .iter()
+                .any(|name| name.starts_with("mainlib") || name == "gone")
+        );
+        assert_eq!(names(&first["timers"]).len(), 2);
+        assert!(seen.services.lock().unwrap().is_some());
+        // It runs a day after the start of the server, which was 100 seconds ago.
+        let next = first["timers"].as_array().unwrap().iter();
+        let next: Vec<_> = next.filter_map(|one| one["next"].as_u64()).collect();
+        let booted = now() - 100_500;
+        assert!(
+            next.iter().any(|at| at.abs_diff(booted + 90_000) < 5_000),
+            "{next:?} {booted}"
+        );
+        assert_eq!(read(), first);
+        assert_eq!(LONG.load(SeqCst), 1);
+        CHANGED.fetch_add(1, SeqCst);
+        read();
+        assert_eq!(LONG.load(SeqCst), 2);
+        // What starts with the server is not in the short list, so an action asks for all of it.
+        source.hurry();
+        source.read().unwrap();
+        assert_eq!(LONG.load(SeqCst), 3);
+    }
+
+    #[test]
+    fn what_a_timer_counts_from_is_said() {
+        assert_eq!(
+            schedule("{ OnActiveUSec=5min ; next_elapse=1 }").unwrap(),
+            "5min after it is turned on"
+        );
+    }
+
+    #[test]
+    fn memory_is_only_told_for_what_runs() {
+        let told = |sub: &str| {
+            let text = format!(
+                "Id=a.service\nMemoryCurrent=5\nActiveState={sub}\nSubState=running\nLoadState=loaded"
+            );
+            service(&blocks(&text)[0]).memory
+        };
+        assert_eq!((told("active"), told("failed")), (Some(5), None));
     }
 }

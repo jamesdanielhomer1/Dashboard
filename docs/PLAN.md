@@ -31,4 +31,7 @@ feature list does not mark for the first version.
 - **The helper runs as root.** It has a fixed list of requests, checks every value, and needs a
   review by a person before the dashboard is opened to a network.
 - **The watcher runs as root too**, but only ever reads. It cannot reach the network.
+- **The act process has all the rights of the person.** Only the web service can reach it, so whoever
+  takes over the web service can act as the people who are signed in, as far as sudo lets them
+  without a password.
 - **Linux versions differ.** `install/test` installs it on several of them for every change.

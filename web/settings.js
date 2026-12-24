@@ -44,6 +44,8 @@ export const LONGEST_WAIT = 10_000;
 
 /** How often the page tells the server that someone is using it. */
 export const ACTIVE_EVERY = MINUTE;
+/** How often it says that someone still edits, so that agents keep off. */
+export const EDITING_EVERY = 20_000;
 export const LOG_EVERY = 15_000;
 /** A log tile keeps this many lines. */
 export const LINES_KEPT = 1000;

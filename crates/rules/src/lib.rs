@@ -1,6 +1,7 @@
 //! Who may do what. Every decision here is a plain function of its inputs:
 //! no files, no clock, no network. The web service and the root helper both ask here.
 
+pub mod agents;
 mod limiter;
 mod origin;
 

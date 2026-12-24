@@ -1,6 +1,7 @@
 // Everything about one thing: what was selected in another tile. No settings.
 
-import { h } from "../../dom.js";
+import { actionBar, offersFor } from "../../doing.js";
+import { h, icon } from "../../dom.js";
 import { duration, join, memory, moment, storage } from "../../format.js";
 import { addressOf, find, launcherOf, listOf, pageLink, split, stateOf, troubleOf } from "../../things.js";
 import { checkWords } from "../pools/tile.js";
@@ -51,7 +52,26 @@ export default {
   /** `of` is for showing one thing whatever is selected; a dashboard file cannot set it. */
   create(body, { of: fixed }, page) {
     let shown = "";
-    return {
+    let offersOf = "";
+    const facts = h("div", {});
+    const doing = h("div", {});
+    body.append(facts, doing);
+
+    /** The buttons stay as they are while nothing changes, so that the focus stays too. */
+    function drawDoing(kind, thing, trouble) {
+      const able = thing && !trouble && (kind === "container" || kind === "service");
+      const offers = able && offersFor(`${kind}:${thing.name}`, `${thing.state} ${thing.boot ?? ""}`, () => body.isConnected && api.update());
+      const text = JSON.stringify([able && thing.name, offers]);
+      if (text === offersOf) return;
+      offersOf = text;
+      if (!offers) return doing.replaceChildren();
+      const bar = actionBar(offers, thing.name);
+      if (kind === "container" && page.server.terminal && page.openTerminal && ["running", "unhealthy"].includes(thing.state))
+        bar.append(h("button", { class: "button small", onclick: () => page.openTerminal(thing.name) }, icon("terminal"), "Terminal"));
+      doing.replaceChildren(bar);
+    }
+
+    const api = {
       update() {
         const of = fixed ?? page.picked;
         const [kind, name] = split(of);
@@ -60,23 +80,25 @@ export default {
         const trouble = thing ? troubleOf(page.feed, kind) : "";
         const since = thing?.since && !trouble && now > thing.since ? `${moment(thing.since)}, ${duration(now - thing.since)}` : "";
         const pages = launcherOf(page.feed).list.filter((item) => `${item.kind}:${item.of}` === of).flatMap((item) => item.pages);
+        drawDoing(kind, thing, trouble);
         const text = JSON.stringify([of, thing, since, pages, trouble]);
         if (text === shown) return;
         shown = text;
         if (!thing) {
           const gone = of && listOf(page.feed, kind).length > 0;
-          body.replaceChildren(h("p", { class: "muted" }, gone ? `${name} is no longer on this server.` : "Select a container, service, pool or drive in another tile to see it here."));
+          facts.replaceChildren(h("p", { class: "muted" }, gone ? `${name} is no longer on this server.` : "Select a container, service, pool or drive in another tile to see it here."));
           return;
         }
         const links = pages.map((one) => addressOf(one)).filter(Boolean).map((address) => h("div", {}, pageLink(address, {}, address)));
-        const facts = [["Since", since], ...FACTS[kind](thing), ["Web page", links.length ? links : ""]].filter(([, value]) => value);
-        body.replaceChildren(
+        const lines = [["Since", since], ...FACTS[kind](thing), ["Web page", links.length ? links : ""]].filter(([, value]) => value);
+        facts.replaceChildren(
           h("div", { class: "headline" }, h("h3", {}, thing.name), trouble ? h("span", { class: "muted" }, `was ${thing.state}`) : stateOf(thing.state)),
           ...(trouble ? [h("p", { class: "bad" }, `This is what was seen last: ${trouble}`)] : []),
           ...(thing.why ? [h("p", { class: "bad" }, thing.why)] : []),
-          h("dl", {}, facts.flatMap(([word, value]) => [h("dt", {}, word), h("dd", {}, value)])),
+          h("dl", {}, lines.flatMap(([word, value]) => [h("dt", {}, word), h("dd", {}, value)])),
         );
       },
     };
+    return api;
   },
 };

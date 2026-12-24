@@ -1,6 +1,8 @@
 // The timers of systemd: work that starts at set times. No settings.
 
 import { duration, moment } from "../../format.js";
+import { act } from "../../doing.js";
+import { h } from "../../dom.js";
 import { createTable, emptyWords } from "../../table.js";
 import { timersOf } from "../../things.js";
 
@@ -19,6 +21,7 @@ export default {
         { name: "When", class: "wide muted", of: (t) => t.schedule.join(", ") },
         { name: "Next", of: (t) => t.next && (t.in ? `in ${t.in}` : "now") },
         { name: "Last", class: "wide muted", of: (t) => (t.last ? moment(t.last) : "never") },
+        { name: "", class: "number", of: (t) => h("button", { class: "button small", "aria-label": `Run ${t.name} now`, onclick: () => act({ op: "timer.run", target: t.name, label: "Run now" }) }, "Run now") },
       ],
     });
     return {

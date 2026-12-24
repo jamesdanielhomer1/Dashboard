@@ -51,6 +51,8 @@ pub trait Source: Send {
     fn retry(&self) -> Duration {
         defaults::LONGEST_RETRY
     }
+    /// Something was just changed, so the next look must not reuse an earlier one.
+    fn hurry(&mut self) {}
     /// Reads once. An error is one plain sentence for the person looking at the tile.
     fn read(&mut self) -> Result<Reading, String>;
 }

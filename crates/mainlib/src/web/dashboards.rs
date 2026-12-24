@@ -108,8 +108,8 @@ impl From<Problem> for ApiError {
     }
 }
 
-async fn ask(app: &App, session: &Session, request: Request) -> Answer {
-    let answer = app.ways.files.ask(session.uid, &request).await;
+pub async fn ask(app: &App, uid: u32, request: Request) -> Answer {
+    let answer = app.ways.files.ask(uid, &request).await;
     let mut answer = answer.map_err(|error| {
         let words = "Your dashboards could not be reached.";
         let mut answer = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, words).hint(&error);
@@ -123,7 +123,7 @@ async fn ask(app: &App, session: &Session, request: Request) -> Answer {
 /// Dashboards, themes and choices together, so the page needs one request.
 async fn list(app: Arc<App>, headers: HeaderMap) -> Answer {
     let (_, session) = app.session(&headers, false)?;
-    let answer = ask(&app, &session, Request::List {}).await;
+    let answer = ask(&app, session.uid, Request::List {}).await;
     answer.map_err(|mut error| {
         // Without the files there is still something to show.
         error.body["overview"] = Kind::Dashboards.check(OVERVIEW).unwrap_or_default();
@@ -133,7 +133,7 @@ async fn list(app: Arc<App>, headers: HeaderMap) -> Answer {
 
 async fn read(app: Arc<App>, headers: HeaderMap, kind: Kind, id: String) -> Answer {
     let (_, session) = app.session(&headers, false)?;
-    ask(&app, &session, Request::Read { kind, id }).await
+    ask(&app, session.uid, Request::Read { kind, id }).await
 }
 
 /// Asks for a change, and writes it to the action log if it was made.
@@ -146,7 +146,7 @@ async fn change(
     request: Request,
 ) -> Answer {
     let (_, session) = app.session(headers, true)?;
-    let answer = ask(app, &session, request).await?;
+    let answer = ask(app, session.uid, request).await?;
     let target = id.unwrap_or_else(|| answer["id"].as_str().unwrap_or_default().to_string());
     sign_in::log_done(app, &session.user, &address_of(who), action, &target).await;
     Ok(answer)
@@ -202,7 +202,7 @@ async fn choose(
     Json(Choices { tabs, theme }): Json<Choices>,
 ) -> Answer {
     let (_, session) = app.session(&headers, true)?;
-    ask(&app, &session, Request::Choose { tabs, theme }).await
+    ask(&app, session.uid, Request::Choose { tabs, theme }).await
 }
 
 async fn yaml(State(app): State<Arc<App>>, headers: HeaderMap, Json(work): Json<Yaml>) -> Answer {
@@ -213,7 +213,7 @@ async fn yaml(State(app): State<Arc<App>>, headers: HeaderMap, Json(work): Json<
         Yaml::Restyle { text, theme } => Request::Restyle { text, theme },
         Yaml::Tile { tile, text } => Request::Tile { tile, text },
     };
-    ask(&app, &session, request).await
+    ask(&app, session.uid, request).await
 }
 
 /// What dashboards and themes can contain, for the editor and for agents.
@@ -225,6 +225,7 @@ async fn schema(State(app): State<Arc<App>>, headers: HeaderMap) -> Answer {
         "common": layout::COMMON,
         "metrics": METRICS,
         "history": layout::HISTORY,
+        "actions": crate::actions::OPS,
         "dashboard": layout::schema(),
         "theme": theme::schema(),
     })))

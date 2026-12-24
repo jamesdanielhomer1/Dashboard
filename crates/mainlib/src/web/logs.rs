@@ -71,15 +71,19 @@ async fn may_read(app: &App, user: String) -> bool {
     tokio::task::spawn_blocking(look).await.unwrap_or(false)
 }
 
-async fn open(app: &App, uid: u32, log: Log) -> std::io::Result<UnixStream> {
+async fn open(app: &App, uid: u32, log: Log, ends: bool) -> std::io::Result<UnixStream> {
     let (socket, mut request) = match log {
         Log::Container(container) => {
             let lines = defaults::LOG_LINES;
-            let request = watch::Request::Log { container, lines };
+            let request = watch::Request::Log {
+                container,
+                lines,
+                ends,
+            };
             (app.ways.watcher.clone(), serde_json::to_vec(&request)?)
         }
         log => {
-            let request = session::Request::Log { log };
+            let request = session::Request::Log { log, ends };
             let socket = session::socket(&app.ways.files.folder, uid);
             (socket, serde_json::to_vec(&request)?)
         }
@@ -99,6 +103,35 @@ async fn send(socket: &mut WebSocket, lines: &[Line]) -> Result<(), String> {
     }
 }
 
+/// The newest lines of a log, for a command.
+pub async fn last_lines(app: &App, user: &str, uid: u32, log: Log) -> Result<Vec<Line>, ApiError> {
+    if matches!(log, Log::Container(_)) && !may_read(app, user.into()).await {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, NOT_YOURS));
+    }
+    let stream = open(app, uid, log, true).await.map_err(|error| {
+        let words = "This log cannot be reached.";
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, words).hint(&error.to_string())
+    })?;
+    let mut lines = BufReader::new(stream);
+    let mut found = Vec::new();
+    let until = tokio::time::Instant::now() + defaults::LAST_LINES_TIME;
+    while found.len() < defaults::MOST_LOG_LINES as usize {
+        let mut line = Vec::new();
+        let mut limited = (&mut lines).take(4 * defaults::LONGEST_LOG_LINE as u64);
+        match tokio::time::timeout_at(until, limited.read_until(b'\n', &mut line)).await {
+            Ok(Ok(1..)) => found.extend(serde_json::from_slice::<Line>(&line).ok()),
+            Ok(_) => break,
+            // Part of a log would look like all of it.
+            Err(_) => {
+                let words = "The log takes too long to read.";
+                return Err(ApiError::new(StatusCode::GATEWAY_TIMEOUT, words)
+                    .hint("Try again. The server may be busy."));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Passes lines on, those that come together in one message. An error is told to the page.
 async fn follow(
     app: &App,
@@ -107,7 +140,7 @@ async fn follow(
     log: Log,
     socket: &mut WebSocket,
 ) -> Result<(), String> {
-    let stream = open(app, uid, log).await.map_err(|error| {
+    let stream = open(app, uid, log, false).await.map_err(|error| {
         format!("This log cannot be reached: {error}. Signing in again may help.")
     })?;
     let mut lines = BufReader::new(stream);

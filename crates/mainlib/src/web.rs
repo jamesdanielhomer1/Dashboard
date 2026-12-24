@@ -1,12 +1,19 @@
 //! The web service: pages, the API, and the live event stream.
 
+mod actions;
+mod commands;
 mod dashboards;
+mod desk;
 mod events;
+mod keys;
 mod logs;
 mod sign_in;
+mod terminal;
+
+pub use commands::{Local, help_text, serve_local};
 
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -19,7 +26,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{any, delete, get, post},
+    routing::{any, delete, get, post, put},
 };
 use rules::SignInLimiter;
 use serde::Deserialize;
@@ -27,6 +34,7 @@ use serde_json::{Value, json};
 use tokio::sync::{RwLock, Semaphore};
 
 use crate::{
+    act::ActClient,
     assets,
     config::LiveConfig,
     defaults,
@@ -64,6 +72,13 @@ pub struct App {
     pub store: Store,
     pub hub: Arc<Hub>,
     pub ways: Ways,
+    /// Does things as a person. It listens beside their session process.
+    pub act: ActClient,
+    pub attempts: actions::Attempts,
+    pub desk: desk::Desk,
+    pub keys: keys::Keys,
+    /// Room for terminals.
+    pub terminals: Arc<Semaphore>,
     /// Room for logs that are being followed.
     pub logs: Arc<Semaphore>,
     /// People whose session process may be running.
@@ -91,6 +106,13 @@ impl App {
             sessions: Sessions::default(),
             store,
             hub,
+            act: ActClient {
+                folder: ways.files.folder.clone(),
+            },
+            attempts: actions::Attempts::default(),
+            desk: desk::Desk::default(),
+            keys: keys::Keys::default(),
+            terminals: Arc::new(Semaphore::new(defaults::TERMINALS_AT_ONCE)),
             ways,
             logs: Arc::new(Semaphore::new(defaults::LOGS_AT_ONCE)),
             started: Mutex::default(),
@@ -142,6 +164,7 @@ impl App {
 }
 
 /// Every error has the same shape: what went wrong, and what to try next.
+#[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
     body: Value,
@@ -202,6 +225,8 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     let config = app.config.current();
     let changes = !matches!(*request.method(), Method::GET | Method::HEAD);
     let live = headers.contains_key(header::UPGRADE);
+    // An agent has no cookie that another website could use, and sends its key itself.
+    let with_key = request.uri().path() == "/api/commands" && keys::key_of(headers).is_some();
     let mut response = if !rules::host_is_ours(host, &app.system.hostname, &config.names) {
         ApiError::new(
             StatusCode::MISDIRECTED_REQUEST,
@@ -210,6 +235,7 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
         .hint("Use the server's IP address, or add the name under names in config.yaml.")
         .into_response()
     } else if (changes || live)
+        && !with_key
         && !rules::origin_matches(header_text(headers, &header::ORIGIN), host)
     {
         ApiError::new(
@@ -265,6 +291,15 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/log", get(log))
         .route("/api/events", any(events::connect))
         .route("/api/logs", any(logs::connect))
+        .route("/api/actions", get(actions::list).post(actions::act))
+        .route("/api/terminal", any(terminal::connect))
+        .route("/api/requests/{id}", post(desk::decide))
+        .route("/api/changes/{id}/undo", post(commands::undo_button))
+        .route("/api/editing", put(desk::editing))
+        .route(
+            "/api/commands",
+            post(commands::send).layer(DefaultBodyLimit::max(defaults::MAX_FILE_REQUEST)),
+        )
         .merge(dashboards::router())
         .fallback(get(file))
         .layer(DefaultBodyLimit::max(defaults::MAX_REQUEST))
@@ -292,6 +327,7 @@ async fn capabilities(
         "version": env!("CARGO_PKG_VERSION"),
         "system": app.system,
         "sources": app.hub.states(now()),
+        "terminal": app.config.current().terminal,
     })))
 }
 
@@ -310,7 +346,18 @@ async fn metrics(
     Query(query): Query<MetricsQuery>,
 ) -> Result<Json<Value>, ApiError> {
     app.session(&headers, false)?;
-    let Some(index) = METRICS.iter().position(|m| *m == query.name) else {
+    let points = points(&app, &query.name, query.from, query.to).await?;
+    Ok(Json(json!({ "ok": true, "points": points })))
+}
+
+/// The points of one metric between two times, oldest first.
+async fn points(
+    app: &App,
+    name: &str,
+    from: u64,
+    to: u64,
+) -> Result<Vec<(u64, Option<f64>)>, ApiError> {
+    let Some(index) = METRICS.iter().position(|m| *m == name) else {
         return Err(
             ApiError::new(StatusCode::NOT_FOUND, "There is no metric with this name.")
                 .field("name")
@@ -319,17 +366,14 @@ async fn metrics(
     };
     let fine: VecDeque<_> = app
         .hub
-        .lines_after(query.from.saturating_sub(1))
+        .lines_after(from.saturating_sub(1))
         .into_iter()
-        .filter(|line| line.at < query.to)
+        .filter(|line| line.at < to)
         .collect();
-    let fine_from = fine.front().map_or(query.to, |line| line.at);
+    let fine_from = fine.front().map_or(to, |line| line.at);
     let mut points: Vec<(u64, Option<f64>)> = Vec::new();
-    if query.from < fine_from {
-        let stored = app
-            .store
-            .history(METRICS[index], query.from, fine_from)
-            .await;
+    if from < fine_from {
+        let stored = app.store.history(METRICS[index], from, fine_from).await;
         let stored = stored.map_err(|error| {
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -340,7 +384,7 @@ async fn metrics(
         points.extend(stored.into_iter().map(|(at, value)| (at, Some(value))));
     }
     points.extend(fine.iter().map(|line| (line.at, line.values[index])));
-    Ok(Json(json!({ "ok": true, "points": points })))
+    Ok(points)
 }
 
 /// The newest action log lines this person may see.
@@ -388,7 +432,10 @@ pub async fn end_sessions(app: Arc<App>) {
     loop {
         if let Ok(_gate) = app.signing_in.try_write() {
             let started = app.started.lock().unwrap().clone();
-            let gone = started.iter().filter(|uid| !app.sessions.any_of(**uid));
+            let minutes = app.config.current().session_timeout_minutes;
+            let gone = started
+                .iter()
+                .filter(|uid| !app.sessions.any_of(**uid) && !app.keys.any_of(**uid, minutes));
             let mut wanted: Vec<_> = gone.copied().map(Some).collect();
             if left_over && started.is_empty() {
                 wanted.push(None);

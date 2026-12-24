@@ -7,6 +7,10 @@ pub const TLS_DIR: &str = "/etc/mainlib/tls";
 pub const DATA_DIR: &str = "/var/lib/mainlib";
 pub const HELPER_DATA_DIR: &str = "/var/lib/mainlib-helper";
 pub const SERVICES_FILE: &str = "/etc/mainlib/services.yaml";
+pub const AGENTS_FILE: &str = "/etc/mainlib/agents.yaml";
+pub const AGENT_KEYS: &str = "/etc/mainlib/agent-keys";
+/// Where the command line tool reaches the web service.
+pub const COMMAND_SOCKET: &str = "/run/mainlib/commands.sock";
 pub const WATCH_SOCKET: &str = "/run/mainlib-watch.sock";
 pub const HELPER_SOCKET: &str = "/run/mainlib-helper.sock";
 /// One socket for each person who is signed in.
@@ -44,6 +48,30 @@ pub const SESSION_IDLE_TIME: Duration = Duration::from_secs(300);
 /// How long a new or idle connection may stay open without sending a request.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Stopping a service can take systemd a minute and a half.
+pub const ACTION_TIME: Duration = Duration::from_secs(100);
+/// How long a page waits for the end of an action before it asks again.
+pub const ACTION_ANSWER_TIME: Duration = Duration::from_secs(15);
+/// How long the new state is waited for once an action ended.
+pub const STATE_TIME: Duration = Duration::from_secs(8);
+/// The answer to an action is kept this long, so that a repeat does not run it again.
+pub const ACTIONS_KEPT_MS: u64 = 10 * 60_000;
+/// Commands of the command line tool that are answered at the same time for one account.
+pub const COMMANDS_AT_ONCE: usize = 16;
+/// Requests of agents that can wait for one person at the same time.
+pub const MOST_WAITING: usize = 20;
+/// The page says every 20 seconds that someone is still editing.
+pub const EDITING_MS: u64 = 45_000;
+/// How long a command waits for the last lines of a log.
+pub const LAST_LINES_TIME: Duration = Duration::from_secs(20);
+/// How long a key is believed before the helper checks it again.
+pub const KEY_KEPT_MS: u64 = 60_000;
+pub const RIGHTS_KEPT: Duration = Duration::from_secs(20);
+/// Terminals that can be open at the same time, by everyone together.
+pub const TERMINALS_AT_ONCE: usize = 20;
+/// The most that can be typed or pasted at once.
+pub const MOST_TYPED: usize = 64 * 1024;
 
 pub const READ_EVERY: Duration = Duration::from_secs(2);
 pub const SERVICES_EVERY: Duration = Duration::from_secs(3);

@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::yaml::{Data, Item, Key, Mistake};
-use crate::{logs::Log, sources::METRICS};
+use crate::{actions, logs, logs::Log, sources::METRICS};
 
 /// What a setting accepts.
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -23,6 +23,10 @@ pub enum Accepts {
     Log,
     /// One of `SHOW`.
     Show,
+    /// The name of a container.
+    Container,
+    /// Actions with what they are done to, such as `container.restart films`.
+    Buttons,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -58,7 +62,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 14] = [
+pub const TILE_TYPES: [TileType; 16] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -146,6 +150,18 @@ pub const TILE_TYPES: [TileType; 14] = [
         settings: &[],
     },
     TileType {
+        name: "actions",
+        label: "Actions",
+        about: "Buttons that start, stop or restart what you choose",
+        settings: &[setting("buttons", Accepts::Buttons)],
+    },
+    TileType {
+        name: "terminal",
+        label: "Terminal",
+        about: "A shell on this server, or inside a container",
+        settings: &[setting("container", Accepts::Container)],
+    },
+    TileType {
         name: "audit",
         label: "Action log",
         about: "Who did what, and when",
@@ -160,6 +176,9 @@ pub const COMMON: [Setting; 2] = [
 
 /// The page knows how long each one is.
 pub const HISTORY: [&str; 5] = ["5 min", "15 min", "1 hour", "6 hours", "24 hours"];
+
+/// What fits in one tile.
+const MOST_BUTTONS: usize = 24;
 
 /// What a status tile can show.
 pub const SHOW: [&str; 2] = ["containers", "services"];
@@ -354,6 +373,15 @@ fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
             }
             Ok(source.into())
         }
+        Accepts::Container => {
+            let name = text(key, item, 200)?;
+            if !logs::is_name(&name) {
+                let words = format!("{}: use the name of a container", key.name);
+                return Err(Mistake::new(item.line, words));
+            }
+            Ok(name.into())
+        }
+        Accepts::Buttons => buttons(key, item),
         Accepts::Metrics => match &item.data {
             Data::List(list) if (1..=MOST_METRICS).contains(&list.len()) => list
                 .iter()
@@ -365,6 +393,38 @@ fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
             )),
         },
     }
+}
+
+fn buttons(key: &Key, item: &Item) -> Result<Value, Mistake> {
+    let Data::List(list) = &item.data else {
+        let words = format!("{}: use a list such as [container.restart films]", key.name);
+        return Err(Mistake::new(item.line, words));
+    };
+    if !(1..=MOST_BUTTONS).contains(&list.len()) {
+        let words = format!("{}: use 1 to {MOST_BUTTONS} buttons", key.name);
+        return Err(Mistake::new(item.line, words));
+    }
+    let one = |item: &Item| {
+        let button = text(key, item, 300)?;
+        let (name, target) = button.split_once(' ').unwrap_or((&button, ""));
+        match actions::find(name) {
+            Some(op) if op.takes(target) => Ok(Value::String(button)),
+            Some(_) if target.is_empty() => Err(Mistake::new(
+                item.line,
+                format!("{name} needs a name after it, such as {name} films"),
+            )),
+            Some(_) => Err(Mistake::new(
+                item.line,
+                format!("{name} cannot be done to \"{target}\""),
+            )),
+            None => {
+                let names: Vec<_> = actions::OPS.iter().map(|op| op.name).collect();
+                let words = format!("{}: use one of {}", key.name, names.join(", "));
+                Err(Mistake::new(item.line, words))
+            }
+        }
+    };
+    list.iter().map(one).collect()
 }
 
 /// Checks one part and everything in it. `count` numbers the parts.
@@ -507,6 +567,14 @@ pub fn schema() -> Value {
         Accepts::Log => json!({
             "type": "string", "pattern": "^(selected|all|kernel|(container|service):.+)$",
         }),
+        Accepts::Container => json!({ "type": "string" }),
+        Accepts::Buttons => json!({
+            "type": "array", "minItems": 1, "maxItems": MOST_BUTTONS,
+            "items": {
+                "type": "string",
+                "pattern": "^(server\\.(reboot|shutdown)|(container|service|timer)\\.[a-z]+ .+)$",
+            },
+        }),
         Accepts::Metrics => json!({
             "type": "array", "items": { "enum": METRICS },
             "minItems": 1, "maxItems": MOST_METRICS,
@@ -648,6 +716,35 @@ mod tests {
         }
         let many = "\n    - type: audit".repeat(300);
         assert!(parse(&format!("name: A\nlayout:\n  rows:{many}\n")).is_err());
+    }
+
+    #[test]
+    fn buttons_are_actions_that_exist() {
+        let tile = |buttons: &str| {
+            parse(&format!(
+                "name: A\nlayout:\n  type: actions\n  buttons: {buttons}\n"
+            ))
+        };
+        let good = tile("[container.restart films, server.reboot]").unwrap();
+        assert_eq!(
+            good.layout.unwrap().to_json()["buttons"],
+            json!(["container.restart films", "server.reboot"])
+        );
+        for (buttons, words) in [
+            ("server.reboot", "use a list"),
+            ("[]", "1 to"),
+            ("[container.restart]", "needs a name"),
+            ("[container.restart -a]", "cannot be done to"),
+            ("[server.reboot now]", "cannot be done to"),
+            ("[explode films]", "use one of container"),
+        ] {
+            let mistake = tile(buttons).unwrap_err();
+            assert!(mistake.text.contains(words), "{buttons}: {mistake}");
+            assert_eq!(mistake.line, 4);
+        }
+        let most = |count| tile(&format!("[{}]", vec!["server.reboot"; count].join(", ")));
+        assert!(most(MOST_BUTTONS).is_ok());
+        assert!(most(MOST_BUTTONS + 1).is_err());
     }
 
     #[test]

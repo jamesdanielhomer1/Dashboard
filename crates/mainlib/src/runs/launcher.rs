@@ -828,4 +828,58 @@ mod tests {
         let mut setup = Setup::new(json!([]), "");
         assert_eq!(setup.read()["list"], json!([]));
     }
+
+    #[test]
+    fn what_is_no_page_is_asked_less_often() {
+        let minute = 60_000;
+        let wait = |result: Result<Page, String>, since: Option<u64>, answered| {
+            Asked {
+                at: Instant::now(),
+                since,
+                result,
+                changed: 0,
+                answered,
+                given: false,
+            }
+            .wait()
+        };
+        let page = || Page {
+            secure: false,
+            status: 200,
+            time: Duration::ZERO,
+            for_people: true,
+        };
+        let no_page = || Err(NO_PAGE.to_string());
+        let old = Some(now() - 3 * minute);
+        assert_eq!(wait(Ok(page()), old, true), defaults::PAGES_EVERY);
+        assert_eq!(wait(no_page(), old, false), defaults::NO_PAGES_EVERY);
+        // It may only be starting, or it was a page before, or nobody knows how old it is.
+        let soon = Duration::from_secs(10);
+        assert_eq!(wait(no_page(), Some(now() - minute), false), soon);
+        assert_eq!(wait(no_page(), old, true), soon);
+        assert_eq!(wait(no_page(), None, false), soon);
+        assert_eq!(wait(Err("refused".into()), old, false), soon);
+    }
+
+    #[test]
+    fn an_unknown_service_is_only_missing_when_the_list_is_there() {
+        let file = "version: 1\nservices:\n  - {name: A, service: web.service}\n";
+        let mut setup = Setup::new(Value::Null, file);
+        assert_eq!(setup.read()["list"][0]["state"], "starting");
+        *setup.1.services.lock().unwrap() = Some(vec![]);
+        let item = setup.read()["list"][0].clone();
+        assert_eq!(item["state"], "missing");
+        assert_eq!(item["why"], "there is no service called web");
+    }
+
+    #[test]
+    fn names_and_addresses_have_a_longest_length() {
+        let file = |name: &str| format!("version: 1\nservices:\n  - {{name: {name}, web: 1}}\n");
+        assert!(parse(&file(&"a".repeat(60))).is_ok());
+        assert!(parse(&file(&"a".repeat(61))).is_err());
+        let address = |n: usize| format!("80/{}", "a".repeat(n - 3));
+        assert!(Address::parse(&address(500)).is_some());
+        assert!(Address::parse(&address(501)).is_none());
+        assert!(Address::parse("80/ä").is_none());
+    }
 }

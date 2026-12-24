@@ -104,6 +104,44 @@ systemctl start mainlib-watch.socket
 rm /run/docker.sock
 told '"containers":{"details":null,"metrics":[],"state":"absent"}' "it comes back, and says when there is no Docker"
 
+echo "- Doing things"
+settings 's/^  - pat$/  - pat\n  - root/'
+printf '[Service]\nExecStartPre=/bin/sh -c "sleep 1; echo x >>/run/starts"\nExecStart=/bin/sleep 9999\n' >/etc/systemd/system/demo.service
+systemctl daemon-reload; systemctl start demo
+starts() { wc -l </run/starts | tr -d ' '; }
+act() { call -b /tmp/cookie -d "{\"id\":\"$1\",\"op\":\"service.restart\",\"target\":\"demo\",\"confirm\":true}" "$AT/api/actions"; }
+sign_in pat right-pat >/dev/null; told '"name":"demo"' "a new service shows"
+has "$(get 'actions?of=service:demo')" '"ready":"no"' "someone without rights gets no button"
+has "$(act by-hand-1)" 'sudo is not on this server' "and is refused by the server, with the reason"
+ok "$(starts)" 1 "and nothing happened"
+ok "$(ps -o user= -p "$(systemctl show -p MainPID --value "mainlib-act@$PAT.service")" | tr -d ' ')" pat "their actions run as them"
+ok "$(setpriv --reuid kim --regid kim --clear-groups bash -c "exec 3<>/run/mainlib-session/$PAT-act.sock" >/dev/null 2>&1; echo $?)" 1 "other users cannot reach that process"
+sign_in root right-root >/dev/null
+act first-click >/tmp/one & act second-click >/tmp/two; wait $!
+ok "$(starts)" 2 "two clicks run one restart"
+has "$(cat /tmp/one /tmp/two)" 'demo is running.' "and it says how the service is now"
+has "$(cat /tmp/one /tmp/two)" 'just being restarted' "and that the other click was one too many"
+AGENT="$(mainlib agent add scout --user root | grep -o 'mainlib_[0-9a-f]*')"
+says() { MAINLIB_KEY="$AGENT" setpriv --reuid kim --regid kim --clear-groups mainlib run "$@" 2>&1; }
+has "$(says list services)" '"demo"' "an agent looks with its key"
+has "$(says 'do' service.restart demo 'why=a test')" '"state": "waiting"' "and asks before it does something"
+sleep 1; ok "$(starts)" 2 "which does nothing"
+REQUEST="$(says requests | grep -o '"r[0-9]*"' | tr -d '"')"
+has "$(call -b /tmp/cookie -d '{"allow":true}' "$AT/api/requests/$REQUEST")" 'demo is running.' "until a person allows it"
+ok "$(starts)" 3 "and then once"
+has "$(get log)" 'agent scout, allowed' "the action log names the agent"
+ok "$(as_web ls /etc/mainlib/agent-keys)" 2 "the web service cannot read the keys"
+mainlib agent remove scout >/dev/null
+ok "$(ls /etc/mainlib/agent-keys)" "" "removing an agent removes its key"
+shell_of() { timeout 3 curl -skN --http1.1 --noproxy '*' -b /tmp/cookie -H "Origin: $AT" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$AT/api/terminal?columns=80&rows=24" | tr -d '\0'; }
+sign_in pat right-pat >/dev/null
+SHELL_SAYS="$(shell_of)"
+has "$SHELL_SAYS" '$' "a terminal opens and shows the prompt"
+sleep 1; ok "$(ps -u pat -o tty= | grep -c pts)" 0 "its shell ends when the page closes"
+settings 's/^terminal: true/terminal: false/'
+has "$(shell_of)" 'switched off' "and it can be switched off"
+settings 's/^terminal: false/terminal: true/; /^  - root$/d'
+
 echo "- Failures stay where they happen"
 sign_in pat right-pat >/dev/null
 settings '$a oops: true'

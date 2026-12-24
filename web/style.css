@@ -313,8 +313,55 @@ dialog h3 { margin-top: 18px; }
 dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .sessions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .sessions div { display: grid; }
-#toasts { position: fixed; z-index: 5; left: 14px; bottom: 44px; display: grid; gap: 8px; width: min(350px, calc(100vw - 28px)); }
+#toasts { position: fixed; inset: auto auto 44px 14px; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
+#toasts:popover-open { display: grid; gap: 8px; width: min(350px, calc(100vw - 28px)); }
 .toast { padding: 10px 14px; background: var(--card); border: 1px solid var(--edge); border-radius: var(--corners); }
+
+/* Doing things: buttons, requests of agents, commands */
+.doing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.doing p { flex: 1 1 100%; }
+.detail .doing { margin-top: 14px; }
+.requests { display: grid; gap: 5px; padding: 0 14px; }
+.request { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 20px; padding: 9px 14px; background: var(--card); border-left: 4px solid var(--link); border-radius: var(--corners); overflow-wrap: anywhere; }
+.request > :first-child { flex: 1 1 300px; }
+.request:last-child { margin-bottom: 8px; }
+.asks { display: grid; gap: 8px; }
+.asks p.message { margin-bottom: 4px; }
+.toast .button { margin-left: 10px; }
+.ask-line { display: flex; gap: 8px; margin: 12px 0; }
+.code-input, .answer, dialog pre, .uses code { font: 13px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+.code-input { flex: 1; resize: vertical; }
+.answer:empty { display: none; }
+dialog pre { max-height: 40dvh; margin: 8px 0; padding: 10px 12px; overflow: auto; background: var(--plot); border: 1px solid var(--line); border-radius: var(--corners); white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog details { border-top: 1px solid var(--line); }
+dialog summary { padding: 10px 0; cursor: pointer; }
+.uses { max-height: 40dvh; overflow-y: auto; }
+.uses button { display: grid; gap: 1px; width: 100%; padding: 7px 8px; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.uses button:hover { background: var(--tint); }
+.happened { max-height: 40dvh; overflow-y: auto; }
+.happened li { padding: 5px 0; overflow-wrap: anywhere; }
+
+/* The terminal. The 16 colours are readable on --plot in both modes. */
+.terminal { --term0: #1f2122; --term1: #b3142a; --term2: #2b7048; --term3: #855a00; --term4: #1f5f86; --term5: #8a3a8f; --term6: #1b6e74; --term7: #6b6f70; --term8: #6b6f70; --term9: #c92a3f; --term10: #2f7d50; --term11: #8f6200; --term12: #2a6f9b; --term13: #9a49a0; --term14: #237b82; --term15: #55595a; }
+[data-mode="dark"] .terminal { --term0: #55595a; --term1: #ff8a95; --term2: #74c69a; --term3: #f0b840; --term4: #62aee6; --term5: #d79be0; --term6: #6fd0d6; --term7: #d3d6d6; --term8: #8d9293; --term9: #ff9fa8; --term10: #8dd6ae; --term11: #f7cb69; --term12: #8cc4e6; --term13: #e3b3ea; --term14: #93e0e5; --term15: #fff; }
+div.terminal { position: relative; flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; font-size: 13px; }
+.paper-term, .probe { font: 13px/1.35 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; white-space: pre; font-variant-ligatures: none; }
+.paper-term { flex: 1; min-height: 120px; padding: 4px 6px; overflow: hidden auto; background: var(--plot); border-radius: var(--corners); box-shadow: inset 0 0 0 1px var(--line); cursor: text; }
+.paper-term div div { min-height: 1.35em; }
+.terminal.typing .paper-term { box-shadow: inset 0 0 0 2px var(--link); }
+.probe { position: absolute; visibility: hidden; }
+.keys-in { position: absolute; bottom: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; }
+.terminal .bold { font-weight: 700; }
+.terminal .dim { opacity: 0.65; }
+.terminal .italic { font-style: italic; }
+.terminal .under { text-decoration: underline; }
+.terminal .struck { text-decoration: line-through; }
+.terminal .hidden { visibility: hidden; }
+.terminal .cursor { box-shadow: inset 0 0 0 1px var(--text); }
+.terminal.typing .cursor { color: var(--plot) !important; background: var(--text) !important; }
+.terminal > .button { align-self: flex-start; }
+.stack .terminal .paper-term { height: 50dvh; flex: none; }
+.terminal-window .body { height: 60dvh; }
 
 @media (max-width: 760px) {
   .shell { height: auto; min-height: 100%; }

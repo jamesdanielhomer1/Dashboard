@@ -34,13 +34,17 @@ export function results(typed, entries) {
     .map(([, entry]) => entry);
 }
 
-/** Everything that can be found. `commands` are entries that the page adds itself. */
-export function entriesOf(feed, show, commands, here = location.hostname) {
+/**
+ * Everything that can be found. `commands` are entries that the page adds itself.
+ * `start(of)` starts something that is off.
+ */
+export function entriesOf(feed, show, commands, here = location.hostname, start = null) {
   const off = (state) => ["stopped", "failed", "missing", "finished", "paused"].includes(state);
+  const startOf = (of, name, state) => (start && of && (["stopped", "failed"].includes(state) || (state === "finished" && of.startsWith("container:"))) ? [{ name: `Start ${name}`, about: `It is ${state}`, level: "off", run: () => start(of) }] : []);
   const pages = launcherOf(feed).list.flatMap((item) => {
     const thing = item.kind && `${item.kind}:${item.of}`;
     const links = item.pages.map((page) => ({ page, address: addressOf(page, here) })).filter(({ address }) => address);
-    if (item.kind && off(item.state)) return [{ first: true, name: item.name, about: `${item.state}, so its page cannot open`, level: levelOf(item.state), run: () => show(thing) }];
+    if (item.kind && off(item.state)) return [{ first: true, name: item.name, about: `${item.state}, so its page cannot open`, level: levelOf(item.state), run: () => show(thing) }, ...startOf(thing, item.name, item.state)];
     if (!links.length) return thing ? [{ name: item.name, about: item.about, level: levelOf(item.state), run: () => show(thing) }] : [];
     return links.map(({ page, address }) => ({
       first: true,
