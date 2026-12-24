@@ -126,12 +126,15 @@ fn newest(origin: &Origin, fetch: &Fetch) -> Result<String, String> {
     found(&answer).ok_or(refused.into())
 }
 
+/// The name of an image, and the versions of it that are here.
+type Image = (String, Vec<String>);
+
 pub struct Images {
     seen: Arc<Seen>,
     wanted: Box<dyn Fn() -> bool + Send>,
     fetch: Box<Fetch>,
-    /// What each name meant when it was last asked for.
-    asked: HashMap<String, (Instant, Result<String, String>)>,
+    /// What each name meant when it was last asked for. A container with another image asks anew.
+    asked: HashMap<Image, (Instant, Result<String, String>)>,
 }
 
 impl Images {
@@ -165,36 +168,42 @@ impl Source for Images {
         let Some(containers) = self.seen.containers.lock().unwrap().clone() else {
             return Ok(Reading::Starting);
         };
-        let mut images: Vec<(&str, &str)> = containers
+        // An image can be known under several versions.
+        let versions = |one: &Value| -> Option<Vec<String>> {
+            let all = one["digests"].as_array()?.iter();
+            all.map(|one| one.as_str().map(str::to_string)).collect()
+        };
+        let mut images: Vec<Image> = containers
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|one| Some((one["image"].as_str()?, one["digest"].as_str()?)))
+            .filter_map(|one| Some((one["image"].as_str()?.into(), versions(one)?)))
             .collect();
         images.sort_unstable();
         images.dedup();
-        self.asked.retain(|image, (at, answer)| {
+        self.asked.retain(|asked, (at, answer)| {
             // What failed is tried again sooner, but not at every look.
             let kept = match answer {
                 Ok(_) => defaults::IMAGE_ASKED_EVERY,
                 Err(_) => defaults::IMAGE_ASKED_AGAIN,
             };
-            at.elapsed() < kept && images.iter().any(|(one, _)| one == image)
+            at.elapsed() < kept && images.contains(asked)
         });
         let mut list = Vec::new();
-        for (image, digest) in images {
+        for asked in images {
+            let (image, digests) = &asked;
             let Some(origin) = Origin::of(image) else {
                 continue;
             };
             let (_, answer) = self
                 .asked
-                .entry(image.into())
+                .entry(asked.clone())
                 .or_insert_with(|| (Instant::now(), newest(&origin, &*self.fetch)));
             list.push(match answer {
                 Ok(newest) => {
-                    json!({ "image": image, "digest": digest, "newer": newest != digest })
+                    json!({ "image": image, "digests": digests, "newer": !digests.contains(newest) })
                 }
-                Err(why) => json!({ "image": image, "digest": digest, "newer": null, "why": why }),
+                Err(why) => json!({ "image": image, "digests": digests, "newer": null, "why": why }),
             });
         }
         Ok(Reading::Ready {
@@ -265,17 +274,17 @@ mod tests {
         images.fetch = Box::new(registry);
         assert_eq!(images.read(), Ok(Reading::Starting));
         *seen.containers.lock().unwrap() = Some(json!([
-            { "name": "a", "image": "me/films:1", "digest": "sha256:old" },
-            { "name": "b", "image": "me/films:1", "digest": "sha256:old" },
-            { "name": "c", "image": "open.example/x", "digest": "sha256:new" },
-            { "name": "d", "image": "private/x", "digest": "sha256:old" },
+            { "name": "a", "image": "me/films:1", "digests": ["sha256:old"] },
+            { "name": "b", "image": "me/films:1", "digests": ["sha256:old"] },
+            { "name": "c", "image": "open.example/x", "digests": ["sha256:old", "sha256:new"] },
+            { "name": "d", "image": "private/x", "digests": ["sha256:old"] },
             { "name": "e", "image": "made-here" },
-            { "name": "f", "image": "films@sha256:old", "digest": "sha256:old" },
+            { "name": "f", "image": "films@sha256:old", "digests": ["sha256:old"] },
         ]));
         let expected = json!([
-            { "image": "me/films:1", "digest": "sha256:old", "newer": true },
-            { "image": "open.example/x", "digest": "sha256:new", "newer": false },
-            { "image": "private/x", "digest": "sha256:old", "newer": null,
+            { "image": "me/films:1", "digests": ["sha256:old"], "newer": true },
+            { "image": "open.example/x", "digests": ["sha256:old", "sha256:new"], "newer": false },
+            { "image": "private/x", "digests": ["sha256:old"], "newer": null,
               "why": "it does not say what is newest" },
         ]);
         let list = |reading| match reading {
@@ -285,6 +294,11 @@ mod tests {
         assert_eq!(list(images.read()), expected);
         images.fetch = Box::new(|_| panic!("asked again"));
         assert_eq!(list(images.read()), expected);
+        // The container was made again from an image that is newer than the last answer.
+        let one = json!([{ "name": "a", "image": "me/films:1", "digests": ["sha256:newest"] }]);
+        *seen.containers.lock().unwrap() = Some(one);
+        images.fetch = Box::new(|_| Ok("docker-content-digest: sha256:newest".into()));
+        assert_eq!(list(images.read())[0]["newer"], false);
         *on.lock().unwrap() = false;
         assert_eq!(images.read(), Ok(Reading::Absent));
     }

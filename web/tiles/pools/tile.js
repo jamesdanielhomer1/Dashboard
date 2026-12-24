@@ -7,14 +7,14 @@ import { duration } from "../../format.js";
 import { dotOf, listOf, spaceOf, wordOf } from "../../things.js";
 
 /** The check that runs now, or the last one, in one line. */
-export function checkWords({ doing, paused, percent, at, found }, now = Date.now()) {
+export function checkWords({ doing, paused, rebuilt, percent, at, found }, now = Date.now()) {
   if (doing) {
     const name = { check: paused ? "Scrub paused" : "Scrubbing", repair: "Repairing", rebuild: "Rebuilding" }[doing];
     // The rest takes as long as the start did, more or less.
     const left = !paused && percent > 1 && at && now > at ? `about ${duration(((now - at) / percent) * (100 - percent))} left` : "";
     return [name, percent !== null && `${percent.toFixed(0)}%`, left].filter(Boolean).join(", ");
   }
-  return [at && `Last scrub ${duration(now - at)} ago`, found].filter(Boolean).join(", ");
+  return [at && `Last ${rebuilt ? "rebuild" : "scrub"} ${duration(now - at)} ago`, found].filter(Boolean).join(", ");
 }
 
 /** The buttons for a check of all data: a word to start one, and pictures while it runs. */

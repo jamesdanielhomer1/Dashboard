@@ -10,7 +10,6 @@ import { levelOf, listOf } from "../../things.js";
 import { worthShowing } from "./states.js";
 
 const KIND = { containers: "container", services: "service" };
-const LENGTHS = ["1 hour", "6 hours", "24 hours", "7 days"];
 /** The page adds what changes by itself. This fills in what it missed. */
 const ASK_EVERY = 300_000;
 const DRAW_EVERY = 10_000;
@@ -24,7 +23,7 @@ export default {
 
   create(body, { show = "containers", history = "24 hours" }, page) {
     const { feed } = page;
-    let length = HISTORY[LENGTHS.includes(history) ? history : "24 hours"];
+    let length = HISTORY[history];
     /** Name → changes, as [time, state]. Null before the first answer. */
     let known = null;
     let asked = -Infinity;
@@ -35,7 +34,7 @@ export default {
     const keys = [["ok", "running"], ["warning", "paused"], ["off", "stopped"], ["critical", "failed"]];
     const legend = h("div", { class: "legend" }, keys.map(([level, words]) => h("span", {}, h("i", { class: "state-key", "data-level": level }), words)));
     const when = h("div", { class: "legend", hidden: true });
-    const choice = h("select", { "aria-label": "Length of history", onchange: () => choose(choice.value) }, LENGTHS.map((name) => h("option", { selected: HISTORY[name] === length }, name)));
+    const choice = h("select", { "aria-label": "Length of history", onchange: () => choose(choice.value) }, Object.keys(HISTORY).map((name) => h("option", { selected: HISTORY[name] === length }, name)));
     const rows = h("div", { class: "lanes scroll", tabindex: "0", role: "region", "aria-label": "States over time" });
     const note = h("p", { class: "note", role: "status" });
     body.append(h("div", { class: "bar" }, legend, when, choice), rows, note);
@@ -147,6 +146,8 @@ export default {
       stop() {
         stopped = true;
         unfollow();
+        // The pointer may have been here, and cannot leave any more.
+        cursor.point(null);
       },
     };
     return tile;

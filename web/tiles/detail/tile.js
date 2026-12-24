@@ -56,9 +56,11 @@ const FACTS = {
 };
 
 /** The tests that a drive did itself, and the one that runs. */
-function testsOf({ test, tests, hours }) {
+function testsOf({ kind, test, tests, hours }) {
   if (test === null && !tests.length) return null;
-  const ago = (test) => (test.hours === null || hours === null ? "" : `${duration(Math.max(0, hours - test.hours) * 3_600_000)} of use ago`);
+  // Drives that are no NVMe count the hours of their tests from 0 again after 65,535.
+  const since = (then) => (kind !== "NVMe" && hours > 65_535 ? (hours - then) % 65_536 : Math.max(0, hours - then));
+  const ago = (test) => (test.hours === null || hours === null ? "" : `${duration(since(test.hours) * 3_600_000)} of use ago`);
   return [
     h("h4", {}, "Self-tests"),
     test !== null && h("div", { class: "facts" }, share(test), h("p", {}, `Test, ${test}%`)),

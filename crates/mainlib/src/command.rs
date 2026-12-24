@@ -3,9 +3,9 @@
 use std::{
     io::{ErrorKind, Read, Write},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{Arc, Mutex, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const MOST_OUTPUT: u64 = 8 * 1024 * 1024;
@@ -83,38 +83,79 @@ pub fn finish(
         // It is short, so it fits without waiting. A program that ended already says why itself.
         let _ = stdin.write_all(input.as_bytes());
     }
-    let collect = |from: Option<Box<dyn Read + Send>>| {
-        let (send, receive) = mpsc::channel();
-        thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let read = from.map(|from| from.take(MOST_OUTPUT).read_to_end(&mut bytes));
-            // Nobody listens any more if it took too long.
-            let _ = send.send(read.map(|_| String::from_utf8_lossy(&bytes).into_owned()));
-        });
-        receive
-    };
-    let text = collect(child.stdout.take().map(|out| Box::new(out) as _));
-    let errors = collect(child.stderr.take().map(|out| Box::new(out) as _));
-    let text = text.recv_timeout(limit);
-    if text.is_err() {
-        let _ = child.kill();
-        // A program that waits for a broken drive cannot be ended, so this thread does not wait.
-        thread::spawn(move || child.wait());
-        return Err(format!("{program} took too long"));
+    let text = Said::collect(child.stdout.take().map(|out| Box::new(out) as _));
+    let errors = Said::collect(child.stderr.take().map(|out| Box::new(out) as _));
+    let end = Instant::now() + limit;
+    while !text.ended(LOOK_EVERY) {
+        // What it left running, such as a scrub, can keep this open for hours.
+        if let Ok(Some(_)) = child.try_wait() {
+            text.ended(REST_TIME);
+            break;
+        }
+        if Instant::now() > end {
+            let _ = child.kill();
+            // A program that waits for a broken drive cannot be ended, so this thread does not wait.
+            thread::spawn(move || child.wait());
+            return Err(format!("{program} took too long"));
+        }
     }
-    let errors = errors.recv_timeout(Duration::from_secs(1));
+    errors.ended(REST_TIME);
     let status = child.wait().map_err(|e| format!("{program}: {e}"))?;
     Ok(Some(Output {
         code: status.code(),
-        text: text.ok().flatten().unwrap_or_default(),
-        errors: errors.ok().flatten().unwrap_or_default(),
+        text: text.now(),
+        errors: errors.now(),
     }))
+}
+
+/// How often to look whether a program that says nothing has ended.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// How long to read on after it has ended.
+const REST_TIME: Duration = Duration::from_secs(1);
+
+/// What a program said so far.
+struct Said {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    end: mpsc::Receiver<()>,
+}
+
+impl Said {
+    fn collect(from: Option<Box<dyn Read + Send>>) -> Self {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let (send, end) = mpsc::channel();
+        let all = bytes.clone();
+        thread::spawn(move || {
+            let mut from = from.into_iter().map(|from| from.take(MOST_OUTPUT));
+            let mut part = [0; 16 * 1024];
+            if let Some(mut from) = from.next() {
+                loop {
+                    match from.read(&mut part) {
+                        Ok(0) => break,
+                        Ok(length) => all.lock().unwrap().extend_from_slice(&part[..length]),
+                        Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            // Nobody listens any more if it took too long.
+            let _ = send.send(());
+        });
+        Self { bytes, end }
+    }
+
+    /// Waits for the end, but not longer than this.
+    fn ended(&self, wait: Duration) -> bool {
+        self.end.recv_timeout(wait).is_ok()
+    }
+
+    fn now(&self) -> String {
+        String::from_utf8_lossy(&self.bytes.lock().unwrap()).into_owned()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     const LONG: Duration = Duration::from_secs(10);
 
@@ -131,6 +172,20 @@ mod tests {
     #[test]
     fn a_missing_program_is_not_an_error() {
         assert_eq!(run("no-such-program", &[], LONG), Ok(None));
+    }
+
+    #[test]
+    fn what_a_program_leaves_running_is_not_waited_for() {
+        let started = Instant::now();
+        let output = run(
+            "sh",
+            &["-c", "sleep 20 & echo out; echo no >&2; exit 4"],
+            LONG,
+        );
+        let output = output.unwrap().unwrap();
+        assert_eq!((output.code, &*output.text), (Some(4), "out\n"));
+        assert_eq!(output.errors, "no\n");
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

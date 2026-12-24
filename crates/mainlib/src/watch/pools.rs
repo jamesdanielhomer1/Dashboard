@@ -40,6 +40,8 @@ pub struct Check {
     pub doing: Option<&'static str>,
     /// It waits until someone lets it go on.
     pub paused: bool,
+    /// The last one filled a new drive, and did not check everything.
+    pub rebuilt: bool,
     pub percent: Option<f64>,
     /// When it ended, or began if it is running.
     pub at: Option<u64>,
@@ -188,6 +190,7 @@ fn raids(root: &Path) -> Vec<Pool> {
                 check: (doing.is_some() || differences > 0).then(|| Check {
                     doing,
                     paused: false,
+                    rebuilt: false,
                     percent: percent.filter(|_| doing.is_some()),
                     at: None,
                     found: (differences > 0).then(|| format!("{differences} differences")),
@@ -308,6 +311,7 @@ fn scrub(text: &str) -> Option<Check> {
     Some(Check {
         doing: running.then_some("check"),
         paused,
+        rebuilt: false,
         percent: percent.filter(|_| running),
         at: get("Scrub started").or(get("Scrub resumed")).and_then(date),
         found: match (status, get("Error summary")) {
@@ -399,6 +403,7 @@ fn zfs_scan(scan: &str) -> Option<Check> {
         return Some(Check {
             doing: Some(if rebuild { "rebuild" } else { "check" }),
             paused,
+            rebuilt: false,
             percent,
             at: date(&since.join(" ")),
             found: None,
@@ -409,6 +414,7 @@ fn zfs_scan(scan: &str) -> Option<Check> {
     Some(Check {
         doing: None,
         paused: false,
+        rebuilt: rebuild,
         percent: None,
         at: date(at),
         found: errors.or(Some(found)).map(str::to_string),
@@ -669,6 +675,10 @@ errors: No known data errors
         );
         let rebuild = with("resilver in progress since Thu Dec 24 03:00:00 2026\n\t1.00% done");
         assert!(rebuild.can.is_empty());
+        let after = with("resilvered 400G in 02:10:00 with 0 errors on Sun Dec 20 03:00:00 2026");
+        assert!(after.check.unwrap().rebuilt);
+        let after = with("scrub repaired 0B in 02:10:00 with 0 errors on Sun Dec 20 03:00:00 2026");
+        assert!(!after.check.unwrap().rebuilt);
 
         let root = temp_dir();
         put(&root, "sys/block/md0/md/array_state", "clean");

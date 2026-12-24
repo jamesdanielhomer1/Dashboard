@@ -40,6 +40,8 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SIGN_INS_AT_ONCE: usize = 8;
 
 pub const MAX_REQUEST: usize = 16 * 1024;
+/// The longest answer of a person's act process: what a script said, with all letters written out.
+pub const MAX_ACT_ANSWER: usize = 512 * 1024;
 /// A dashboard as text and as a layout, and room to spare.
 pub const MAX_FILE_REQUEST: usize = 1024 * 1024;
 pub const SESSION_ANSWER_TIME: Duration = Duration::from_secs(10);

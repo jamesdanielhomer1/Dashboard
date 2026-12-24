@@ -52,19 +52,20 @@ const NO_SHARES: [&str; 4] = ["global", "homes", "printers", "print$"];
 /// Name and folder of each share in the settings of Samba.
 fn samba(text: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
+    let mut printers = Vec::new();
     let mut name = None;
-    let mut printer = false;
     for line in text.lines().map(str::trim) {
         if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             name = (!NO_SHARES.contains(&section.to_lowercase().as_str())).then_some(section);
-            printer = false;
         } else if let (Some(name), Some((key, value))) = (name, line.split_once(" = ")) {
-            printer |= key == "printable" && value == "Yes";
-            if key == "path" && !printer {
-                found.push((name.into(), value.into()));
+            match key {
+                "path" => found.push((name.into(), value.into())),
+                "printable" if value == "Yes" => printers.push(name),
+                _ => {}
             }
         }
     }
+    found.retain(|(name, _)| !printers.contains(&name.as_str()));
     found
 }
 
@@ -183,13 +184,13 @@ fn nfs_clients(root: &Path) -> Option<Vec<Client>> {
     Some(clients.collect())
 }
 
-fn nfs_use(shares: &mut [Share], clients: &[(String, Vec<(String, String)>)]) {
+fn nfs_use(root: &Path, shares: &mut [Share], clients: &[(String, Vec<(String, String)>)]) {
     for share in shares {
         if !share.kinds.contains(&"NFS") {
             continue;
         }
         let users = share.users.get_or_insert_default();
-        let on = device(Path::new(&share.path)).unwrap_or_default();
+        let on = device(root, Path::new(&share.path)).unwrap_or_default();
         for (computer, files) in clients {
             // Linux does not say which folder a file was reached through, only its drive.
             for (_, file) in files.iter().filter(|(d, _)| *d == on) {
@@ -201,9 +202,26 @@ fn nfs_use(shares: &mut [Share], clients: &[(String, Vec<(String, String)>)]) {
 }
 
 /// The device a folder is on, as NFS writes it: `fd:10`.
-fn device(path: &Path) -> Option<String> {
-    let number = fs::metadata(path).ok()?.dev();
-    Some(format!("{:02x}:{:02x}", major(number), minor(number)))
+fn device(root: &Path, path: &Path) -> Option<String> {
+    // Btrfs gives every subvolume a number of its own, but the mount has the one that NFS uses.
+    let mounts = fs::read_to_string(root.join("proc/self/mountinfo")).unwrap_or_default();
+    let mounts = mounts.lines().filter_map(|line| {
+        let words: Vec<_> = line.split(' ').take(5).collect();
+        let place = words.get(4)?.replace("\\040", " ");
+        let (major, minor) = words[2].split_once(':')?;
+        let numbers: (u64, u64) = (major.parse().ok()?, minor.parse().ok()?);
+        path.starts_with(&place).then_some((place.len(), numbers))
+    });
+    // Of several at one place, the last one covers the others.
+    let mount = mounts.max_by_key(|(length, _)| *length);
+    let (major, minor) = match mount {
+        Some((_, numbers)) => numbers,
+        None => {
+            let number = fs::metadata(path).ok()?.dev();
+            (major(number).into(), minor(number).into())
+        }
+    };
+    Some(format!("{major:02x}:{minor:02x}"))
 }
 
 /// Bytes in each folder, and when they were counted.
@@ -251,7 +269,7 @@ impl Shares {
             }
         }
         if let Some(clients) = nfs_clients(&self.root) {
-            nfs_use(&mut shares, &clients);
+            nfs_use(&self.root, &mut shares, &clients);
         }
         for share in &mut shares {
             share.open = share.files.len();
@@ -351,7 +369,7 @@ mod tests {
     use crate::testing::temp_dir;
 
     const TESTPARM: &str = "# Global parameters\n[global]\n\tlog file = x\n\n\n[printers]\n\tpath = /var/tmp\n\
-        \tprintable = Yes\n\n\n[Laser]\n\tprintable = Yes\n\tpath = /var/spool\n\n[films]\n\tguest ok = Yes\n\
+        \tprintable = Yes\n\n\n[Laser]\n\tpath = /var/spool\n\tprintable = Yes\n\n[films]\n\tguest ok = Yes\n\
         \tpath = /srv/films\n\n[my files]\n\tpath = /srv/my files\n";
     const STATUS: &str = r#"{"tcons": {
         "1": {"service": "films", "machine": "127.0.0.1"},
@@ -452,7 +470,7 @@ mod tests {
         // Without the list of NFS, nobody can say who uses it
         assert_eq!(list[4]["users"], Value::Null);
         assert!(list[4]["free"].is_u64());
-        let on = device(Path::new("/proc")).unwrap();
+        let on = device(&root, Path::new("/proc")).unwrap();
         put(
             &root,
             "proc/fs/nfsd/clients/3/info",
@@ -471,6 +489,22 @@ mod tests {
             ..Shares::new(&root)
         };
         assert_eq!(found(&mut shares)[1]["users"], Value::Null);
+    }
+
+    #[test]
+    fn a_folder_is_on_the_mount_that_covers_it() {
+        let root = temp_dir();
+        let mounts = "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n\
+            2 1 0:44 /a /srv/my\\040films rw - btrfs /dev/sdb rw\n\
+            3 1 0:45 / /srv rw - tmpfs x rw\n4 1 0:255 / /srv rw - tmpfs y rw\n";
+        put(&root, "proc/self/mountinfo", mounts);
+        for (path, expected) in [
+            ("/srv/my films/one", "00:2c"),
+            ("/srv/my", "00:ff"),
+            ("/srvs", "08:01"),
+        ] {
+            assert_eq!(device(&root, Path::new(path)).unwrap(), expected, "{path}");
+        }
     }
 
     #[test]

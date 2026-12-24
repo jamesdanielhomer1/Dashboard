@@ -336,7 +336,7 @@ impl ActClient {
             let stream = self.open(uid, request).await?;
             let mut answer = Vec::new();
             stream
-                .take(defaults::MAX_REQUEST as u64)
+                .take(defaults::MAX_ACT_ANSWER as u64)
                 .read_to_end(&mut answer)
                 .await?;
             Ok::<_, io::Error>(serde_json::from_slice(&answer)?)
@@ -488,6 +488,42 @@ mod tests {
         assert!(!may("container.stop", false, false));
         assert!(!may("service.stop", false, true));
         assert!(may("service.stop", true, false));
+    }
+
+    #[test]
+    fn everyone_may_end_what_is_their_own() {
+        let end = actions::find("process.kill").unwrap();
+        let may = |number: u32, rights| enough(end, &format!("{number}:1"), &rights);
+        assert!(may(std::process::id(), Rights::default()));
+        assert!(!may(u32::MAX, Rights::default()));
+        // Tests may run as root, whose process this then is.
+        let first = std::fs::metadata("/proc/1").unwrap().uid();
+        let mine = first == geteuid().as_raw();
+        assert_eq!(may(1, Rights::default()), mine);
+    }
+
+    #[tokio::test]
+    async fn a_long_answer_arrives_whole() {
+        use tokio::io::AsyncBufReadExt;
+        let folder = temp_dir();
+        let listener = tokio::net::UnixListener::bind(socket(&folder, 7)).unwrap();
+        let ran = script::Ran {
+            code: Some(0),
+            text: "\u{1}".repeat(defaults::LONGEST_SCRIPT_ANSWER),
+            errors: "\n".repeat(defaults::LONGEST_SCRIPT_ANSWER),
+        };
+        let answer = serde_json::to_vec(&Answer::Ran(ran.clone())).unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut asked = String::new();
+            let mut lines = tokio::io::BufReader::new(&mut stream);
+            lines.read_line(&mut asked).await.unwrap();
+            stream.write_all(&answer).await.unwrap();
+        });
+        let client = ActClient { folder };
+        let script = "true".into();
+        let answer = client.ask(7, &Request::Script { script }).await.unwrap();
+        assert!(matches!(answer, Answer::Ran(got) if got == ran));
     }
 
     #[test]

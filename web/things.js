@@ -61,9 +61,11 @@ export function troubleOf(feed, kind) {
 }
 
 /** Whether there is a newer image for a container: true, false, or null if nobody knows. */
-export function newerImage(feed, { image, digest }) {
-  const list = feed.source("images").details ?? [];
-  return list.find((one) => one.image === image && one.digest === digest)?.newer ?? null;
+export function newerImage(feed, { image, digests = [] }) {
+  const { state, details } = feed.source("images");
+  // Someone may have switched this off since.
+  if (state === "absent") return null;
+  return details?.find((one) => one.image === image && one.digests.join() === digests.join())?.newer ?? null;
 }
 
 export const timersOf = (feed) => feed.source("services").details?.timers ?? [];

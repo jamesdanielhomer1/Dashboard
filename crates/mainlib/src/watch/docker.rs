@@ -71,6 +71,8 @@ pub struct Port {
 /// What `docker inspect` says, which changes only when the container does.
 #[derive(Clone, Debug, PartialEq)]
 struct Facts {
+    /// The name it was made with. The list gives a number once that name means a newer image.
+    image: Option<String>,
     since: Option<u64>,
     why: Option<String>,
     state: &'static str,
@@ -159,6 +161,7 @@ fn facts(inspected: &Value) -> Facts {
     let running = now["Running"] == true;
     let since = &now[if running { "StartedAt" } else { "FinishedAt" }];
     Facts {
+        image: inspected["Config"]["Image"].as_str().map(str::to_string),
         since: since.as_str().and_then(times::stamp),
         why,
         state,
@@ -187,8 +190,8 @@ pub struct Containers {
     stopped: fn() -> bool,
     cores: f64,
     known: HashMap<String, Known>,
-    /// By the id of the image, what `digest` found.
-    digests: HashMap<String, Option<String>>,
+    /// By the id of the image, what `digests` found and when.
+    digests: HashMap<String, (Instant, Vec<String>)>,
 }
 
 impl Containers {
@@ -314,20 +317,24 @@ fn label<'a>(one: &'a Value, name: &str) -> Option<&'a str> {
 }
 
 impl Containers {
-    /// Under which version the registry knows an image. An image never changes, so one look is
-    /// enough.
-    fn digest(&mut self, socket: &Path, image: &str) -> Option<String> {
+    /// Under which versions the registry knows an image. Fetching it again can add one, although
+    /// the image itself never changes.
+    fn digests(&mut self, socket: &Path, image: &str) -> Vec<String> {
         if !image.strip_prefix("sha256:").is_some_and(is_name) {
-            return None;
+            return Vec::new();
         }
-        if let Some(known) = self.digests.get(image) {
+        if let Some((at, known)) = self.digests.get(image)
+            && at.elapsed() < defaults::DETAILS_EVERY
+        {
             return known.clone();
         }
-        let about = get(socket, &format!("/images/{image}/json")).ok()?;
-        let name = about["RepoDigests"][0].as_str();
-        let digest = name.and_then(|name| Some(name.split_once('@')?.1.to_string()));
-        self.digests.insert(image.into(), digest.clone());
-        digest
+        let about = get(socket, &format!("/images/{image}/json")).unwrap_or_default();
+        let names = about["RepoDigests"].as_array().into_iter().flatten();
+        let found = names.filter_map(|name| Some(name.as_str()?.split_once('@')?.1.to_string()));
+        let found: Vec<_> = found.collect();
+        self.digests
+            .insert(image.into(), (Instant::now(), found.clone()));
+        found
     }
 }
 
@@ -384,7 +391,7 @@ impl Looker for Containers {
                 label(one, "mainlib.about").or(label(one, "org.opencontainers.image.description"));
             list.push(json!({
                 "name": name.trim_start_matches('/'),
-                "image": text("Image"),
+                "image": known.facts.image.clone().unwrap_or(text("Image")),
                 "about": about,
                 "web": label(one, "mainlib.web"),
                 "project": label(one, "com.docker.compose.project"),
@@ -397,8 +404,9 @@ impl Looker for Containers {
                 "memory": known.group.as_ref().and_then(Group::memory),
             }));
             // Images that were made on this server have none.
-            if let Some(digest) = self.digest(socket, &text("ImageID")) {
-                list.last_mut().unwrap()["digest"] = digest.into();
+            let digests = self.digests(socket, &text("ImageID"));
+            if !digests.is_empty() {
+                list.last_mut().unwrap()["digests"] = json!(digests);
             }
         }
         list.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
@@ -612,6 +620,7 @@ mod tests {
             ])),
             "/containers/b/json" => ok(&running(7)),
             "/containers/a/json" => ok(&json!({
+                "Config": { "Image": "tool:2" },
                 "State": { "Status": "exited", "ExitCode": 3, "Pid": 0, "FinishedAt": "2026-12-01T10:00:00Z" },
                 "HostConfig": { "PortBindings": { "80/tcp": [{ "HostIp": "", "HostPort": "90" }] } },
             })),
@@ -646,7 +655,10 @@ mod tests {
                 "ports": [{ "outside": 81, "inside": 81, "address": "127.0.0.1" }, { "outside": 8080, "inside": 80, "address": "" }],
                 "cpu": null, "memory": 700 })
         );
-        assert_eq!(broken["about"], "A tool");
+        assert_eq!(
+            (&broken["about"], &broken["image"]),
+            (&json!("A tool"), &json!("tool:2"))
+        );
         assert_eq!(broken["web"], "90/x");
         assert_eq!(broken["state"], "failed");
         assert_eq!(broken["why"], "it ended with error 3");

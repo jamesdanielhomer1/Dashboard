@@ -20,6 +20,7 @@ import { ACTIVE_EVERY, EDITING_EVERY, FILES_EVERY } from "./settings.js";
 import { openThemes, switchMode, useTheme } from "./theme.js";
 import { KIND_NAMES, listOf, split } from "./things.js";
 import { startTile, titleOf } from "./tiles/frame.js";
+import { parts } from "./tiles/actions/tile.js";
 import { closeTerminals } from "./tiles/terminal/tile.js";
 import { openUpdates } from "./updates.js";
 import { createView, viewOf } from "./view.js";
@@ -639,9 +640,8 @@ export function showDashboards(root, server, ended) {
     else if (kind === "dashboard") list.dashboards.some((d) => d.id === name) ? leaveFor(name) : toast(`There is no dashboard called ${name}.`);
     else if (KIND_NAMES[kind]) openThing(click);
     else {
-      const [op, target] = click.split(" ");
-      const of = op.split(".")[0];
-      actOn(target ? `${of}:${target}` : of, op);
+      const { of, op } = parts(click);
+      actOn(of, op);
     }
   }
 

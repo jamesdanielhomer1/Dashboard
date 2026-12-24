@@ -164,6 +164,8 @@ export default {
       stop() {
         stopped = true;
         unfollow();
+        // The pointer may have been here, and cannot leave any more.
+        cursor.point(null);
         resized.disconnect();
       },
     };

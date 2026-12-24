@@ -9,6 +9,7 @@ use crate::{
 
 #[derive(Clone)]
 struct Last {
+    began: u64,
     at: u64,
     ended: Result<Ran, String>,
 }
@@ -90,18 +91,26 @@ pub async fn run(
     // Whoever asks while it runs waits here, and gets the same answer.
     let asked = now();
     let mut last = place.lock().await;
-    let fresh = |last: &Last| last.at >= asked || asked - last.at < wanted.every * 1000;
+    // The page counts from when it asked, and never does so to the millisecond.
+    let kept = wanted.every * 900;
+    let fresh = |last: &Last| last.at >= asked || asked - last.began < kept;
     let known = last.clone().filter(fresh);
     let one = match known {
         Some(one) => one,
         None => {
+            let began = now();
             let request = act::Request::Script { script };
             let ended = match app.act.ask(session.uid, &request).await {
                 Ok(act::Answer::Ran(ran)) => Ok(ran),
                 Ok(act::Answer::Failed { error }) | Err(error) => Err(error),
                 Ok(_) => Err("it answered something else".into()),
             };
-            last.insert(Last { at: now(), ended }).clone()
+            let one = Last {
+                began,
+                at: now(),
+                ended,
+            };
+            last.insert(one).clone()
         }
     };
     let mut answer = json!({ "ok": true, "at": one.at });

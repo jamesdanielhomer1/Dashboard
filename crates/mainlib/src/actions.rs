@@ -512,4 +512,22 @@ mod tests {
         assert!(terminal.warning("off").unwrap().contains("closes now"));
         assert_eq!(terminal.warning("on"), None);
     }
+
+    #[test]
+    fn what_goes_on_after_the_command_is_told() {
+        let said = |name: &str| find(name).unwrap().done("sda");
+        for (name, expected) in [
+            ("pool.scrub", "The scrub of sda has started."),
+            ("pool.pause", "The scrub of sda waits."),
+            ("pool.resume", "The scrub of sda goes on."),
+            ("pool.cancel", "The scrub of sda was cancelled."),
+            ("drive.short", "The test of sda has started."),
+            ("drive.long", "The test of sda has started."),
+            ("drive.sleep", "sda spins down."),
+            ("drive.wake", "sda is awake."),
+        ] {
+            assert_eq!(said(name).as_deref(), Some(expected));
+        }
+        assert_eq!(said("container.stop"), None);
+    }
 }
