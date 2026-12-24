@@ -392,6 +392,39 @@ td { padding: var(--row) 14px var(--row) 0; border-top: 1px solid var(--line); }
 .state[data-level="critical"], .state[data-level="critical"] b { color: var(--critical); }
 a { color: var(--link); }
 
+/* When things ran: a line for each */
+.lanes { display: grid; grid-template-columns: minmax(70px, auto) 1fr; gap: 7px 12px; align-items: center; align-content: start; }
+.lanes .pick { max-width: 34cqw; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.timeline { container-type: inline-size; }
+.lane { position: relative; height: 8px; overflow: hidden; background: var(--press); cursor: crosshair; }
+.lane i, .lane u { position: absolute; inset-block: 0; }
+.lane i, .state-key { background: color-mix(in srgb, var(--text) 32%, var(--card)) !important; }
+.lane i[data-level="ok"], .state-key[data-level="ok"] { background: var(--ok) !important; }
+.lane i[data-level="busy"] { background: var(--link) !important; }
+.lane i[data-level="warning"], .state-key[data-level="warning"] { background: var(--warning) !important; }
+.lane i[data-level="critical"], .state-key[data-level="critical"] { background: var(--critical) !important; }
+.lane u { width: 1px; background: var(--text); }
+
+/* A year of days */
+.year { display: grid; grid-template-rows: 18px repeat(7, var(--square)); grid-template-columns: 36px; grid-auto-columns: var(--square); width: max-content; color: var(--muted); font-size: 12px; line-height: 1; }
+.year b { align-self: center; margin-top: calc(var(--gap) * -1); font-weight: 400; }
+.year u { width: 0; text-decoration: none; white-space: nowrap; }
+.year i, .shades i { width: calc(var(--square) - var(--gap)); height: calc(var(--square) - var(--gap)); background: color-mix(in srgb, var(--text) 8%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent); }
+.year i:hover { outline: 1.5px solid var(--text); }
+.year-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; max-width: var(--year); margin-top: 10px; font-size: 13px; }
+.shades { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.shades i { width: 11px; height: 11px; }
+.shades i:first-of-type { margin-left: 3px; }
+.shades i:last-of-type { margin-right: 3px; }
+[data-shade="1"] { background: color-mix(in srgb, var(--ok) 30%, var(--card)) !important; }
+[data-shade="2"] { background: color-mix(in srgb, var(--ok) 54%, var(--card)) !important; }
+[data-shade="3"] { background: color-mix(in srgb, var(--ok) 78%, var(--card)) !important; }
+[data-shade="4"] { background: var(--ok) !important; }
+
+.facts { display: grid; gap: 9px; }
+.facts .meter { margin-bottom: 4px; }
+.more td { white-space: normal; overflow-wrap: anywhere; }
+
 /* Lists of things that can be selected */
 .scroll { flex: 1; overflow: auto; }
 .filter { flex: none; }
@@ -483,6 +516,18 @@ th button:hover { color: var(--text); }
 .headline h3 { flex: 1; font-size: 1.25em; font-weight: 400; overflow-wrap: anywhere; }
 .detail .bad { margin-bottom: 10px; }
 .detail dd { white-space: pre-line; }
+.detail dd .bad { margin: 0; }
+.detail h4 { margin: 18px 0 8px; font-weight: 400; color: var(--muted); }
+.tests { margin: 0; padding: 0; list-style: none; }
+.tests li { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-top: 1px solid var(--line); }
+.tests small { display: block; }
+.body.script { overflow: auto; }
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 12px 26px; }
+.figs strong { display: block; overflow: hidden; font-weight: 400; font-size: 1.45em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.script pre { margin: 10px 0 0; overflow: auto; font: inherit; }
+.script .held { max-height: 50cqh; margin: 0 0 10px; padding: 10px 12px; background: var(--press); font: 13px/1.5 var(--mono); }
+.script .ran { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; }
+.spaces .buttons { display: flex; gap: 4px; margin-left: auto; }
 
 /* What stands out about a thing */
 .tag { color: var(--warning); white-space: nowrap; align-self: start; flex: none; }

@@ -84,3 +84,12 @@ test("the last readings of each container are kept, and begin anew after it was 
   take([{ name: "a", cpu: null, memory: null }]);
   assert.deepEqual([...feed.trails], [["a", { cpu: [], memory: [] }]]);
 });
+
+test("a reading is found by its time, unless there is none close to it", () => {
+  const feed = new Feed();
+  feed.take({ topic: "metrics", type: "readings", data: { at: [1000, 3000, 60_000], values: Object.fromEntries(Object.keys(feed.values).map((name) => [name, [1, 2, 3]])) } }, 0);
+  assert.equal(feed.near("cpu", 2000), 2);
+  assert.equal(feed.near("cpu", 3000), 2);
+  assert.equal(feed.near("cpu", 20_000), null);
+  assert.equal(feed.near("cpu", 70_000), null);
+});

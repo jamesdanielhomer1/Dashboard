@@ -50,10 +50,10 @@ const fn command(usage: &'static str, about: &'static str, touches: Touches) -> 
 const COMMANDS: [Command; 27] = [
     command("help [COMMAND]", "What can be said here", Nothing),
     command("state", "How the server is now: readings, problems, who you are", Nothing),
-    command("list KIND", "All containers, services, timers, pools, drives, filesystems, updates, or your services with launcher", Nothing),
+    command("list KIND", "All containers, services, timers, pools, drives, filesystems, processes, shares, gpus, updates, or your services with launcher", Nothing),
     command("get KIND NAME", "Everything about one thing, and what can be done to it", Nothing),
     command("logs KIND NAME [lines=100]", "The last lines of a log. KIND alone can be all or kernel", Nothing),
-    command("history METRIC [hours=1]", "One reading over time, up to 24 hours", Nothing),
+    command("history METRIC [hours=1]", "One reading over time, up to 720 hours", Nothing),
     command("actions [KIND NAME]", "What can be done to the server, or to one thing now", Nothing),
     command("audit [lines=50]", "Who did what, newest first", Nothing),
     command("requests", "What agents asked for, and what came of it", Nothing),

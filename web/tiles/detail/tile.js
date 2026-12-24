@@ -2,13 +2,20 @@
 
 import { actionBar, offersFor, openers } from "../../doing.js";
 import { h, setText } from "../../dom.js";
+import { share } from "../../facts.js";
 import { duration, join, memory, moment, storage } from "../../format.js";
 import { spark } from "../../plot.js";
-import { addressOf, dotOf, find, launcherOf, listOf, pageLink, split, troubleOf, wordOf } from "../../things.js";
+import { addressOf, dotOf, find, launcherOf, listOf, newerImage, pageLink, split, troubleOf, wayOf, wordOf } from "../../things.js";
+import { healthOf } from "../drives/tile.js";
 import { checkWords } from "../pools/tile.js";
 
 const size = (bytes) => bytes && join(storage(bytes));
 const count = (n) => (n ? String(n) : "");
+/** Something that should be none. */
+const none = (n) => (n === null ? "" : n ? h("span", { class: "bad" }, n.toLocaleString()) : "0");
+/** What stays much the same, in parts of a year. */
+const HOURS_A_YEAR = 8766;
+const TESTS_SHOWN = 4;
 
 /** Names and values for each kind. What is empty is left out. */
 const FACTS = {
@@ -18,6 +25,7 @@ const FACTS = {
     ["Project", c.project],
     ["Port", c.ports.map((port) => `${port.address ? `${port.address}:` : ""}${port.outside} to ${port.inside}`).join(", ")],
     ["Restarts", count(c.restarts)],
+    ["Update", { true: "available", false: "current" }[c.newer]],
   ],
   service: (s) => [
     ["About", s.about],
@@ -37,11 +45,26 @@ const FACTS = {
     ["Model", d.model],
     ["Kind", d.kind],
     ["Size", size(d.size)],
+    ["Overall health", healthOf(d)],
     ["Temperature", d.temperature === null ? "" : `${d.temperature}°C`],
-    ["Switched on for", d.hours === null ? "" : `${d.hours.toLocaleString()} hours`],
-    ["Worn", d.worn === null ? "" : `${d.worn}%`],
+    ["Power-on time", d.hours === null ? "" : `${d.hours.toLocaleString()} h, ${(d.hours / HOURS_A_YEAR).toFixed(1)} years`],
+    ["Reallocated sectors", none(d.moved)],
+    ["Pending sectors", none(d.waiting)],
+    ["CRC errors", none(d.crc)],
+    ["Life left", d.worn === null ? "" : `${Math.max(0, 100 - d.worn)}%`],
   ],
 };
+
+/** The tests that a drive did itself, and the one that runs. */
+function testsOf({ test, tests, hours }) {
+  if (test === null && !tests.length) return null;
+  const ago = (test) => (test.hours === null || hours === null ? "" : `${duration(Math.max(0, hours - test.hours) * 3_600_000)} of use ago`);
+  return [
+    h("h4", {}, "Self-tests"),
+    test !== null && h("div", { class: "facts" }, share(test), h("p", {}, `Test, ${test}%`)),
+    h("ul", { class: "tests" }, tests.slice(0, TESTS_SHOWN).map((test) => h("li", {}, h("span", {}, test.name, h("small", { class: "muted" }, ago(test))), h("span", { class: test.good ? "" : "bad" }, test.result)))),
+  ];
+}
 
 export default {
   title: () => "Details",
@@ -55,10 +78,11 @@ export default {
     const head = h("div", {});
     const facts = h("dl", {});
     const doing = h("div", {});
+    const tests = h("div", {});
     const [cpu, used] = [["CPU", "--line1"], ["Memory", "--link"]].map(([words, colour]) => ({ value: h("strong"), line: h("canvas", { "aria-hidden": "true" }), words, colour }));
     const figures = h("div", { class: "figures" }, [cpu, used].map(({ value, line, words }) => h("div", {}, value, h("small", { class: "muted" }, words), line)));
     figures.hidden = true;
-    body.append(head, figures, doing, facts);
+    body.append(head, figures, doing, facts, tests);
 
     /** How busy a container is, with a line of the last readings. It changes often, so it is not drawn anew. */
     function drawFigures(kind, thing) {
@@ -73,8 +97,8 @@ export default {
 
     /** The buttons stay as they are while nothing changes, so that the focus stays too. */
     function drawDoing(kind, thing, trouble) {
-      const able = thing && !trouble && (kind === "container" || kind === "service");
-      const offers = able && offersFor(`${kind}:${thing.name}`, `${thing.state} ${thing.boot ?? ""}`, () => body.isConnected && api.update());
+      const able = thing && !trouble;
+      const offers = able && offersFor(`${kind}:${thing.name}`, wayOf(thing), () => body.isConnected && api.update());
       // The window about one thing shows its log already.
       const more = able ? openers(page, `${kind}:${thing.name}`, thing.state).filter((one) => !fixed || one.icon !== "log") : [];
       const text = JSON.stringify([able && thing.name, offers, more]);
@@ -88,7 +112,8 @@ export default {
       update() {
         const of = fixed ?? page.picked;
         const [kind, name] = split(of);
-        const thing = of && find(page.feed, of);
+        const found = of && find(page.feed, of);
+        const thing = found && kind === "container" ? { ...found, newer: newerImage(page.feed, found) } : found;
         const now = page.feed.serverNow(performance.now()) ?? Date.now();
         const trouble = thing ? troubleOf(page.feed, kind) : "";
         const since = thing?.since && !trouble && now > thing.since ? `${moment(thing.since)}, ${duration(now - thing.since)}` : "";
@@ -102,6 +127,7 @@ export default {
         if (!thing) {
           const gone = of && listOf(page.feed, kind).length > 0;
           facts.replaceChildren();
+          tests.replaceChildren();
           head.replaceChildren(h("p", { class: "muted" }, gone ? `${name} is no longer on this server.` : "Select a container, service, pool or drive in another tile to see it here."));
           return;
         }
@@ -112,6 +138,7 @@ export default {
           ...(trouble ? [h("p", { class: "bad" }, `This is what was seen last: ${trouble}`)] : []),
           ...(thing.why ? [h("p", { class: "bad" }, thing.why)] : []),
         );
+        tests.replaceChildren(...[(kind === "drive" && testsOf(thing)) || []].flat().filter(Boolean));
         facts.replaceChildren(...lines.flatMap(([word, value]) => [h("dt", {}, word), h("dd", {}, value)]));
       },
     };

@@ -24,6 +24,15 @@ impl Source for Things {
         let one = |name: &str| json!({ "name": name, "state": "running", "boot": "enabled" });
         let details = match self.0 {
             "containers" => json!([one("films"), one("locked"), one("slow")]),
+            "processes" => json!([
+                { "name": "backup:4821", "pid": 4821, "started": "77", "uid": 7 },
+                { "name": "mainlib:12", "pid": 12, "started": "3", "uid": 9 },
+            ]),
+            "pools" => json!([
+                { "name": "my tank", "state": "healthy", "can": ["scrub"] },
+                { "name": "busy", "state": "healthy", "can": ["pause", "cancel"] },
+            ]),
+            "drives" => json!([{ "name": "sda", "state": "healthy", "can": ["short", "sleep"] }]),
             _ => {
                 json!({ "services": [one("web")], "timers": [{ "name": "tidy", "starts": "clean" }] })
             }
@@ -52,8 +61,14 @@ impl Doing {
         app.hub = Hub::start(vec![
             Box::new(Things("containers")),
             Box::new(Things("services")),
+            Box::new(Things("processes")),
+            Box::new(Things("pools")),
+            Box::new(Things("drives")),
         ]);
         while app.hub.states(now())["services"].details.is_null()
+            || app.hub.states(now())["processes"].details.is_null()
+            || app.hub.states(now())["pools"].details.is_null()
+            || app.hub.states(now())["drives"].details.is_null()
             || app.hub.states(now())["containers"].details.is_null()
         {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -80,6 +95,10 @@ impl Doing {
                     return json!({ "answer": "rights", "root": false, "docker": uid == 7, "no_sudo": no_sudo, "sudo_is_sure": uid == 7 });
                 }
                 asked.lock().unwrap().push(request.clone());
+                if request["request"] == "script" {
+                    ran.fetch_add(1, SeqCst);
+                    return json!({ "answer": "ran", "code": 0, "text": "Up=3\n", "errors": "" });
+                }
                 if request["target"] == "locked" && request["password"] != "right" {
                     let answer = if request["password"].is_null() {
                         "needs_password"
@@ -227,6 +246,52 @@ async fn what_makes_no_sense_or_was_not_confirmed_does_not_run() {
 }
 
 #[tokio::test]
+async fn a_process_is_ended_by_its_number_and_start() {
+    let doing = Doing::new(agent("ask", &[])).await;
+    let cookie = doing.site.cookie("alex").await;
+    let ready = async |name: &str| {
+        let path = format!("/api/actions?of=process:{name}");
+        let (_, answer) = doing.site.send(request("GET", &path, &cookie, "")).await;
+        (
+            answer["actions"][0]["ready"].clone(),
+            answer["actions"][0]["why"].clone(),
+        )
+    };
+    // Their own, someone else's, and one that is no longer there
+    assert_eq!(ready("backup:4821").await.0, "yes");
+    assert_eq!(ready("mainlib:12").await.0, "later");
+    assert_eq!(ready("backup:4822").await.0, "later");
+    let kill = |id: &str, target: &str, confirm: bool| json!({ "id": id, "op": "process.kill", "target": target, "confirm": confirm });
+    let (status, answer) = doing
+        .post(
+            &cookie,
+            "/api/actions",
+            kill("not-sure-yet", "backup:4821", false),
+        )
+        .await;
+    assert_eq!((status, &answer["needs"]), (409, &json!("confirm")));
+    let (_, answer) = doing
+        .post(
+            &cookie,
+            "/api/actions",
+            kill("quite-sure", "backup:4821", true),
+        )
+        .await;
+    assert_eq!(answer["text"], "backup:4821 was ended.");
+    assert_eq!(doing.asked.lock().unwrap()[0]["target"], "4821:77");
+    // Another process can have the number by now
+    let (status, _) = doing
+        .post(
+            &cookie,
+            "/api/actions",
+            kill("other-name", "films:4821", true),
+        )
+        .await;
+    assert_eq!(status, 404);
+    assert_eq!(doing.ran(), 1);
+}
+
+#[tokio::test]
 async fn without_the_log_nothing_runs() {
     let doing = Doing::new(agent("ask", &[])).await;
     let cookie = doing.site.cookie("alex").await;
@@ -358,7 +423,7 @@ async fn a_person_without_rights_is_refused_by_the_server() {
     let path = "/api/actions?of=service:web";
     let (_, offers) = doing.site.send(request("GET", path, &alex, "")).await;
     assert!(ready(&offers).contains(&("service.stop".into(), "sudo".into())));
-    for path in ["/api/actions?of=what", "/api/actions?of=pool:tank"] {
+    for path in ["/api/actions?of=what", "/api/actions?of=filesystem:tank"] {
         assert!(
             doing
                 .site
@@ -754,6 +819,8 @@ async fn every_command_does_something() {
         ("help do", "command"),
         ("state", "readings"),
         ("list services", "list"),
+        ("list processes", "list"),
+        ("get process backup:4821", "actions"),
         ("get container films", "actions"),
         ("history cpu hours=2", "points"),
         ("actions", "actions"),
@@ -899,7 +966,7 @@ async fn a_terminal_is_the_persons_own_and_can_be_switched_off() {
     let mut site = Site::new();
     fs::write(site.dir.join("config.yaml"), off).unwrap();
     let config = LiveConfig::load(&site.dir.join("config.yaml"), &site.dir).unwrap();
-    Arc::get_mut(&mut site.app).unwrap().config = config;
+    Arc::get_mut(&mut site.app).unwrap().config = config.into();
     let cookie = site.cookie("alex").await;
     assert_eq!(
         site.status("GET", address, &cookie).await,
@@ -963,4 +1030,78 @@ async fn the_settings_are_shown_and_changed_with_sudo_only() {
     let (_, answer) = doing.says("do person.allow kim why=\"new\"").await;
     assert!(answer["request"]["id"].is_string(), "{answer}");
     assert_eq!(doing.ran(), 2);
+}
+
+#[tokio::test]
+async fn pools_and_drives_do_what_fits_them_now() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let alex = doing.site.cookie("alex").await;
+    let path = "/api/actions?of=pool:busy";
+    let (_, offers) = doing.site.send(request("GET", path, &alex, "")).await;
+    let ready: Vec<_> = offers["actions"].as_array().unwrap().iter().collect();
+    let ready: Vec<_> = ready
+        .iter()
+        .map(|one| one["ready"].as_str().unwrap())
+        .collect();
+    assert_eq!(ready, ["later", "sudo", "later", "sudo"]);
+    let wanted = |id: &str, op: &str, target: &str| json!({ "id": id, "op": op, "target": target, "confirm": true });
+    let scrub = wanted("scrub-my-tank", "pool.scrub", "my tank");
+    let (status, answer) = doing.post(&alex, "/api/actions", scrub).await;
+    assert_eq!(
+        (status, &answer["text"]),
+        (200, &"The scrub of my tank has started.".into())
+    );
+    for (id, op, target, expected) in [
+        ("scrub-busy-one", "pool.scrub", "busy", 409),
+        ("scrub-no-pool", "pool.scrub", "gone", 404),
+        ("scrub-an-option", "pool.scrub", "-a", 400),
+        ("wake-awake-one", "drive.wake", "sda", 409),
+        ("test-drive-sda", "drive.short", "sda", 200),
+    ] {
+        let (status, _) = doing
+            .post(&alex, "/api/actions", wanted(id, op, target))
+            .await;
+        assert_eq!(status, expected, "{op} {target}");
+    }
+    assert_eq!(doing.ran(), 2);
+}
+
+#[tokio::test]
+async fn a_script_waits_until_its_person_read_it() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let alex = doing.site.cookie("alex").await;
+    let script = json!({ "script": "echo Up=3", "every": 60 });
+    let (_, answer) = doing.post(&alex, "/api/scripts", script.clone()).await;
+    assert_eq!((&answer["held"], doing.ran()), (&true.into(), 0));
+    // An agent cannot approve it, and nobody can for someone else.
+    let approve =
+        |cookie: &str| request("POST", "/api/scripts/approve", cookie, &script.to_string());
+    let bearer = with_header(approve(""), header::AUTHORIZATION, &format!("Bearer {KEY}"));
+    assert_eq!(doing.site.send(bearer).await.0.status, 401);
+    let sam = doing.site.cookie("sam").await;
+    assert_eq!(doing.site.send(approve(&sam)).await.0.status, 200);
+    let (_, answer) = doing.post(&alex, "/api/scripts", script.clone()).await;
+    assert_eq!(answer["held"], true);
+
+    assert_eq!(doing.site.send(approve(&alex)).await.0.status, 200);
+    assert!(doing.log().await.contains("approve a script"));
+    let ask = || doing.post(&alex, "/api/scripts", script.clone());
+    let ((_, one), (_, two)) = tokio::join!(ask(), ask());
+    assert_eq!(
+        one["ran"],
+        json!({ "code": 0, "text": "Up=3\n", "errors": "" })
+    );
+    assert_eq!((one, doing.ran()), (two, 1), "two pages share one run");
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let mut again = script.clone();
+    again["every"] = 0.into();
+    doing.post(&alex, "/api/scripts", again).await;
+    assert_eq!(doing.ran(), 2, "now means now");
+    // The usual script came with the program.
+    let (_, usual) = doing
+        .post(&alex, "/api/scripts", json!({ "every": 9 }))
+        .await;
+    assert_eq!(usual["ran"]["code"], 0);
+    let long = json!({ "script": "#".repeat(defaults::LONGEST_SCRIPT + 1) });
+    assert_eq!(doing.post(&alex, "/api/scripts/approve", long).await.0, 400);
 }

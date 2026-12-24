@@ -1,8 +1,9 @@
 // One metric as a large number with a scale. Settings: metric, unit, min, max, warning, critical.
 // The limits are always in the usual unit of the reading.
 
+import { cursor } from "../../cursor.js";
 import { h, setText } from "../../dom.js";
-import { join, level, memory, metric, storage } from "../../format.js";
+import { clock, join, level, memory, metric, storage } from "../../format.js";
 import { spark } from "../../plot.js";
 import { METRICS } from "../../settings.js";
 
@@ -47,9 +48,13 @@ export function stepsOf(max, min = 0) {
 }
 
 /** The parts of the scale to colour, as [from, to, level]. */
-export function marksOf({ min = 0, max, warning, critical }) {
+export function marksOf({ min = 0, max, warning, critical, low }) {
   const end = (n) => Math.min(max, Math.max(min, n));
   const marks = [];
+  if (low) {
+    const marks = [[min, end(critical ?? min), "critical"], [end(critical ?? min), end(warning ?? min), "warning"]];
+    return marks.filter(([from, to]) => to > from);
+  }
   if (warning !== undefined) marks.push([end(warning), end(critical ?? max), "warning"]);
   if (critical !== undefined) marks.push([end(critical), max, "critical"]);
   return marks.filter(([from, to]) => to > from);
@@ -59,7 +64,7 @@ export function marksOf({ min = 0, max, warning, critical }) {
 export function limitsOf(settings) {
   const usual = METRICS[settings.metric];
   const { min = 0, max = usual.max, warning = usual.warning, critical = usual.critical } = settings;
-  return { min, max, warning, critical, scaled: max > min };
+  return { min, max, warning, critical, low: usual.low, scaled: max > min };
 }
 
 /** Where a value is on the scale, from 0 to 1. */
@@ -101,18 +106,26 @@ export default {
     }
     const line = h("canvas", { class: "line", "aria-hidden": "true" });
     body.append(h("div", { class: "stat" }, big, h("div", { class: "side" }, top, bottom)), line, scaled ? meter : "");
+    /** What the number says: now, or at the time that someone points at in a chart. */
+    function say() {
+      const then = cursor.at === null ? null : feed.near(name, cursor.at);
+      const value = then ?? feed.value(name) ?? feed.lastKnown(name);
+      const words = describe(name, value, feed, settings.unit);
+      setText(big, words.big);
+      setText(top, then === null ? words.top : clock(cursor.at));
+      setText(bottom, words.bottom);
+      if (scaled) fill.style.width = `${shareOf(value ?? limits.min, limits) * 100}%`;
+      meter.dataset.level = big.dataset.level = level(name, value, limits);
+    }
+
+    const unfollow = cursor.follow(say);
     return {
+      stop: unfollow,
       update() {
         const from = (feed.serverNow(performance.now()) ?? 0) - LINE;
         const lately = feed.points(name, from).flatMap(([, value]) => value ?? []);
         spark(line, lately, { colour: "--line1", least: scaled ? (limits.max - limits.min) * 0.15 : 0 });
-        const value = feed.value(name) ?? feed.lastKnown(name);
-        const words = describe(name, value, feed, settings.unit);
-        setText(big, words.big);
-        setText(top, words.top);
-        setText(bottom, words.bottom);
-        if (scaled) fill.style.width = `${shareOf(value ?? limits.min, limits) * 100}%`;
-        meter.dataset.level = big.dataset.level = level(name, value, limits);
+        say();
       },
     };
   },

@@ -6,7 +6,10 @@ use std::{
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
     os::{
         fd::AsFd,
-        unix::net::{UnixListener, UnixStream},
+        unix::{
+            fs::MetadataExt,
+            net::{UnixListener, UnixStream},
+        },
     },
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -24,9 +27,9 @@ use nix::{
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::{actions, command, defaults, terminal};
+use crate::{actions, command, defaults, script, terminal};
 
-/// Everything an act process can be asked to do. It never takes a command to run.
+/// Everything an act process can be asked to do. The actions never take a command to run.
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "request", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
@@ -43,6 +46,8 @@ pub enum Request {
         #[serde(default)]
         alone: bool,
     },
+    /// A script for a tile, which the person approved.
+    Script { script: String },
     /// A terminal, until the connection closes.
     Terminal(terminal::Wanted),
 }
@@ -64,6 +69,7 @@ pub struct Rights {
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum Answer {
     Rights(Rights),
+    Ran(script::Ran),
     Done {
         /// Whether sudo asked for the password and took it.
         #[serde(default)]
@@ -199,8 +205,19 @@ impl Known {
 }
 
 /// Whether this person may do it without sudo.
-fn enough(op: &actions::Op, rights: &Rights) -> bool {
-    rights.root || rights.docker && op.kind == actions::Kind::Container
+fn enough(op: &actions::Op, target: &str, rights: &Rights) -> bool {
+    use actions::Kind::{Container, Process};
+    rights.root
+        || match op.kind {
+            Container => rights.docker,
+            // Everyone may end what is their own.
+            Process => {
+                let number = target.split(':').next().unwrap_or_default();
+                let about = std::fs::metadata(Path::new("/proc").join(number));
+                about.is_ok_and(|about| about.uid() == geteuid().as_raw())
+            }
+            _ => false,
+        }
 }
 
 fn answer(request: Request, known: &Known) -> Answer {
@@ -221,12 +238,16 @@ fn answer(request: Request, known: &Known) -> Answer {
             let rights = known.rights();
             act(
                 &words,
-                !enough(op, &rights),
+                !enough(op, &target, &rights),
                 password.as_deref(),
                 alone,
                 &run_program,
             )
         }
+        Request::Script { script } => match script::run(&script) {
+            Ok(ran) => Answer::Ran(ran),
+            Err(error) => failed(error),
+        },
         Request::Terminal(_) => failed("a terminal is not a single answer"),
     }
 }
@@ -461,7 +482,7 @@ mod tests {
                 docker,
                 ..Rights::default()
             };
-            enough(actions::find(op).unwrap(), &rights)
+            enough(actions::find(op).unwrap(), "x", &rights)
         };
         assert!(may("container.stop", false, true));
         assert!(!may("container.stop", false, false));

@@ -26,7 +26,7 @@ pub async fn actions(app: &App, caller: &Caller, line: &Line) -> Answer {
     let of = line.words.join(":");
     let Some((kind, name)) = parse_thing(&of) else {
         return Err(wrong("There is no such thing.").hint(
-            "Use actions server, actions container NAME, actions service NAME or actions timer NAME.",
+            "Use actions server, or actions and container, service, timer, pool or drive with a NAME.",
         ));
     };
     let offers = offers(app, caller.asker.uid, kind, name).await?;

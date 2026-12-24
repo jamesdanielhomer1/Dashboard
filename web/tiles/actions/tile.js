@@ -2,13 +2,14 @@
 
 import { actionButton, offersFor } from "../../doing.js";
 import { h } from "../../dom.js";
-import { find } from "../../things.js";
+import { find, wayOf } from "../../things.js";
 
 export const USUAL = ["server.reboot", "server.shutdown"];
 
 /** "container.restart films" as { op, target, of }. */
 export function parts(button) {
-  const [op, target = ""] = button.split(" ");
+  const [op, ...words] = button.split(" ");
+  const target = words.join(" ");
   const kind = op.split(".")[0];
   return { op, target, of: kind === "server" ? "server" : `${kind}:${target}` };
 }
@@ -23,8 +24,7 @@ export default {
     const all = buttons.map(parts);
     function update() {
       const offers = all.map(({ op, of }) => {
-        const { state = "", boot = "" } = find(page.feed, of) ?? {};
-        return offersFor(of, `${state} ${boot}`, update)?.find((offer) => offer.op === op);
+        return offersFor(of, wayOf(find(page.feed, of)), update)?.find((offer) => offer.op === op);
       });
       const text = JSON.stringify(offers);
       if (text === shown) return;

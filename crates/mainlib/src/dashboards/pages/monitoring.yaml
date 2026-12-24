@@ -1,21 +1,42 @@
-# Readings over time.
+# Readings over time, and when things ran.
 # Change it here or with Edit on the page: both change this file, and your comments stay.
 # Tiles for things this server does not have are left out.
 version: 1
 name: Monitoring
 
 layout:
-  rows:
-    - type: chart
-      title: CPU and temperature
-      metrics: [cpu, temp]
-      history: 1 hour
-    - columns:
-        - type: chart
-          title: Network
-          metrics: [rx, tx]
+  columns:
+    - size: 64
+      rows:
+        - size: 37
+          type: chart
+          title: CPU and temperature
+          metrics: [cpu, temp]
           history: 1 hour
-        - type: chart
-          title: Disk
-          metrics: [rd, wr]
-          history: 1 hour
+        - size: 34
+          columns:
+            - type: chart
+              title: Network
+              metrics: [rx, tx]
+              history: 1 hour
+            - type: chart
+              title: Disk
+              metrics: [rd, wr]
+              history: 1 hour
+        - size: 29
+          type: heatmap
+          title: CPU by day
+          metric: cpu
+    - size: 36
+      rows:
+        - size: 37
+          type: gauge
+          title: GPU
+          metric: gpu
+        - size: 63
+          tabs:
+            - type: timeline
+              title: Container states
+              show: containers
+              history: 24 hours
+            - type: gpu

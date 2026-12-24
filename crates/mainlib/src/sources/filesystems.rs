@@ -129,6 +129,21 @@ fn percent(used: u64, free: u64) -> f64 {
     used as f64 / total as f64 * 100.0
 }
 
+/// How many bytes are used and free on each device with a local file system. ZFS is left out,
+/// because its pools know better.
+pub fn on_devices(root: &Path) -> Vec<(String, u64, u64)> {
+    let text = read_text(&root.join("proc/self/mountinfo")).unwrap_or_default();
+    let mounts = mounts(&text, |path| Path::new(path).is_dir()).into_iter();
+    let mounts = mounts.filter(|mount| mount.kind != "zfs" && mount.device.starts_with("/dev/"));
+    let spaces = mounts.filter_map(|mount| {
+        let stat = statvfs(Path::new(&mount.path)).ok()?;
+        let unit = stat.fragment_size();
+        let used = (stat.blocks() - stat.blocks_free()) * unit;
+        Some((mount.device, used, stat.blocks_available() * unit))
+    });
+    spaces.collect()
+}
+
 impl Source for Filesystems {
     fn name(&self) -> &'static str {
         "filesystems"

@@ -60,6 +60,12 @@ export function troubleOf(feed, kind) {
   return state === "absent" ? "this server no longer reports it" : "";
 }
 
+/** Whether there is a newer image for a container: true, false, or null if nobody knows. */
+export function newerImage(feed, { image, digest }) {
+  const list = feed.source("images").details ?? [];
+  return list.find((one) => one.image === image && one.digest === digest)?.newer ?? null;
+}
+
 export const timersOf = (feed) => feed.source("services").details?.timers ?? [];
 export const launcherOf = (feed) => feed.source("launcher").details ?? { list: [], problem: null };
 
@@ -74,6 +80,9 @@ export function find(feed, of) {
   const [kind, name] = split(of);
   return kind in KINDS ? listOf(feed, kind).find((thing) => thing.name === name) : undefined;
 }
+
+/** How a thing is, for knowing when the answer to "what can be done to it" is out of date. */
+export const wayOf = ({ state = "", boot = "", can = [] } = {}) => [state, boot, ...can].join(" ");
 
 /** What fits a word that was typed, in any of the texts. */
 export const fits = (word, ...texts) => texts.some((text) => text?.toLowerCase().includes(word.trim().toLowerCase()));

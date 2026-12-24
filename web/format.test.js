@@ -49,3 +49,7 @@ test("a tile can show another unit", () => {
   assert.equal(join(metric("temp", 100, "°F")), "212.0°F");
   assert.equal(join(metric("temp", null, "°F")), "–");
 });
+
+test("a battery is bad when it is low", () => {
+  assert.deepEqual([100, 51, 50, 21, 20, 0].map((value) => level("upsb", value)), ["ok", "ok", "warning", "warning", "critical", "critical"]);
+});

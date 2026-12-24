@@ -5,11 +5,12 @@
 
 mod cpu;
 mod disk_io;
-mod filesystems;
+pub mod filesystems;
 mod load;
 mod memory;
 mod network;
 mod temperature;
+mod ups;
 
 use std::{
     fs,
@@ -22,8 +23,8 @@ use serde_json::Value;
 use crate::defaults;
 
 /// Every metric that can be charted, by the name used in YAML, commands and the page.
-pub const METRICS: [&str; 9] = [
-    "cpu", "memp", "disk", "temp", "load", "rx", "tx", "rd", "wr",
+pub const METRICS: [&str; 13] = [
+    "cpu", "memp", "disk", "temp", "load", "rx", "tx", "rd", "wr", "gpu", "gput", "upsb", "upsl",
 ];
 
 /// One answer from a source.
@@ -71,6 +72,7 @@ pub fn all(root: &Path) -> Vec<Box<dyn Source>> {
         Box::new(network::Network::new(root)),
         Box::new(disk_io::DiskIo::new(root)),
         Box::new(filesystems::Filesystems::new(root)),
+        Box::new(ups::UpsSource::new()),
     ]
 }
 
@@ -153,14 +155,17 @@ mod tests {
             "network",
             "disk_io",
             "filesystems",
+            "ups",
         ];
         assert_eq!(names, expected);
     }
 
     #[test]
     fn every_metric_has_one_source() {
-        let mut names: Vec<_> = all(Path::new("/"))
+        let (root, none) = (Path::new("/"), Path::new("/nonexistent"));
+        let mut names: Vec<_> = all(root)
             .iter()
+            .chain(&crate::runs::all(root, none, none, || false))
             .flat_map(|s| s.metrics().to_vec())
             .collect();
         let mut expected = METRICS.to_vec();

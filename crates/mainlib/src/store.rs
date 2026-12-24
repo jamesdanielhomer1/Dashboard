@@ -17,10 +17,21 @@ CREATE TABLE IF NOT EXISTS history (
   name TEXT NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL,
   PRIMARY KEY (name, at)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS quarters (
+  name TEXT NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL,
+  PRIMARY KEY (name, at)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS states (
+  kind TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL,
+  PRIMARY KEY (kind, name, at)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS log (
   id INTEGER PRIMARY KEY, at INTEGER NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL,
   address TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS scripts (
+  user TEXT NOT NULL, script TEXT NOT NULL, PRIMARY KEY (user, script)
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS log_at ON log (at);
 UPDATE log SET result = 'stopped before it finished' WHERE result = 'started';
 ";
@@ -53,11 +64,19 @@ struct Problem {
     text: String,
 }
 
+/// An earlier program kept only minutes. What it left is where the longer history begins.
+const FIRST_QUARTERS: &str = "INSERT INTO quarters
+  SELECT name, at / ?1 * ?1 AS quarter, avg(value) FROM history GROUP BY name, quarter";
+
 fn open(file: &Path) -> rusqlite::Result<Connection> {
     let connection = Connection::open(file)?;
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.execute_batch(TABLES)?;
+    let any = "SELECT EXISTS (SELECT 1 FROM quarters)";
+    if !connection.query_row(any, [], |row| row.get::<_, bool>(0))? {
+        connection.execute(FIRST_QUARTERS, [defaults::QUARTER_MS as i64])?;
+    }
     Ok(connection)
 }
 
@@ -176,6 +195,16 @@ impl Store {
             }
             let oldest = at.saturating_sub(defaults::HISTORY_KEPT_MS) as i64;
             save.execute("DELETE FROM history WHERE at < ?1", [oldest])?;
+            // The running quarter of an hour is worked out anew each time, so a restart loses nothing.
+            let quarter = at / defaults::QUARTER_MS * defaults::QUARTER_MS;
+            save.execute(
+                "INSERT OR REPLACE INTO quarters (name, at, value)
+                 SELECT name, ?1, avg(value) FROM history
+                 WHERE at >= ?1 AND at < ?1 + ?2 GROUP BY name",
+                params![quarter as i64, defaults::QUARTER_MS as i64],
+            )?;
+            let oldest = at.saturating_sub(defaults::QUARTERS_KEPT_MS) as i64;
+            save.execute("DELETE FROM quarters WHERE at < ?1", [oldest])?;
             let oldest = at.saturating_sub(defaults::LOG_KEPT_MS) as i64;
             save.execute("DELETE FROM log WHERE at < ?1", [oldest])?;
             save.commit()
@@ -196,6 +225,112 @@ impl Store {
             )?
             .query_map(params![name, from as i64, to as i64], |row| {
                 Ok((row.get::<_, i64>(0)? as u64, row.get(1)?))
+            })?
+            .collect()
+        })
+        .await
+    }
+
+    /// Averages of a quarter of an hour of one metric between two times, oldest first.
+    pub async fn long_history(
+        &self,
+        name: &'static str,
+        from: u64,
+        to: u64,
+    ) -> Result<Vec<(u64, f64)>, String> {
+        self.run(move |db| {
+            db.prepare_cached(
+                "SELECT at, value FROM quarters WHERE name = ?1 AND at >= ?2 AND at < ?3 ORDER BY at",
+            )?
+            .query_map(params![name, from as i64, to as i64], |row| {
+                Ok((row.get::<_, i64>(0)? as u64, row.get(1)?))
+            })?
+            .collect()
+        })
+        .await
+    }
+
+    /// The average of each day since `from`, by the number of the day since 1970. `ahead` is how
+    /// many milliseconds the clock that the days belong to is ahead of UTC.
+    pub async fn days(
+        &self,
+        name: &'static str,
+        from: u64,
+        ahead: i64,
+    ) -> Result<Vec<(i64, f64)>, String> {
+        self.run(move |db| {
+            db.prepare_cached(
+                "SELECT (at + ?3) / 86400000 AS day, avg(value) FROM quarters
+                 WHERE name = ?1 AND at >= ?2 GROUP BY day ORDER BY day",
+            )?
+            .query_map(params![name, from as i64, ahead], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect()
+        })
+        .await
+    }
+
+    /// Writes down that things of one kind are in another state now, and forgets what is old.
+    pub async fn add_states(
+        &self,
+        kind: &'static str,
+        at: u64,
+        changed: Vec<(String, String)>,
+    ) -> Result<(), String> {
+        self.run(move |db| {
+            let save = db.transaction()?;
+            for (name, state) in changed {
+                save.execute(
+                    "INSERT OR REPLACE INTO states (kind, name, at, state) VALUES (?1, ?2, ?3, ?4)",
+                    params![kind, name, at as i64, state],
+                )?;
+            }
+            // The newest from before that time still says how things were from then on.
+            let oldest = at.saturating_sub(defaults::STATES_KEPT_MS) as i64;
+            save.execute(
+                "DELETE FROM states WHERE at < ?1 AND EXISTS (
+                   SELECT 1 FROM states AS newer WHERE newer.kind = states.kind
+                   AND newer.name = states.name AND newer.at > states.at AND newer.at <= ?1)",
+                [oldest],
+            )?;
+            save.commit()
+        })
+        .await
+    }
+
+    /// Notes for each thing that nobody looked at it since the last minute that was saved,
+    /// because the dashboard was off. An empty state stands for that.
+    pub async fn states_unknown(&self, now: u64) -> Result<(), String> {
+        self.run(move |db| {
+            db.execute(
+                "INSERT OR IGNORE INTO states (kind, name, at, state)
+                 SELECT kind, name, last.at + 60000, '' FROM states,
+                   (SELECT max(at) AS at FROM history) AS last
+                 WHERE last.at + 60000 < ?1
+                 GROUP BY kind, name HAVING max(states.at) < last.at + 60000",
+                [now as i64],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    /// Every change of the things of one kind since `from`, and the one before it: name, time
+    /// and state, in the order of the names and then of the time.
+    pub async fn states(
+        &self,
+        kind: &'static str,
+        from: u64,
+    ) -> Result<Vec<(String, u64, String)>, String> {
+        self.run(move |db| {
+            db.prepare_cached(
+                "SELECT name, at, state FROM states AS one WHERE kind = ?1 AND at >= ifnull(
+                   (SELECT max(at) FROM states WHERE kind = ?1 AND name = one.name AND at <= ?2), 0)
+                 ORDER BY name, at",
+            )?
+            .query_map(params![kind, from as i64], |row| {
+                Ok((row.get(0)?, row.get::<_, i64>(1)? as u64, row.get(2)?))
             })?
             .collect()
         })
@@ -232,6 +367,28 @@ impl Store {
                 params![result, id],
             )
             .map(|_| ())
+        })
+        .await
+    }
+
+    /// Remembers that a person read a script and lets it run.
+    pub async fn approve(&self, user: &str, script: &str) -> Result<(), String> {
+        let (user, script) = (user.to_string(), script.to_string());
+        self.run(move |db| {
+            db.execute(
+                "INSERT OR IGNORE INTO scripts VALUES (?1, ?2)",
+                params![user, script],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    pub async fn approved(&self, user: &str, script: &str) -> Result<bool, String> {
+        let (user, script) = (user.to_string(), script.to_string());
+        self.run(move |db| {
+            db.prepare_cached("SELECT 1 FROM scripts WHERE user = ?1 AND script = ?2")?
+                .exists(params![user, script])
         })
         .await
     }
@@ -294,6 +451,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_script_is_approved_by_one_person() {
+        let store = Store::new(&temp_dir());
+        store.approve("pat", "echo 1").await.unwrap();
+        store.approve("pat", "echo 1").await.unwrap();
+        for (user, script, expected) in [
+            ("pat", "echo 1", true),
+            ("pat", "echo 2", false),
+            ("alex", "echo 1", false),
+        ] {
+            assert_eq!(store.approved(user, script).await, Ok(expected));
+        }
+    }
+
+    #[tokio::test]
     async fn keeps_one_day_of_minutes() {
         let store = Store::new(&temp_dir());
         store.add_minute(HOUR, cpu(1.0)).await.unwrap();
@@ -312,6 +483,75 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(store.problem(), None);
+    }
+
+    #[tokio::test]
+    async fn quarters_stay_when_the_minutes_are_gone() {
+        let dir = temp_dir();
+        let store = Store::new(&dir);
+        store.add_minute(HOUR, cpu(1.0)).await.unwrap();
+        store.add_minute(HOUR + 60_000, cpu(3.0)).await.unwrap();
+        store
+            .add_minute(HOUR + 14 * 60_000, cpu(5.0))
+            .await
+            .unwrap();
+        store
+            .add_minute(HOUR + 15 * 60_000, cpu(9.0))
+            .await
+            .unwrap();
+        store.add_minute(99 * HOUR, cpu(2.0)).await.unwrap();
+        let quarter = defaults::QUARTER_MS;
+        let all = store.long_history("cpu", 0, 99 * HOUR).await.unwrap();
+        assert_eq!(all, [(HOUR, 3.0), (HOUR + quarter, 9.0)]);
+        let later = store.long_history("cpu", HOUR + 1, 999 * HOUR).await;
+        assert_eq!(later.unwrap().len(), 2);
+        // After more than a year they go too
+        let year = defaults::QUARTERS_KEPT_MS + HOUR + 1;
+        store.add_minute(year, cpu(2.0)).await.unwrap();
+        let left = store.long_history("cpu", 0, 2 * year).await.unwrap();
+        assert_eq!(left[0], (HOUR + quarter, 9.0));
+        // An earlier program left only minutes
+        let db = Connection::open(dir.join("mainlib.db")).unwrap();
+        db.execute("DELETE FROM quarters", []).unwrap();
+        drop((db, store));
+        let left = Store::new(&dir).long_history("cpu", 0, 2 * year).await;
+        assert_eq!(left.unwrap(), [(year / quarter * quarter, 2.0)]);
+    }
+
+    #[tokio::test]
+    async fn states_say_what_was_when() {
+        let store = Store::new(&temp_dir());
+        let one = |name: &str, state: &str| (name.to_string(), state.to_string());
+        let add = async |at, list| store.add_states("services", at, list).await.unwrap();
+        add(100, vec![one("web", "running"), one("db", "running")]).await;
+        add(200, vec![one("web", "failed")]).await;
+        add(300, vec![one("web", "running")]).await;
+        let seen = async |from| store.states("services", from).await.unwrap();
+        let line = |name: &str, at, state: &str| (name.to_string(), at, state.to_string());
+        let db = line("db", 100, "running");
+        let [bad, good] = [line("web", 200, "failed"), line("web", 300, "running")];
+        assert_eq!(seen(250).await, [db.clone(), bad.clone(), good.clone()]);
+        assert_eq!(seen(200).await, [db.clone(), bad, good.clone()]);
+        assert_eq!(seen(0).await.len(), 4);
+        assert!(store.states("containers", 0).await.unwrap().is_empty());
+        // The dashboard was off after the last minute that it saved
+        store.add_minute(1000, cpu(1.0)).await.unwrap();
+        store.states_unknown(60_999).await.unwrap();
+        assert_eq!(seen(5000).await.len(), 2);
+        store.states_unknown(90_000).await.unwrap();
+        store.states_unknown(95_000).await.unwrap();
+        let after = seen(60_000).await;
+        assert_eq!(after[1], line("db", 61_000, ""));
+        assert_eq!(after.len(), 4);
+        // What is old goes, but not what still says how things are
+        let much_later = defaults::STATES_KEPT_MS + 61_000;
+        add(much_later, vec![one("web", "running")]).await;
+        let left = [
+            line("db", 61_000, ""),
+            line("web", 61_000, ""),
+            line("web", much_later, "running"),
+        ];
+        assert_eq!(seen(0).await, left);
     }
 
     #[tokio::test]

@@ -187,6 +187,8 @@ pub struct Containers {
     stopped: fn() -> bool,
     cores: f64,
     known: HashMap<String, Known>,
+    /// By the id of the image, what `digest` found.
+    digests: HashMap<String, Option<String>>,
 }
 
 impl Containers {
@@ -197,6 +199,7 @@ impl Containers {
             stopped,
             cores: cores as f64,
             known: HashMap::new(),
+            digests: HashMap::new(),
         }
     }
 }
@@ -310,6 +313,24 @@ fn label<'a>(one: &'a Value, name: &str) -> Option<&'a str> {
     (!text.is_empty()).then_some(text)
 }
 
+impl Containers {
+    /// Under which version the registry knows an image. An image never changes, so one look is
+    /// enough.
+    fn digest(&mut self, socket: &Path, image: &str) -> Option<String> {
+        if !image.strip_prefix("sha256:").is_some_and(is_name) {
+            return None;
+        }
+        if let Some(known) = self.digests.get(image) {
+            return known.clone();
+        }
+        let about = get(socket, &format!("/images/{image}/json")).ok()?;
+        let name = about["RepoDigests"][0].as_str();
+        let digest = name.and_then(|name| Some(name.split_once('@')?.1.to_string()));
+        self.digests.insert(image.into(), digest.clone());
+        digest
+    }
+}
+
 impl Looker for Containers {
     fn look(&mut self) -> Result<Option<Value>, String> {
         let sockets = SOCKETS.map(|socket| self.root.join(socket));
@@ -323,6 +344,8 @@ impl Looker for Containers {
         let all = all.as_array().ok_or("Docker gave no list")?;
         let ids: Vec<_> = all.iter().filter_map(|one| one["Id"].as_str()).collect();
         self.known.retain(|id, _| ids.contains(&&**id));
+        self.digests
+            .retain(|image, _| all.iter().any(|one| one["ImageID"] == **image));
         let mut list = Vec::new();
         for one in all {
             let text = |name: &str| one[name].as_str().unwrap_or_default().to_string();
@@ -373,6 +396,10 @@ impl Looker for Containers {
                 "cpu": processor,
                 "memory": known.group.as_ref().and_then(Group::memory),
             }));
+            // Images that were made on this server have none.
+            if let Some(digest) = self.digest(socket, &text("ImageID")) {
+                list.last_mut().unwrap()["digest"] = digest.into();
+            }
         }
         list.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         Ok(Some(json!(list)))

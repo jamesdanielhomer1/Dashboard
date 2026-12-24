@@ -4,9 +4,9 @@
 import { api } from "./api.js";
 import { h, icon, openDialog, toast } from "./dom.js";
 import { openMenu } from "./menu.js";
-import { addressOf, find, launcherOf, split } from "./things.js";
+import { addressOf, find, KIND_NAMES, launcherOf, split } from "./things.js";
 
-const ICONS = { start: "play", stop: "stop", restart: "restart", pause: "pause", unpause: "play", enable: "check", disable: "close", run: "clock", reboot: "restart", shutdown: "power" };
+const ICONS = { start: "play", stop: "stop", restart: "restart", pause: "pause", unpause: "play", enable: "check", disable: "close", run: "clock", reboot: "restart", shutdown: "power", kill: "close", scrub: "disk", resume: "play", cancel: "close", short: "check", long: "check", sleep: "moon", wake: "play" };
 export const iconOf = (op) => ICONS[op.split(".")[1]];
 /** What stops something is red, and what starts it green. */
 const toneOf = (op) => ({ stop: "stops", shutdown: "stops", start: "starts", unpause: "starts" })[op.split(".")[1]] ?? "";
@@ -177,7 +177,7 @@ export async function thingMenu(page, of, at) {
   const box = at instanceof Element ? at.getBoundingClientRect() : null;
   let actions = [];
   try {
-    if (["container", "service"].includes(split(of)[0])) ({ actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`));
+    if (KIND_NAMES[split(of)[0]]) ({ actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`));
   } catch (error) {
     toast(`${error.message} ${error.hint ?? ""}`);
   }

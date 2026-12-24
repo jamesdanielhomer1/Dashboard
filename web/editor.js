@@ -11,6 +11,7 @@ import { METRICS } from "./settings.js";
 import { listOf, timersOf } from "./things.js";
 import { titleOf } from "./tiles/frame.js";
 import { logChoice } from "./tiles/logs/tile.js";
+import { approve } from "./tiles/script/tile.js";
 import { yamlBox } from "./yaml.js";
 
 const UNDO_STEPS = 60;
@@ -432,10 +433,10 @@ function fresh(type) {
   return tile;
 }
 
-const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", unit: "Shown as", min: "Start of the scale", max: "End of the scale", on_click: "A click on it", warning: "Warning from", critical: "Critical from", source: "Log", show: "Show", container: "Inside the container" };
+const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", unit: "Shown as", min: "Start of the scale", max: "End of the scale", on_click: "A click on it", warning: "Warning from", critical: "Critical from", source: "Log", script: "Script", every: "Run every, in seconds", show: "Show", container: "Inside the container" };
 
 /** The settings of one tile as a form, made from what the server accepts. */
-function tileForm({ tiles, common, metrics, history: lengths, units, actions, dashboards, feed }, get, set) {
+function tileForm({ tiles, common, metrics, history: lengths, units, actions, script: usualScript, dashboards, feed }, get, set) {
   const el = h("div", { class: "fields" });
   let drawn = "";
 
@@ -506,6 +507,18 @@ function tileForm({ tiles, common, metrics, history: lengths, units, actions, da
       input.addEventListener("change", () => put(name, input.value || undefined));
       return field(name, input);
     },
+    seconds(name, value) {
+      const input = h("input", { type: "number", min: "5", max: "86400", step: "1", value: value ?? "", placeholder: "10" });
+      return field(name, onInput(input, () => input.validity.valid && put(name, input.value === "" ? undefined : Number(input.value))));
+    },
+    script(name, value) {
+      const input = h("textarea", { class: "code-input", rows: "9", spellcheck: "false", autocapitalize: "off", wrap: "off", maxlength: "4000" });
+      input.value = value ?? usualScript;
+      onInput(input, () => put(name, input.value.trim() && input.value !== usualScript ? input.value : undefined));
+      // Whoever writes a script here knows it. The tile asks about all others.
+      input.addEventListener("change", () => get()[name] && approve(get()[name]).catch((error) => toast(error.message)));
+      return h("div", {}, field(name, input), h("p", { class: "muted" }, "It runs with your rights. Lines such as Load=0.4 become figures."));
+    },
     click(name, value = "") {
       const known = [["", "Does nothing"], ["zoom", "Full screen"], ["terminal", "Opens a terminal"], ["updates", "Shows the updates"], ...dashboards().map((d) => [`dashboard:${d.id}`, `Goes to ${d.name}`])];
       const own = value && !known.some(([n]) => n === value);
@@ -544,7 +557,7 @@ function tileForm({ tiles, common, metrics, history: lengths, units, actions, da
       return field(name, input);
     },
     buttons(name, value = []) {
-      const targets = { container: () => listOf(feed, "container"), service: () => listOf(feed, "service"), timer: () => timersOf(feed) };
+      const targets = { container: () => listOf(feed, "container"), service: () => listOf(feed, "service"), timer: () => timersOf(feed), pool: () => listOf(feed, "pool"), drive: () => listOf(feed, "drive") };
       const op = h("select", { "aria-label": "Action" }, actions.map(({ name: n, label }) => h("option", { value: n }, n.startsWith("server.") ? label : `${n.split(".")[0]}: ${label.toLowerCase()}`)));
       const target = h("select", { "aria-label": "Of what" });
       const fill = () => {

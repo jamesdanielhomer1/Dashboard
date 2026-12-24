@@ -11,7 +11,11 @@ layout:
     - size: 46
       rows:
         - size: 24
-          type: actions
+          tabs:
+            - type: actions
+              title: Actions
+            - type: script
+              title: Script
         - size: 31
           type: audit
         - size: 45

@@ -94,11 +94,14 @@ fn source_of(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::Container => Some("containers"),
         Kind::Service | Kind::Timer => Some("services"),
+        Kind::Process => Some("processes"),
+        Kind::Pool => Some("pools"),
+        Kind::Drive => Some("drives"),
         Kind::Server | Kind::Plugin | Kind::Person | Kind::Setting => None,
     }
 }
 
-/// A container, service or timer as its source last saw it.
+/// A container, service, timer, pool, drive or process as its source last saw it.
 pub fn thing(app: &App, kind: Kind, name: &str) -> Option<Value> {
     let source = source_of(kind)?;
     let details = app.hub.states(now()).remove(source)?.details;
@@ -127,6 +130,12 @@ fn hindrance(app: &App, op: &Op, target: &str) -> Option<ApiError> {
         );
     };
     let text = |name: &str| thing[name].as_str().unwrap_or_default().to_string();
+    if matches!(op.kind, Kind::Pool | Kind::Drive) {
+        let mut can = thing["can"].as_array().into_iter().flatten();
+        let words = "This makes no sense for it now.";
+        return (!can.any(|verb| verb == op.verb()))
+            .then(|| ApiError::new(StatusCode::CONFLICT, words).field("op"));
+    }
     let why = op.pointless(target, &text("state"), &text("boot"))?;
     Some(ApiError::new(StatusCode::CONFLICT, &why).field("op"))
 }
@@ -136,7 +145,10 @@ fn word(kind: Kind) -> &'static str {
         Kind::Container => "container",
         Kind::Service => "service",
         Kind::Timer => "timer",
+        Kind::Pool => "pool",
+        Kind::Drive => "drive",
         Kind::Server => "server",
+        Kind::Process => "process",
         Kind::Plugin => "plugin",
         Kind::Person => "person",
         Kind::Setting => "setting",
@@ -163,10 +175,12 @@ fn unreachable(error: &str) -> ApiError {
 /// (which may ask for a password), no (they may not), or later (it makes no sense now).
 pub async fn offers(app: &App, uid: u32, kind: Kind, target: &str) -> Result<Value, ApiError> {
     let rights = rights(app, uid).await;
+    let own = kind == Kind::Process
+        && thing(app, kind, target).is_some_and(|process| process["uid"] == uid);
     let offers = OPS.iter().filter(|op| op.kind == kind).map(|op| {
         let direct = rights
             .as_ref()
-            .is_ok_and(|r| r.root || r.docker && kind == Kind::Container);
+            .is_ok_and(|r| r.root || own || r.docker && kind == Kind::Container);
         let no_rights = match &rights {
             Err(error) => error.body["hint"].as_str().map(str::to_string),
             Ok(rights) if direct || rights.no_sudo.is_none() => None,
@@ -380,6 +394,15 @@ async fn run(
         Kind::Timer => thing(app, Kind::Timer, target)
             .and_then(|timer| timer["starts"].as_str().map(str::to_string))
             .unwrap_or_else(|| target.clone()),
+        Kind::Process => match thing(app, Kind::Process, target) {
+            Some(process) => format!(
+                "{}:{}",
+                process["pid"],
+                process["started"].as_str().unwrap_or_default()
+            ),
+            // It ended while the person was reading the question.
+            None => return (Outcome::Done { state: None }, Password::NotChecked),
+        },
         _ => target.clone(),
     };
     let request = act::Request::Do {
@@ -397,14 +420,14 @@ async fn run(
         Ok(act::Answer::WrongPassword {}) => return doubtful(Outcome::WrongPassword),
         // Perhaps sudo did not take the password and says so in its own way.
         Ok(act::Answer::Failed { error }) => return doubtful(Outcome::Failed(error)),
-        Ok(act::Answer::Rights(_)) => {
+        Ok(act::Answer::Rights(_) | act::Answer::Ran(_)) => {
             return doubtful(Outcome::Failed("it answered something else".into()));
         }
         Err(error) => return doubtful(Outcome::Failed(error)),
     };
     // What counts is how the thing is now, not that the command went well.
     let state = match source_of(op.kind).filter(|_| op.kind != Kind::Timer) {
-        Some(source) if app.hub.look_now(source).await => {
+        Some(source) if app.hub.look_now(source).await && op.done(target).is_none() => {
             thing(app, op.kind, target).and_then(|thing| {
                 let name = if op.name.ends_with("able") {
                     "boot"
@@ -438,7 +461,10 @@ async fn wait_for(attempt: &Attempt) -> Result<Value, ApiError> {
                 }
                 (Some(state), _) => format!("{name} is {state}."),
                 (None, Kind::Server) => format!("{name} is being {}.", attempt.op.doing),
-                (None, _) => format!("{name} was {}.", attempt.op.doing),
+                (None, _) => attempt
+                    .op
+                    .done(&attempt.target)
+                    .unwrap_or_else(|| format!("{name} was {}.", attempt.op.doing)),
             };
             Ok(json!({ "ok": true, "done": true, "state": state, "text": words }))
         }
@@ -471,6 +497,9 @@ pub fn parse_thing(of: &str) -> Option<(Kind, &str)> {
         "container" => Kind::Container,
         "service" => Kind::Service,
         "timer" => Kind::Timer,
+        "pool" => Kind::Pool,
+        "drive" => Kind::Drive,
+        "process" => Kind::Process,
         "plugin" => Kind::Plugin,
         "person" => Kind::Person,
         "setting" => Kind::Setting,
@@ -494,7 +523,9 @@ pub async fn list(
         return Err(
             ApiError::new(StatusCode::BAD_REQUEST, "There is no such thing.")
                 .field("of")
-                .hint("Use container:NAME, service:NAME, timer:NAME or server."),
+                .hint(
+                    "Use container:NAME, service:NAME, timer:NAME, pool:NAME, drive:NAME, process:COMMAND:PID or server.",
+                ),
         );
     };
     let offers = offers(&app, session.uid, kind, name).await?;

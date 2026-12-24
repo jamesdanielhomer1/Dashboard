@@ -148,6 +148,53 @@ const FILES: &[(&str, &str, &[u8])] = &[
         JS,
         include_bytes!("../../../web/tiles/detail/tile.js"),
     ),
+    ("/cursor.js", JS, include_bytes!("../../../web/cursor.js")),
+    ("/facts.js", JS, include_bytes!("../../../web/facts.js")),
+    (
+        "/tiles/gpu/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/gpu/tile.js"),
+    ),
+    (
+        "/tiles/script/tile.js",
+        "text/javascript",
+        include_bytes!("../../../web/tiles/script/tile.js"),
+    ),
+    (
+        "/tiles/heatmap/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/heatmap/tile.js"),
+    ),
+    (
+        "/tiles/heatmap/year.js",
+        JS,
+        include_bytes!("../../../web/tiles/heatmap/year.js"),
+    ),
+    (
+        "/tiles/processes/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/processes/tile.js"),
+    ),
+    (
+        "/tiles/shares/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/shares/tile.js"),
+    ),
+    (
+        "/tiles/timeline/states.js",
+        JS,
+        include_bytes!("../../../web/tiles/timeline/states.js"),
+    ),
+    (
+        "/tiles/timeline/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/timeline/tile.js"),
+    ),
+    (
+        "/tiles/ups/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/ups/tile.js"),
+    ),
     (
         "/tiles/drives/tile.js",
         JS,

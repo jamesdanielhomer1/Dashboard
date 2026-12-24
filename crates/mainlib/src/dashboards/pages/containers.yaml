@@ -11,9 +11,14 @@ layout:
         - size: 76
           type: containers
         - size: 24
-          type: status
-          title: Status
-          show: containers
+          tabs:
+            - type: status
+              title: Status
+              show: containers
+            - type: timeline
+              title: Last 24 h
+              show: containers
+              history: 24 hours
     - size: 42
       rows:
         - size: 46

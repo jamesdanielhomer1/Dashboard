@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describe, marksOf, stepsOf } from "./tile.js";
+import { describe, limitsOf, marksOf, stepsOf } from "./tile.js";
 
 const feed = (details, load = null) => ({ source: () => ({ details }), value: () => load });
 
@@ -25,4 +25,8 @@ test("the scale follows the limits of the tile", () => {
   assert.deepEqual(marksOf({ max: 50, critical: 20 }), [[20, 50, "critical"]]);
   assert.deepEqual(stepsOf(100).length, 6);
   assert.deepEqual(stepsOf(5000), [0, 2500, 5000]);
+});
+
+test("for a battery the colours are at the low end", () => {
+  assert.deepEqual(marksOf(limitsOf({ metric: "upsb" })), [[0, 20, "critical"], [20, 50, "warning"]]);
 });

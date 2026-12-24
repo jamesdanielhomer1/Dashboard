@@ -31,6 +31,9 @@ pub struct Config {
     /// Whether people can open a terminal.
     #[serde(default = "yes")]
     pub terminal: bool,
+    /// Whether to ask Docker Hub and others now and then if there are newer images.
+    #[serde(default = "yes")]
+    pub check_images: bool,
 }
 
 fn yes() -> bool {

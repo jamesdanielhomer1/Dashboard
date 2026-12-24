@@ -1,10 +1,11 @@
 // Metrics over time. Settings: metrics, history, min, max.
 
 import { api } from "../../api.js";
+import { cursor } from "../../cursor.js";
 import { h, setText } from "../../dom.js";
-import { clock, join, metric } from "../../format.js";
+import { clock, dayOf, join, metric, moment } from "../../format.js";
 import { draw, nearest, niceTop, timeAt } from "../../plot.js";
-import { HISTORY, KEPT_HERE, METRICS } from "../../settings.js";
+import { BY_THE_MINUTE, HISTORY, KEPT_HERE, METRICS } from "../../settings.js";
 
 const COLOURS = ["--line1", "--line2", "--line3"];
 const MINUTE = 60_000;
@@ -21,7 +22,6 @@ export default {
     let left = 0; // where the lines start on the canvas
     const names = metrics.filter((name) => feed.source(name).state !== "absent");
     let length = HISTORY[history];
-    let cursor = null;
     /** Older points from the server, by metric, and when they were asked for. */
     let older = {};
     let asked = -Infinity;
@@ -35,6 +35,7 @@ export default {
     const legend = names.map((name, i) =>
       h("span", {}, h("i", { class: `key${i + 1}` }), METRICS[name].line ?? METRICS[name].name, " ", values[i], mixed && i === 0 ? " (scale)" : ""),
     );
+    const when = h("span");
     const choice = h(
       "select",
       { "aria-label": "Length of history", onchange: () => choose(choice.value) },
@@ -43,7 +44,7 @@ export default {
     const canvas = h("canvas", { tabindex: "0", role: "img" });
     const note = h("p", { class: "note", role: "status" });
     const plot = h("div", { class: "plot" }, canvas, note);
-    body.append(h("div", { class: "bar" }, h("div", { class: "legend" }, legend), choice), plot);
+    body.append(h("div", { class: "bar" }, h("div", { class: "legend" }, legend, when), choice), plot);
 
     canvas.addEventListener("pointermove", (event) => {
       const [from, to] = span();
@@ -56,7 +57,7 @@ export default {
       if (!step) return;
       event.preventDefault();
       const [from, to] = span();
-      point(Math.max(from, Math.min(to, (cursor ?? to) + (step * length) / 60)));
+      point(Math.max(from, Math.min(to, (cursor.at ?? to) + (step * length) / 60)));
     });
     const resized = new ResizeObserver(() => paint());
     resized.observe(plot);
@@ -67,10 +68,8 @@ export default {
       return [to - length, to];
     }
 
-    function point(at) {
-      cursor = at;
-      paint();
-    }
+    const point = (at) => cursor.point(at);
+    const unfollow = cursor.follow(() => paint());
 
     function choose(name) {
       length = HISTORY[name];
@@ -80,9 +79,9 @@ export default {
       update();
     }
 
-    /** Asks the server for history the page does not have, once a minute. */
+    /** Asks the server for history the page does not have: once a minute, or less often if it is long. */
     async function load() {
-      if (length <= KEPT_HERE || performance.now() - asked < MINUTE) return;
+      if (length <= KEPT_HERE || performance.now() - asked < (length > BY_THE_MINUTE ? 10 : 1) * MINUTE) return;
       asked = performance.now();
       const wanted = length;
       const [from, to] = span();
@@ -110,8 +109,8 @@ export default {
 
     function paint() {
       const [from, to] = span();
-      // Lines may stop for three intervals: seconds for readings, minutes for averages.
-      const gap = length > KEPT_HERE ? 3 * MINUTE : 8_000;
+      // Lines may stop for three intervals: seconds for readings, minutes or quarters for averages.
+      const gap = length > BY_THE_MINUTE ? 45 * MINUTE : length > KEPT_HERE ? 3 * MINUTE : 8_000;
       const style = getComputedStyle(body);
       const colour = (name) => style.getPropertyValue(name).trim();
       const series = names.map((name, i) => ({ colour: colour(COLOURS[i]), points: pointsOf(name, from) }));
@@ -137,32 +136,34 @@ export default {
         top,
         bottom,
         gap,
-        cursor,
+        cursor: cursor.at,
         label: (value) => (rates ? metric(names[0], value).join(" ").replace("/s", "").replace(".00", "").replace(".0", "") : String(value)),
-        time: (at) => clock(at, length <= 5 * MINUTE),
+        time: (at) => (length > BY_THE_MINUTE ? dayOf(at) : clock(at, length <= 5 * MINUTE)),
         colours: { line: colour("--line"), muted: colour("--muted"), text: colour("--text"), font: style.fontFamily },
       });
       const shown = names.map((name, i) => {
-        const value = cursor === null ? feed.value(name) : nearest(series[i].points, cursor, gap)?.[1];
+        const value = cursor.at === null ? feed.value(name) : nearest(series[i].points, cursor.at, gap)?.[1];
         const text = join(metric(name, value));
         setText(values[i], text);
         return `${METRICS[name].name} ${text}`;
       });
-      const when = cursor === null ? "now" : `at ${clock(cursor, true)}`;
-      canvas.setAttribute("aria-label", `Chart, ${when}: ${shown.join(", ")}. Arrow keys move through time.`);
+      const then = cursor.at === null ? "" : length > BY_THE_MINUTE ? moment(cursor.at) : clock(cursor.at, true);
+      setText(when, then);
+      canvas.setAttribute("aria-label", `Chart, ${then ? `at ${then}` : "now"}: ${shown.join(", ")}. Arrow keys move through time.`);
       const empty = series.every((s) => s.points.length < 2);
       setText(note, problem || (empty ? "The first readings are on their way." : ""));
     }
 
     function update() {
       load();
-      if (cursor === null) paint();
+      if (cursor.at === null) paint();
     }
 
     return {
       update,
       stop() {
         stopped = true;
+        unfollow();
         resized.disconnect();
       },
     };

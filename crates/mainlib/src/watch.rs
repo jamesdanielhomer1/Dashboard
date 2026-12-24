@@ -1,4 +1,4 @@
-//! The watcher: looks at containers, pools and drives as root, and changes nothing. systemd
+//! The watcher: looks at containers, pools, drives, graphics cards and shares as root, and changes nothing. systemd
 //! starts one for each connection of the web service. It takes no commands: a request only
 //! names one of the things below, and the answer is what is there now.
 //!
@@ -7,7 +7,9 @@
 
 pub mod docker;
 pub mod drives;
+pub mod gpu;
 pub mod pools;
+pub mod shares;
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -35,6 +37,10 @@ pub enum Look {
     Containers,
     Pools,
     Drives,
+    Gpus,
+    Shares,
+    /// The names of the files that are open in shares.
+    OpenFiles,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -75,6 +81,9 @@ fn looker(look: Look) -> Box<dyn Looker> {
         Look::Containers => Box::new(docker::Containers::new(root)),
         Look::Pools => Box::new(pools::Pools::new(root)),
         Look::Drives => Box::new(drives::Drives::new(root)),
+        Look::Gpus => Box::new(gpu::Gpus::new(root)),
+        Look::Shares => Box::new(shares::Shares::new(root)),
+        Look::OpenFiles => Box::new(shares::OpenFiles(shares::Shares::new(root))),
     }
 }
 
@@ -144,6 +153,7 @@ fn serve(
 }
 
 type Tell = Box<dyn Fn(Result<&Value, &str>) + Send>;
+type Values = fn(&Value) -> Vec<(&'static str, f64)>;
 
 /// The web service's side: a source that asks the watcher.
 pub struct Watched {
@@ -152,6 +162,9 @@ pub struct Watched {
     every: Duration,
     socket: PathBuf,
     connection: Option<BufReader<UnixStream>>,
+    /// The metrics in it, and how to find them. Most have none.
+    metrics: &'static [&'static str],
+    values: Values,
     /// Gets each new answer or failure, for sources that build on this one.
     tell: Tell,
 }
@@ -170,8 +183,16 @@ impl Watched {
             every,
             socket,
             connection: None,
+            metrics: &[],
+            values: |_| Vec::new(),
             tell: Box::new(tell),
         }
+    }
+
+    /// The same, with numbers for charts in its answer.
+    pub fn with(mut self, metrics: &'static [&'static str], values: Values) -> Self {
+        (self.metrics, self.values) = (metrics, values);
+        self
     }
 
     fn ask(&mut self) -> std::io::Result<Answer> {
@@ -202,7 +223,7 @@ impl Source for Watched {
     }
 
     fn metrics(&self) -> &'static [&'static str] {
-        &[]
+        self.metrics
     }
 
     fn every(&self) -> Duration {
@@ -227,7 +248,7 @@ impl Source for Watched {
             Answer::Found { details } => {
                 (self.tell)(Ok(&details));
                 Ok(Reading::Ready {
-                    values: Vec::new(),
+                    values: (self.values)(&details),
                     details,
                 })
             }
