@@ -13,7 +13,7 @@ Each one can be used by itself, and its check passes before the next one starts.
 2. **Live readings.** Event stream, number and chart tiles, 24 hours of history.
    *Check:* values match `top`, `df` and `sensors`. A lost connection shows as old within
    6 seconds, then recovers. A source made to hang affects only its own tiles.
-3. **Your own dashboards.** Layout editor, dashboards and themes as YAML, editable by hand or as text.
+3. **Your own dashboards.** Layout editor, dashboards and themes as YAML, editable on the page or as text.
    *Check:* an edit by hand changes only its own lines and keeps comments. A file with a mistake
    leaves the last good version showing. A tile made to crash leaves the rest working.
 4. **What runs on the server.** Containers, services, storage health, logs, Your services, search.

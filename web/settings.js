@@ -36,43 +36,5 @@ export const LONGEST_WAIT = 10_000;
 /** How often the page tells the server that someone is using it. */
 export const ACTIVE_EVERY = MINUTE;
 export const LOG_EVERY = 15_000;
-
-/**
- * The dashboard, in the names the YAML files will use. Tiles for hardware this server does
- * not have are left out.
- */
-export const OVERVIEW = {
-  title: "Overview",
-  rows: [
-    {
-      columns: [
-        { type: "stat", title: "Processor", metric: "cpu" },
-        { type: "stat", title: "Memory", metric: "memp" },
-        { type: "stat", title: "Storage", metric: "disk" },
-        { type: "stat", title: "Temperature", metric: "temp" },
-      ],
-    },
-    {
-      columns: [
-        {
-          rows: [
-            {
-              tabs: [
-                { type: "chart", title: "Load", metrics: ["cpu", "memp", "temp"], history: "15 min" },
-                { type: "chart", title: "Network", metrics: ["rx", "tx"], history: "15 min" },
-                { type: "chart", title: "Drives", metrics: ["rd", "wr"], history: "15 min" },
-              ],
-            },
-            { type: "audit", title: "Action log" },
-          ],
-        },
-        {
-          rows: [
-            { type: "system", title: "System" },
-            { type: "filesystems", title: "File systems" },
-          ],
-        },
-      ],
-    },
-  ],
-};
+/** How often the page looks for dashboards that were changed elsewhere. */
+export const FILES_EVERY = 3_000;

@@ -19,6 +19,18 @@ const ICONS = {
   user: ["M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M4 21c1-5 4-7 8-7s7 2 8 7"],
   moon: ["M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"],
   sun: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M5 19l1.500-1.500M17.500 6.500 19 5"],
+  plus: ["M12 5v14M5 12h14"],
+  gear: ["M4 7h9M17 7h3M4 17h3M11 17h9", "M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z", "M9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"],
+  right: ["M4 5h16v14H4zM12 5v14"],
+  down: ["M4 5h16v14H4zM4 12h16"],
+  large: ["M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"],
+  small: ["M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"],
+  pen: ["M4 20l1-4L16 5l3 3L8 19z"],
+  undo: ["M9 14 4 9l5-5", "M4 9h10a6 6 0 0 1 0 12h-3"],
+  redo: ["M15 14l5-5-5-5", "M20 9H10a6 6 0 0 0 0 12h3"],
+  code: ["M8 7l-5 5 5 5M16 7l5 5-5 5"],
+  brush: ["M14 4l6 6-8 8H6v-6z", "M4 20h16"],
+  more: ["M5 11.500v1M12 11.500v1M19 11.500v1"],
   close: ["M6 6l12 12M18 6 6 18"],
 };
 
@@ -45,4 +57,44 @@ export function toast(text) {
   const el = h("div", { class: "toast" }, text);
   document.getElementById("toasts").append(el);
   setTimeout(() => el.remove(), 6000);
+}
+
+/** A window over the page. `fill(close)` returns what is in it. Returns { dialog, close }. */
+export function openDialog(title, fill, { wide = false } = {}) {
+  const close = () => dialog.close();
+  const dialog = h("dialog", { class: wide ? "large" : "", "aria-label": title, onclose: () => dialog.remove() });
+  dialog.append(h("header", {}, h("h2", {}, title), h("button", { class: "button square", "aria-label": "Close", onclick: close }, icon("close"))), ...[fill(close)].flat());
+  document.body.append(dialog);
+  dialog.showModal();
+  return { dialog, close };
+}
+
+/** Asks a question. `answers` are [label, value, class]; gives the value, or null for none. */
+export function ask(title, text, answers) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const { dialog } = openDialog(title, (close) => [
+      h("p", {}, text),
+      h("footer", {}, answers.map(([label, value, kind = ""]) => h("button", { class: `button ${kind}`, onclick: () => ((answer = value), close()) }, label))),
+    ]);
+    dialog.addEventListener("close", () => resolve(answer));
+  });
+}
+
+/** Asks for one line of text. Gives null if nothing was chosen. */
+export function askText(title, label, value, button) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const input = h("input", { class: "input", id: "ask", value, maxlength: "40", required: true, autocomplete: "off" });
+    const { dialog } = openDialog(title, (close) => {
+      const done = (event) => {
+        event.preventDefault();
+        answer = input.value.trim() || null;
+        close();
+      };
+      return h("form", { onsubmit: done }, h("label", { for: "ask" }, label), input, h("footer", {}, h("button", { class: "button", type: "button", onclick: close }, "Cancel"), h("button", { class: "button main" }, button)));
+    });
+    dialog.addEventListener("close", () => resolve(answer));
+    input.select();
+  });
 }

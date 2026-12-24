@@ -51,6 +51,30 @@ ok "$(as_web touch /etc/mainlib/config.yaml)" 1 "it cannot change its settings"
 ok "$(setpriv --reuid pat --regid pat --clear-groups bash -c 'exec 3<>/run/mainlib-helper.sock' >/dev/null 2>&1; echo $?)" 1 "other users cannot reach the helper"
 ok "$(stat -c '%a %U' /run/mainlib-helper.sock)" "600 mainlib" "the helper's socket is private"
 
+echo "- Everyone's own dashboards"
+sign_in pat right-pat >/dev/null
+PAT="$(id -u pat)"
+has "$(get dashboards)" '"name":"Overview"' "a first dashboard is there"
+MINE=/home/pat/.config/mainlib/dashboards/overview.yaml
+ok "$(stat -c '%U %a' "$MINE")" "pat 600" "in a file of the person themselves"
+ok "$(ps -o user= -p "$(systemctl show -p MainPID --value "mainlib-session@$PAT.service")" | tr -d ' ')" pat "their session process runs as them"
+ok "$(as_web cat "$MINE")" 1 "the web service cannot read it"
+ok "$(as_web touch /home/pat/x)" 1 "or write in their home"
+ok "$(setpriv --reuid kim --regid kim --clear-groups bash -c "exec 3<>/run/mainlib-session/$PAT.sock" >/dev/null 2>&1; echo $?)" 1 "other users cannot reach it"
+sed -i 's/type: audit/type: nonsense/' "$MINE"
+has "$(get dashboards)" 'type: use one of' "a mistake in the file is named"
+has "$(get dashboards/overview)" '"type":"audit"' "and the last good version is shown"
+sed -i 's/type: nonsense/type: audit/' "$MINE"
+systemctl kill -s SIGKILL "mainlib-session@$PAT.service"; sleep 1
+has "$(get dashboards)" '"name":"Overview"' "after a crash the session process starts again"
+systemctl stop "mainlib-session@$PAT.socket" "mainlib-session@$PAT.service"
+has "$(get dashboards)" '"unreachable":true' "without it the page is told"
+ok "$(get capabilities | grep -c '"ok":true')" 1 "and the rest works"
+ok "$(sign_in pat right-pat)" 200 "signing in brings it back"
+has "$(get dashboards)" '"ok":true' "with the dashboards"
+call -b /tmp/cookie -o /dev/null -d '' "$AT/api/logout-all"; sleep 3
+ok "$(systemctl is-active "mainlib-session@$PAT.socket" "mainlib-session@$PAT.service" | sort -u)" inactive "it ends when they sign out"
+
 echo "- Failures stay where they happen"
 sign_in pat right-pat >/dev/null
 settings '$a oops: true'
@@ -83,9 +107,12 @@ ok "$(mainlib fingerprint)" "$PRINT" "and keeps the certificate"
 printf '#!/bin/sh\n[ "$1" = web ] && exit 1\nexec /usr/local/bin/mainlib.previous "$@"\n' >/tmp/bad; chmod +x /tmp/bad
 bash install.sh --binary /tmp/bad >/dev/null 2>&1; ok $? 1 "a new version that does not work is reported"
 sleep 2; ok "$(sign_in pat right-pat)" 200 "and the previous one is back"
+has "$(get dashboards)" '"name":"Overview"' "and the dashboards are still there"
 bash install.sh --remove >/dev/null; ok "$(systemctl is-active mainlib)" inactive "removes"
 ok "$(ls /etc/mainlib/config.yaml)" /etc/mainlib/config.yaml "and keeps the settings"
 bash install.sh --remove --purge >/dev/null; ok "$(ls -d /etc/mainlib /var/lib/mainlib* 2>/dev/null)" "" "or takes everything"
+ok "$(ls "$MINE")" "$MINE" "except people's own dashboards"
+ok "$(systemctl list-units --all --plain --no-legend 'mainlib*' | wc -l)" 0 "and nothing keeps running"
 
 if [ "$FAILED" = 1 ]; then journalctl -u 'mainlib*' -n 40 --no-pager; fi
 exit "$FAILED"

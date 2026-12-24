@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::{ApiError, App, COOKIE, address_of, header_text};
 use crate::{
-    helper::{Answer, Request},
+    helper::{Answer, Request, uid_of},
     now,
 };
 
@@ -51,6 +51,18 @@ fn busy() -> ApiError {
 
 pub async fn login(
     State(app): State<Arc<App>>,
+    connection: ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Result<Json<Login>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    // It goes on when the browser goes away, so that whatever the helper started is known here.
+    tokio::spawn(sign_in(app, connection, headers, body))
+        .await
+        .unwrap_or_else(|_| Err(busy()))
+}
+
+async fn sign_in(
+    app: Arc<App>,
     connection: ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Result<Json<Login>, JsonRejection>,
@@ -98,21 +110,29 @@ pub async fn login(
         }
     };
 
+    let user = login.user.clone();
     let request = Request::SignIn {
         user: login.user,
         password: login.password,
         from: address,
     };
+    let _gate = app.signing_in.read().await;
     let answer = app.helper.ask(&request).await;
     drop(permit);
     let answer = match answer {
-        Ok(Answer::Kept) => Err("the root helper answered something else".to_string()),
+        Ok(Answer::Kept | Answer::Ended) => {
+            Err("the root helper answered something else".to_string())
+        }
         other => other,
     };
     match answer {
-        Ok(Answer::Kept) => Err(busy()),
+        Ok(Answer::Kept | Answer::Ended) => Err(busy()),
         Err(error) => {
             eprintln!("sign in: {error}");
+            // The helper may have started a session process all the same.
+            let uid = tokio::task::spawn_blocking(move || known.then(|| uid_of(&user))?);
+            let uid = uid.await.ok().flatten();
+            app.started.lock().unwrap().extend(uid);
             app.by_name.lock().unwrap().undo_try(&name_key);
             app.by_address.lock().unwrap().undo_try(&person);
             finish("could not check the password").await;
@@ -125,12 +145,13 @@ pub async fn login(
                     .hint("Only Linux users on the allowed list can sign in."),
             )
         }
-        Ok(Answer::SignedIn { user }) => {
+        Ok(Answer::SignedIn { user, uid }) => {
             app.by_name.lock().unwrap().succeeded(&name_key);
             app.by_address.lock().unwrap().succeeded(&person);
             finish("ok").await;
             let browser = header_text(&headers, &header::USER_AGENT);
-            let token = app.sessions.start(&user, &from, browser, now());
+            app.started.lock().unwrap().insert(uid);
+            let token = app.sessions.start(&user, uid, &from, browser, now());
             Ok(with_cookie(
                 &token,
                 None,
@@ -149,7 +170,7 @@ fn with_cookie(token: &str, max_age: Option<u32>, body: Value) -> Response {
 }
 
 /// Writes something that already happened to the action log.
-async fn log_done(app: &App, user: &str, address: &IpAddr, action: &str, target: &str) {
+pub async fn log_done(app: &App, user: &str, address: &IpAddr, action: &str, target: &str) {
     let address = address.to_string();
     if let Ok(id) = app
         .store

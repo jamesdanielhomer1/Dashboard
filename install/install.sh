@@ -39,6 +39,8 @@ done
 
 if [ "$REMOVE" = yes ]; then
   systemctl disable --now mainlib.service mainlib-helper.socket 2>/dev/null || true
+  systemctl stop 'mainlib-session@*' 2>/dev/null || true
+  rm -f "$UNITS/mainlib-session@.socket" "$UNITS/mainlib-session@.service"
   rm -f "$UNITS/mainlib.service" "$UNITS/mainlib-helper.socket" "$UNITS/mainlib-helper@.service"
   rm -f "$PROGRAM" "$PROGRAM.previous" /etc/pam.d/mainlib /run/mainlib-helper.sock
   systemctl daemon-reload
@@ -46,6 +48,7 @@ if [ "$REMOVE" = yes ]; then
     rm -rf "$SETTINGS" /var/lib/mainlib /var/lib/mainlib-helper
     userdel mainlib 2>/dev/null || true
     echo "The dashboard, its settings and its history are gone."
+    echo "People's own dashboards stay in their home folders, in .config/mainlib."
   else
     echo "The dashboard is off this server. Settings stay in $SETTINGS, history in /var/lib/mainlib."
   fi
@@ -126,7 +129,7 @@ account  required  pam_nologin.so
 account  include   $ACCOUNT
 EOF
 
-for unit in mainlib.service mainlib-helper.socket mainlib-helper@.service; do
+for unit in mainlib.service mainlib-helper.socket mainlib-helper@.service mainlib-session@.socket mainlib-session@.service; do
   install -m 0644 "$HERE/$unit" "$UNITS/$unit"
 done
 systemctl daemon-reload

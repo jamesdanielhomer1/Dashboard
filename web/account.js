@@ -1,4 +1,4 @@
-// Signing in, and the account menu: theme, sessions, signing out.
+// Signing in, and the account menu: sessions and signing out.
 
 import { api } from "./api.js";
 import { h, icon, toast } from "./dom.js";
@@ -59,31 +59,6 @@ export function showSignIn(root, message, done) {
     ),
   );
   user.focus();
-}
-
-const themeOf = () => document.documentElement.dataset.mode;
-
-export function useSavedTheme() {
-  document.documentElement.dataset.mode = localStorage.getItem("mode") === "dark" ? "dark" : "light";
-}
-
-/** The button that switches between light and dark. `changed` runs after a switch. */
-export function themeButton(changed) {
-  const button = h("button", { class: "button square", onclick: flip });
-  function show() {
-    const next = themeOf() === "dark" ? "light" : "dark";
-    button.replaceChildren(icon(next === "dark" ? "moon" : "sun"));
-    button.setAttribute("aria-label", `Use ${next} colours`);
-  }
-  function flip() {
-    const next = themeOf() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.mode = next;
-    localStorage.setItem("mode", next);
-    show();
-    changed();
-  }
-  show();
-  return button;
 }
 
 /** "Firefox on Linux", worked out from what the browser sends. */

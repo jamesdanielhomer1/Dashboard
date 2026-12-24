@@ -12,14 +12,26 @@ web files and no web libraries.
 | `.../defaults.rs` | Every default time, limit and path |
 | `.../config.rs` | The settings file, and keeping the last good one |
 | `.../helper.rs`, `pam.rs` | The root helper: its fixed list of requests, and the password check |
+| `.../session.rs` | The session process: runs as the signed-in person and looks after their files |
+| `.../dashboards/layout.rs` | What a dashboard file may contain: every tile type and setting |
+| `.../dashboards/theme.rs` | The same for themes, and a person's own choices |
+| `.../dashboards/rewrite.rs` | Puts a changed layout into a file and keeps its comments |
+| `.../dashboards/files.rs` | Reading, saving and deleting those files |
+| `.../dashboards/overview.yaml` | The dashboard that everyone starts with |
 | `.../web.rs`, `web/` | The web service: checks on every request, the API, the event stream |
 | `.../sessions.rs` | Who is signed in |
 | `.../sources/` | One file for each data source |
 | `.../hub.rs` | Runs the sources apart from each other and keeps one hour of readings |
 | `.../store.rs` | The database: 24 hours of history, and the action log |
-| `web/settings.js` | Metric names, units, limits, times, and the layout of the dashboard |
+| `web/settings.js` | Metric names, units, limits and times |
 | `web/tiles/` | One folder for each tile type |
-| `web/app.js` | Starts the page and puts a frame around every tile |
+| `web/tiles/frame.js` | Runs one tile, and keeps its errors inside it |
+| `web/app.js` | Starts the page: sign-in or dashboards |
+| `web/dashboards.js` | The page of a signed-in person: tabs, notices, keys |
+| `web/layout.js` | Moving, splitting and sizing tiles, as plain data; tested alone |
+| `web/grid.js` | Shows a layout, and lets tiles be dragged |
+| `web/editor.js`, `yaml.js` | Edit mode and its panel; the box for writing YAML |
+| `web/theme.js` | Light and dark, and themes |
 | `crates/mainlib/tests/` | The program run as systemd and the installer run it |
 | `install/` | Installer, systemd units, example settings, and `test/` to try it on other Linuxes |
 | `docs/` | `PLAN.md` says what is planned, `STATUS.md` what is done |
@@ -44,6 +56,10 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
   show its error where it belongs.
 - **The web service gets no extra rights.** What needs root is a new request in `helper.rs`,
   which checks every value itself. Never pass it a command to run.
+- **A person's files are only touched by their session process**, never by the web service or as
+  root. It reads YAML too, so a file that breaks the reader breaks nothing else.
+- **What a person wrote in a file stays.** Change only the lines that must change, and refuse
+  rather than guess. Never save over a version that the page has not seen.
 - **Decisions about rights go in `crates/rules`**, and the server makes them, not the page.
 - **Write the attempt to the action log before doing it.** Never log a password.
 - **The page never builds HTML from text.** Use `h()` in `web/dom.js`. The content policy blocks
@@ -60,7 +76,12 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
 in `web/settings.js`. If the hardware may be missing, return `Reading::Absent`.
 
 **Add a tile type.** Copy a folder in `web/tiles/`. Add it to `web/tiles/index.js` and to
-`crates/mainlib/src/assets.rs`. Then use it in `OVERVIEW` in `web/settings.js`.
+`crates/mainlib/src/assets.rs`. Add its name and settings to `TILE_TYPES` in
+`dashboards/layout.rs`: the check, the form on the page and the schema all come from there.
+
+**Change someone's dashboard as an agent.** Edit the YAML in `~/.config/mainlib/dashboards/` as that
+person. `mainlib schema` prints what is allowed and `mainlib check-dashboard FILE` checks it. The
+page shows the change within a few seconds, and keeps the last good version if there is a mistake.
 
 **Add a request to the API.** Add a route in `router()` in `web.rs`. Start its function with
 `app.session(...)`, and answer errors with `ApiError`. Add it to the test that tries everything

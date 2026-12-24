@@ -8,12 +8,15 @@ Update this file when a milestone changes. The plan is in `PLAN.md`.
 requests (check a password, keep a copy of the settings), settings file, action log.
 
 **Milestone 2, live readings.** Processor, memory, load, temperature, network, drives and
-storage, each from its own source. Number and chart tiles, 24 hours of history. The layout of the
-Overview is still fixed in `web/settings.js`; milestone 3 moves it to YAML.
+storage, each from its own source. Number and chart tiles, 24 hours of history.
+
+**Milestone 3, your own dashboards.** Dashboards and themes are YAML files in the person's home
+folder. The page edits them by dragging, with forms, or as text. A session process that runs as
+the person reads and writes them.
 
 ## Next
 
-Milestone 3: the layout editor, and dashboards and themes as YAML files.
+Milestone 4: containers, services, storage health, logs, Your services, and search.
 
 ## How it was checked
 
@@ -21,6 +24,8 @@ Milestone 3: the layout editor, and dashboards and themes as YAML files.
   on Debian 13, Fedora 45 and AlmaLinux 9.
 - In a real browser: sign-in, both themes, all history lengths, phone width, a pulled network
   cable, a stopped service, a mistake in the settings, and a tile made to crash.
+- Milestone 3 in a real browser: moving, splitting, resizing, tabs, undo, YAML with mistakes, a file
+  changed elsewhere while editing, a stopped session process, only the keyboard, and phone width.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 
 ## Not checked
@@ -36,4 +41,10 @@ Milestone 3: the layout editor, and dashboards and themes as YAML files.
   rustls and has no post-quantum key exchange.
 - **Ports below 1024 are refused.** Opening them would need an extra right for the web service.
 - **A clock that is set back starts the hour of live readings again**, because times must grow.
+- **One session process for each person**, started by the root helper at sign-in and stopped at
+  sign-out. The web service cannot read home folders, and does not get to.
+- **Resizing only works in edit mode**, so nothing moves by accident.
+- **yaml-edit changes single values, and our own code moves tiles**, because moving a tile together
+  with its comments is more than the library does. Both are read again before saving, and
+  refused if they do not say exactly what was asked for.
 - **SQLite stores minute averages only.** The last hour of full readings lives in memory.

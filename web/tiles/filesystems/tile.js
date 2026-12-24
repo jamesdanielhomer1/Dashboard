@@ -17,6 +17,8 @@ function row({ path, kind, used, free }) {
 }
 
 export default {
+  title: () => "File systems",
+  least: [270, 170, 460],
   metrics: () => ["disk"],
 
   create(body, _settings, { feed }) {

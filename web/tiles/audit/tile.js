@@ -19,6 +19,8 @@ function row(line) {
 }
 
 export default {
+  title: () => "Action log",
+  least: [270, 200],
   metrics: () => [],
 
   create(body) {

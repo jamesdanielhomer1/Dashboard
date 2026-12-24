@@ -1,4 +1,4 @@
-// One metric as a large number with a scale. Settings: metric.
+// One metric as a large number with a scale. Settings: metric, max, warning, critical.
 
 import { h, setText } from "../../dom.js";
 import { join, level, memory, metric, storage } from "../../format.js";
@@ -26,11 +26,32 @@ export function describe(name, value, feed) {
   return now;
 }
 
+/** The numbers under the scale: a few round steps. */
+export function stepsOf(max) {
+  if (max === 90) return [0, 30, 60, 90];
+  if (max === 100) return [0, 20, 40, 60, 80, 100];
+  return [0, max / 2, max];
+}
+
+/** The parts of the scale to colour, as [from, to, level]. */
+export function marksOf({ max, warning, critical }) {
+  const end = (n) => Math.min(max, Math.max(0, n));
+  const marks = [];
+  if (warning !== undefined) marks.push([end(warning), end(critical ?? max), "warning"]);
+  if (critical !== undefined) marks.push([end(critical), max, "critical"]);
+  return marks.filter(([from, to]) => to > from);
+}
+
 export default {
+  title: ({ metric: name }) => METRICS[name].name,
+  least: [165, 150, 260],
   metrics: ({ metric: name }) => [name],
 
-  create(body, { metric: name }, { feed }) {
-    const { max, warning, critical } = METRICS[name];
+  create(body, settings, { feed }) {
+    const name = settings.metric;
+    const usual = METRICS[name];
+    const limits = { max: settings.max ?? usual.max, warning: settings.warning ?? usual.warning, critical: settings.critical ?? usual.critical };
+    const max = limits.max > 0 ? limits.max : 0;
     const big = h("strong");
     const top = h("span");
     const bottom = h("span", { class: "muted" });
@@ -38,16 +59,14 @@ export default {
     const meter = h("div", { class: "meter" }, fill);
     if (max) {
       const share = (value) => `${(value / max) * 100}%`;
-      const mark = (from, to, kind) => {
+      for (const [from, to, kind] of marksOf(limits)) {
         const el = h("s", { class: kind });
         el.style.left = share(from);
         el.style.width = share(to - from);
-        return el;
-      };
-      meter.append(mark(warning, critical, "warning"), mark(critical, max, "critical"));
-      const steps = max === 90 ? [0, 30, 60, 90] : [0, 20, 40, 60, 80, 100];
-      for (const step of steps) {
-        const el = h("small", {}, String(step));
+        meter.append(el);
+      }
+      for (const step of stepsOf(max)) {
+        const el = h("small", {}, max === 90 || max === 100 ? String(step) : join(metric(name, step)));
         el.style.left = share(step);
         meter.append(el);
       }
@@ -60,8 +79,8 @@ export default {
         setText(big, words.big);
         setText(top, words.top);
         setText(bottom, words.bottom);
-        fill.style.width = `${Math.min(100, ((value ?? 0) / max) * 100)}%`;
-        meter.dataset.level = level(name, value);
+        if (max) fill.style.width = `${Math.max(0, Math.min(100, ((value ?? 0) / max) * 100))}%`;
+        meter.dataset.level = big.dataset.level = level(name, value, limits);
       },
     };
   },

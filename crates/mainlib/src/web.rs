@@ -1,10 +1,11 @@
 //! The web service: pages, the API, and the live event stream.
 
+mod dashboards;
 mod events;
 mod sign_in;
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -13,7 +14,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{ConnectInfo, DefaultBodyLimit, Query, Request, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -22,7 +23,7 @@ use axum::{
 use rules::SignInLimiter;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::Semaphore;
+use tokio::sync::{RwLock, Semaphore};
 
 use crate::{
     assets,
@@ -31,6 +32,7 @@ use crate::{
     helper::{self, HelperClient},
     hub::{Hub, averages},
     now,
+    session::SessionClient,
     sessions::{Session, Sessions},
     sources::METRICS,
     store::Store,
@@ -51,6 +53,11 @@ pub struct App {
     pub store: Store,
     pub hub: Arc<Hub>,
     pub helper: HelperClient,
+    pub files: SessionClient,
+    /// People whose session process may be running.
+    pub started: Mutex<BTreeSet<u32>>,
+    /// Held for reading during a sign-in, so that a process it just started is not ended.
+    pub signing_in: RwLock<()>,
     pub system: System,
     pub by_name: Mutex<SignInLimiter>,
     pub by_address: Mutex<SignInLimiter>,
@@ -65,6 +72,7 @@ impl App {
         store: Store,
         hub: Arc<Hub>,
         socket: PathBuf,
+        files: SessionClient,
         system: System,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -73,6 +81,9 @@ impl App {
             store,
             hub,
             helper: HelperClient { socket },
+            files,
+            started: Mutex::default(),
+            signing_in: RwLock::default(),
             system,
             by_name: Mutex::new(SignInLimiter::new(defaults::NAME_LIMITS)),
             by_address: Mutex::new(SignInLimiter::new(defaults::ADDRESS_LIMITS)),
@@ -242,6 +253,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/log", get(log))
         .route("/api/events", any(events::connect))
+        .merge(dashboards::router())
         .fallback(get(file))
         .layer(DefaultBodyLimit::max(defaults::MAX_REQUEST))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -353,6 +365,40 @@ pub async fn share_settings(app: Arc<App>) {
             }
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+/// Ends the session processes of people who are no longer signed in.
+pub async fn end_sessions(app: Arc<App>) {
+    // Nobody is signed in yet, so whatever runs is left over from before a restart.
+    let mut left_over = true;
+    let mut failed = false;
+    loop {
+        if let Ok(_gate) = app.signing_in.try_write() {
+            let started = app.started.lock().unwrap().clone();
+            let gone = started.iter().filter(|uid| !app.sessions.any_of(**uid));
+            let mut wanted: Vec<_> = gone.copied().map(Some).collect();
+            if left_over && started.is_empty() {
+                wanted.push(None);
+            }
+            let failed_before = std::mem::take(&mut failed);
+            for uid in wanted {
+                let answer = app.helper.ask(&helper::Request::EndSession { uid }).await;
+                if answer == Ok(helper::Answer::Ended) {
+                    match uid {
+                        Some(uid) => app.started.lock().unwrap().remove(&uid),
+                        None => std::mem::take(&mut left_over),
+                    };
+                    continue;
+                }
+                failed = true;
+                if !failed_before {
+                    eprintln!("a session process still runs, trying again: {answer:?}");
+                }
+            }
+        }
+        let pause = if failed { 5 } else { 1 };
+        tokio::time::sleep(Duration::from_secs(pause)).await;
     }
 }
 

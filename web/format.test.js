@@ -37,3 +37,9 @@ test("durations and moments", () => {
   assert.match(moment(noon, noon + 86_400_000), /23.*12:05|12:05/);
   assert.notEqual(moment(noon, noon + 86_400_000), "12:05");
 });
+
+test("a tile can have limits of its own", () => {
+  assert.equal(level("rx", 50, { warning: 40, critical: 60 }), "warning");
+  assert.equal(level("cpu", 95, { warning: undefined, critical: undefined }), "ok");
+  assert.equal(level("cpu", 95, { warning: undefined, critical: 95 }), "critical");
+});
