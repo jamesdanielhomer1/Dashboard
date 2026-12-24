@@ -27,6 +27,11 @@ what agents change on dashboards.
 a security hole, what changes, and whether a restart is needed. It only shows them. Works with apt, dnf
 and pacman. Gauges, other units, a click action for each tile, and dashboards as files to download and add.
 
+**The look of the mock-up, second part.** Tables that sort, with buttons and a menu in each row. Details
+with small lines, the Action log with a filter, all the hotkeys. Style, security, plugins and commands
+open in a panel beside the tiles. The account menu says what you may do. Who may sign in, terminals, the
+time until signing out and plugins have switches that run `mainlib set` and `mainlib plugin` with sudo.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -41,11 +46,6 @@ with approvals, limits, schedules and alerts. Its README lists what is not there
 top bar, menus, the number, services, system and log tiles, phone preview and wall display. A person who
 never changed one of the seven gets newer versions of it with the program. Who had only the Overview keeps
 it and adds the others with "Put back what came with the program" in the menu behind the plus.
-
-**The look of the mock-up, second part.** Tables that sort, with buttons and a menu in each row. Details
-with small lines, the Action log with a filter, all the hotkeys. Style, security, plugins and commands
-open in a panel beside the tiles. The account menu says what you may do. Who may sign in, terminals, the
-time until signing out and plugins have switches that run `mainlib set` and `mainlib plugin` with sudo.
 
 ## Next
 
