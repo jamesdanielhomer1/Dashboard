@@ -22,6 +22,9 @@ Each one can be used by itself, and its check passes before the next one starts.
 5. **Doing things.** Actions, sudo, terminal, commands and agent keys.
    *Check:* two clicks run one restart. A user or agent without rights is refused by the server.
    An agent's request does nothing until a person allows it.
+6. **Finishing.** Updates screen, gauges, a click action for each tile, dashboards as files to download
+   and add, tests of storage on a virtual server with real disks to break.
+   *Check:* the updates match the package manager's own list. A drive that is pulled out shows within a minute.
 
 ## Plugins
 - **The plugin system.** Tabs and tiles that the dashboard does not depend on.
@@ -31,7 +34,7 @@ Each one can be used by itself, and its check passes before the next one starts.
 - **Workflow.** Built after Agents, because its AI steps use the same program.
 
 ## Not in this plan
-Live Tiles, Blender, the Updates screen, and everything the
+Live Tiles, Blender, history beyond 24 hours, alerts, and everything the
 feature list does not mark for the first version.
 
 ## Risks

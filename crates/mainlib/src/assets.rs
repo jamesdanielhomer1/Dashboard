@@ -14,6 +14,16 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "font/woff2",
         include_bytes!("../../../web/fonts/hanken-grotesk.woff2"),
     ),
+    (
+        "/fonts/ibm-plex-mono.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/ibm-plex-mono.woff2"),
+    ),
+    (
+        "/fonts/ibm-plex-mono-bold.woff2",
+        "font/woff2",
+        include_bytes!("../../../web/fonts/ibm-plex-mono-bold.woff2"),
+    ),
     ("/app.js", JS, include_bytes!("../../../web/app.js")),
     ("/agents.js", JS, include_bytes!("../../../web/agents.js")),
     ("/api.js", JS, include_bytes!("../../../web/api.js")),
@@ -31,6 +41,8 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/things.js", JS, include_bytes!("../../../web/things.js")),
     ("/search.js", JS, include_bytes!("../../../web/search.js")),
     ("/table.js", JS, include_bytes!("../../../web/table.js")),
+    ("/menu.js", JS, include_bytes!("../../../web/menu.js")),
+    ("/view.js", JS, include_bytes!("../../../web/view.js")),
     ("/yaml.js", JS, include_bytes!("../../../web/yaml.js")),
     (
         "/tiles/frame.js",
@@ -44,6 +56,7 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ),
     ("/plugins.js", JS, include_bytes!("../../../web/plugins.js")),
     ("/kit.js", JS, include_bytes!("../../../web/kit.js")),
+    ("/updates.js", JS, include_bytes!("../../../web/updates.js")),
     ("/doing.js", JS, include_bytes!("../../../web/doing.js")),
     ("/dom.js", JS, include_bytes!("../../../web/dom.js")),
     ("/format.js", JS, include_bytes!("../../../web/format.js")),
@@ -58,6 +71,16 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/tiles/index.js",
         JS,
         include_bytes!("../../../web/tiles/index.js"),
+    ),
+    (
+        "/tiles/updates/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/updates/tile.js"),
+    ),
+    (
+        "/tiles/gauge/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/gauge/tile.js"),
     ),
     (
         "/tiles/containers/tile.js",

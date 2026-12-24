@@ -1,11 +1,11 @@
 // Names, units, limits and times used by the page, all in one place.
 
-/** Every metric. `max` is the end of the scale; `warning` and `critical` colour it. */
+/** Every metric. `line` is its name in a chart, if that is another one. `max` is the end of the scale; `warning` and `critical` colour it. */
 export const METRICS = {
-  cpu: { name: "Processor", unit: "%", max: 100, warning: 70, critical: 90 },
+  cpu: { name: "Processor", line: "CPU", unit: "%", max: 100, warning: 70, critical: 90 },
   memp: { name: "Memory", unit: "%", max: 100, warning: 80, critical: 93 },
   disk: { name: "Storage used", unit: "%", max: 100, warning: 80, critical: 92 },
-  temp: { name: "Temperature", unit: "°C", max: 90, warning: 70, critical: 82 },
+  temp: { name: "Temperature", line: "CPU temperature", unit: "°C", max: 90, warning: 70, critical: 82 },
   load: { name: "Load", unit: "" },
   rx: { name: "In", unit: "B/s" },
   tx: { name: "Out", unit: "B/s" },
@@ -20,6 +20,7 @@ export const SOURCES = {
   services: "Services",
   pools: "Pools",
   drives: "Drives",
+  updates: "Updates",
 };
 
 const MINUTE = 60_000;
@@ -49,5 +50,7 @@ export const EDITING_EVERY = 20_000;
 export const LOG_EVERY = 15_000;
 /** A log tile keeps this many lines. */
 export const LINES_KEPT = 1000;
+/** How long each dashboard stays on a wall display that goes through them. */
+export const ROTATE_EVERY = 12_000;
 /** How often the page looks for dashboards that were changed elsewhere. */
 export const FILES_EVERY = 3_000;

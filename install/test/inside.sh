@@ -61,10 +61,10 @@ ok "$(ps -o user= -p "$(systemctl show -p MainPID --value "mainlib-session@$PAT.
 ok "$(as_web cat "$MINE")" 1 "the web service cannot read it"
 ok "$(as_web touch /home/pat/x)" 1 "or write in their home"
 ok "$(setpriv --reuid kim --regid kim --clear-groups bash -c "exec 3<>/run/mainlib-session/$PAT.sock" >/dev/null 2>&1; echo $?)" 1 "other users cannot reach it"
-sed -i 's/type: audit/type: nonsense/' "$MINE"
+sed -i 's/type: system/type: nonsense/' "$MINE"
 has "$(get dashboards)" 'type: use one of' "a mistake in the file is named"
-has "$(get dashboards/overview)" '"type":"audit"' "and the last good version is shown"
-sed -i 's/type: nonsense/type: audit/' "$MINE"
+has "$(get dashboards/overview)" '"type":"system"' "and the last good version is shown"
+sed -i 's/type: nonsense/type: system/' "$MINE"
 systemctl kill -s SIGKILL "mainlib-session@$PAT.service"; sleep 1
 has "$(get dashboards)" '"name":"Overview"' "after a crash the session process starts again"
 systemctl stop "mainlib-session@$PAT.socket" "mainlib-session@$PAT.service"

@@ -1,6 +1,7 @@
 id: workflow
 name: Workflow
 about: Connected cards that the server runs in order, with steps for AI, for you and for the server
+icon: flow
 version: 0.1.0
 api: 1
 tab: true

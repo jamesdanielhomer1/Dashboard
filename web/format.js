@@ -20,11 +20,13 @@ export const memory = (bytes) => scaled(bytes, 1024, ["B", "KiB", "MiB", "GiB", 
 /** Storage, which is counted in powers of ten. */
 export const storage = (bytes) => scaled(bytes, 1000, ["B", "kB", "MB", "GB", "TB", "PB"]);
 export const rate = (bytes) => scaled(bytes, 1000, ["B/s", "kB/s", "MB/s", "GB/s"]);
+const bits = (bytes) => scaled(bytes * 8, 1000, ["bit/s", "kbit/s", "Mbit/s", "Gbit/s"]);
 
 /** A metric's value as [number, unit]. An unknown value is a dash, never a zero. */
-export function metric(name, value) {
+export function metric(name, value, unit = METRICS[name].unit) {
   if (value === null || value === undefined) return ["–", ""];
-  const { unit } = METRICS[name];
+  if (unit === "bit/s") return bits(value);
+  if (unit === "°F") return [(value * 1.8 + 32).toFixed(1), unit];
   if (unit === "B/s") return rate(value);
   if (unit === "°C") return [value.toFixed(1), unit];
   if (unit === "%") return [value.toFixed(0), unit];
@@ -33,7 +35,7 @@ export function metric(name, value) {
 
 /** "17%", "47.3°C", "9.90 MB/s" */
 export function join([number, unit]) {
-  return unit === "%" || unit === "°C" || unit === "" ? number + unit : `${number} ${unit}`;
+  return ["%", "°C", "°F", ""].includes(unit) ? number + unit : `${number} ${unit}`;
 }
 
 /** "ok", "warning" or "critical". A tile can have limits of its own. */

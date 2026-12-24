@@ -79,12 +79,33 @@ pub const POOLS_EVERY: Duration = Duration::from_secs(10);
 pub const DRIVES_ASKED_EVERY: Duration = Duration::from_secs(300);
 /// How old the details of a service or container may get while nothing seems to change.
 pub const DETAILS_EVERY: Duration = Duration::from_secs(20);
+/// Time for one answer about all services, which a small or busy server needs longer for.
+pub const SERVICES_TIME: Duration = Duration::from_secs(40);
 /// Time for one program such as `systemctl`, and for one answer of Docker.
 pub const COMMAND_TIME: Duration = Duration::from_secs(5);
 pub const WATCH_TIME: Duration = Duration::from_secs(15);
 /// Asking the watcher again after a failure costs little.
 pub const WATCH_RETRY: Duration = Duration::from_secs(5);
 pub const MOST_WATCHED: u64 = 16 * 1024 * 1024;
+
+/// Whether something changed is cheap to see. Asking the package manager again is not.
+pub const UPDATES_EVERY: Duration = Duration::from_secs(30);
+pub const UPDATES_ASKED_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// Time for one answer of a package manager.
+pub const UPDATES_TIME: Duration = Duration::from_secs(60);
+/// Notes about a package can come from the internet. The page waits a minute, which has room for
+/// two answers and for waiting until others have theirs.
+pub const NOTES_TIME: Duration = Duration::from_secs(20);
+pub const NOTES_WAIT: Duration = Duration::from_secs(15);
+pub const NOTES_AT_ONCE: usize = 2;
+pub const NOTES_KEPT: usize = 500;
+/// Letters of a description and of notes that are shown.
+pub const MOST_ABOUT: usize = 600;
+pub const MOST_NOTES: usize = 6000;
+/// Versions of a change log that are shown.
+pub const MOST_VERSIONS: usize = 8;
+/// Where dnf keeps its copy of the lists for the web service.
+pub const UPDATES_FOLDER: &str = "/var/lib/mainlib/updates";
 
 /// The list of services is put together from what is known, so this is quick.
 pub const LAUNCHER_EVERY: Duration = Duration::from_secs(1);
@@ -95,6 +116,8 @@ pub const NO_PAGES_EVERY: Duration = Duration::from_secs(600);
 pub const PAGE_TIME: Duration = Duration::from_secs(3);
 /// How long the list waits for pages it asks for the first time.
 pub const PAGE_PATIENCE: Duration = Duration::from_millis(500);
+/// Answers to remember for each page, to show how fast it was lately.
+pub const PAGE_TIMES: usize = 24;
 pub const PAGES_AT_ONCE: usize = 32;
 
 /// Lines of a log to begin with, and the most that can be asked for.

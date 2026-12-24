@@ -1,0 +1,19 @@
+# A terminal, buttons, who did what, and the updates that wait.
+# Change it here or with Edit on the page: both change this file, and your comments stay.
+# Tiles for things this server does not have are left out.
+version: 1
+name: Admin
+
+layout:
+  columns:
+    - size: 54
+      type: terminal
+    - size: 46
+      rows:
+        - size: 24
+          type: actions
+        - size: 31
+          type: audit
+        - size: 45
+          type: updates
+          title: OS updates

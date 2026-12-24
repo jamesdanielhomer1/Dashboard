@@ -1,6 +1,7 @@
 id: blender
 name: Blender
 about: Your Blender projects, rendered and changed on this server without a display
+icon: cube
 version: 0.1.0
 api: 1
 tab: true

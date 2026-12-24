@@ -1,6 +1,7 @@
 id: agent-tasks
 name: Agents
 about: AI agents that work on this server, one tab and two tiles
+icon: orb
 version: 0.1.0
 api: 1
 tab: true

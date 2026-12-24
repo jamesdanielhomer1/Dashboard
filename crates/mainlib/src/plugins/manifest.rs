@@ -52,6 +52,10 @@ fn every() -> u32 {
     5
 }
 
+fn plug() -> String {
+    "plug".into()
+}
+
 fn index() -> String {
     "index.html".into()
 }
@@ -62,6 +66,9 @@ pub struct Manifest {
     pub id: String,
     pub name: String,
     pub about: String,
+    /// The name of a picture in `web/dom.js`, for its tab.
+    #[serde(default = "plug")]
+    pub icon: String,
     pub version: String,
     /// The version of this interface that it was written for.
     pub api: u32,
@@ -124,6 +131,7 @@ impl Manifest {
             ("name", &self.name, 30),
             ("about", &self.about, 200),
             ("version", &self.version, 30),
+            ("icon", &self.icon, 20),
         ] {
             if !is_line(text, longest) {
                 return no(format!("{name}: use one line of at most {longest} letters"));
@@ -224,6 +232,7 @@ pub mod tests {
         let notes = Manifest::parse(GOOD).unwrap();
         assert_eq!(notes.page, "index.html");
         assert_eq!(notes.tiles[0].every, 5);
+        assert_eq!(notes.icon, "plug");
         assert!(!notes.network && !notes.always);
         let least = "id: a\nname: A\nabout: B\nversion: \"1\"\napi: 1\n";
         assert!(Manifest::parse(least).is_ok());

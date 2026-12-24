@@ -10,14 +10,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
-    layout, rewrite, theme,
+    layout,
+    pages::{Given, PAGES, due},
+    rewrite, theme,
     yaml::{Mistake, read},
 };
 use crate::now;
 
 const LONGEST_FILE: u64 = 256 * 1024;
 const MOST_FILES: usize = 100;
-pub const OVERVIEW: &str = include_str!("overview.yaml");
 
 /// The two kinds of files that a person can have many of.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -206,8 +207,12 @@ impl Files {
         let (choices, choices_problem) = self.choices();
         let (mut ids, ignored) = self.ids(Kind::Dashboards)?;
         let tabs = choices["tabs"].as_array().cloned().unwrap_or_default();
-        // Tabs that are not in the list come last, by name.
-        ids.sort_by_key(|id| tabs.iter().position(|t| t == id).unwrap_or(usize::MAX));
+        // Tabs that are not in the list come last: those of the program in its order, the rest by name.
+        ids.sort_by_key(|id| {
+            let tab = tabs.iter().position(|t| t == id);
+            let page = PAGES.iter().position(|(page, _)| page == id);
+            (tab.unwrap_or(usize::MAX), page.unwrap_or(usize::MAX))
+        });
         let brief = |kind, id: &String| {
             let file = self.read(kind, id).ok()?;
             Some(json!({
@@ -234,13 +239,65 @@ impl Files {
         }))
     }
 
-    /// Someone who never had dashboards gets one to start with.
+    /// Gives the dashboards that come with the program, each of them once.
     fn start(&self) -> Result<(), Problem> {
-        if self.config.join(Kind::Dashboards.folder()).exists() {
+        let new = !self.config.join(Kind::Dashboards.folder()).exists();
+        let mut given = self.given();
+        let now = |id: &str| {
+            let file = self.file(Kind::Dashboards, id).ok()?;
+            // A file that cannot be read is there all the same.
+            file.exists()
+                .then(|| read_text(&file).map_or(String::new(), |text| version(&text)))
+        };
+        let due = due(&given, new, now);
+        if due.is_empty() {
             return Ok(());
         }
-        let file = self.file(Kind::Dashboards, "overview")?;
-        write_text(&file, OVERVIEW).map_err(|e| cannot("write", &file, &e))
+        let ids = self.ids(Kind::Dashboards)?.0;
+        let mut room = MOST_FILES.saturating_sub(ids.len());
+        for (id, text) in due {
+            if !ids.iter().any(|have| have == id) {
+                if room == 0 {
+                    continue;
+                }
+                room -= 1;
+            }
+            let file = self.file(Kind::Dashboards, id)?;
+            write_text(&file, text).map_err(|e| cannot("write", &file, &e))?;
+            self.note(&mut given, id, text)?;
+        }
+        Ok(())
+    }
+
+    fn given_file(&self) -> PathBuf {
+        self.state.join("pages.json")
+    }
+
+    fn given(&self) -> Given {
+        let text = read_text(&self.given_file()).unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or_default()
+    }
+
+    /// Writes down that a page was given. After each one, so that the next start goes on from there.
+    fn note(&self, given: &mut Given, id: &str, text: &str) -> Result<(), Problem> {
+        given.insert(id.into(), version(text));
+        let file = self.given_file();
+        write_text(&file, &json!(given).to_string()).map_err(|e| cannot("write", &file, &e))
+    }
+
+    /// Puts back the dashboards of the program that are not there any more.
+    pub fn pages(&self) -> Answer {
+        let (ids, _) = self.ids(Kind::Dashboards)?;
+        let missing = PAGES.iter().filter(|(id, _)| !ids.iter().any(|i| i == id));
+        let missing: Vec<_> = missing.take(MOST_FILES.saturating_sub(ids.len())).collect();
+        let mut given = self.given();
+        for (id, text) in &missing {
+            self.write(Kind::Dashboards, id, text)?;
+            self.note(&mut given, id, text)?;
+        }
+        let mut list = self.list()?;
+        list["added"] = missing.len().into();
+        Ok(list)
     }
 
     fn choices_file(&self) -> PathBuf {
@@ -461,7 +518,7 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
-    use crate::testing::temp_dir;
+    use crate::{dashboards::pages::OVERVIEW, testing::temp_dir};
 
     const SMALL: &str = "name: My server!\nlayout: {type: audit}\n";
 
@@ -478,11 +535,22 @@ mod tests {
             .collect()
     }
 
+    /// Those that come with the program, in the order of their tabs.
+    const ALL: [&str; 7] = [
+        "overview",
+        "live",
+        "containers",
+        "storage",
+        "services",
+        "monitoring",
+        "admin",
+    ];
+
     #[test]
     fn a_new_person_gets_the_overview() {
         let (home, files) = files();
         let list = files.list().unwrap();
-        assert_eq!(ids(&list, "dashboards"), ["overview"]);
+        assert_eq!(ids(&list, "dashboards"), ALL);
         assert_eq!(list["dashboards"][0]["name"], "Overview");
         assert_eq!(list["theme"], Value::Null);
         assert!(
@@ -510,13 +578,16 @@ mod tests {
         let list = files.choose(Some(order), None).unwrap();
         assert_eq!(
             ids(&list, "dashboards"),
-            ["my-server-2", "overview", "my-server"]
+            [&["my-server-2"], &ALL[..], &["my-server"]].concat()
         );
         assert!(files.choose(Some(vec!["../x".into()]), None).is_err());
 
         let list = files.delete(Kind::Dashboards, "overview").unwrap();
         let kept = fs::read_to_string(list["kept"].as_str().unwrap()).unwrap();
         assert_eq!(kept, OVERVIEW);
+        for id in &ALL[1..] {
+            files.delete(Kind::Dashboards, id).unwrap();
+        }
         files.delete(Kind::Dashboards, "my-server").unwrap();
         let last = files.delete(Kind::Dashboards, "my-server-2").unwrap_err();
         assert!(matches!(last, Problem::Refused { text } if text.contains("only")));
@@ -528,6 +599,89 @@ mod tests {
             home.join(".config/mainlib/dashboards/my-server-2.yaml")
                 .exists()
         );
+    }
+
+    #[test]
+    fn pages_that_were_deleted_come_back_only_when_asked() {
+        let (home, files) = files();
+        files.list().unwrap();
+        files.delete(Kind::Dashboards, "live").unwrap();
+        files.delete(Kind::Dashboards, "admin").unwrap();
+        assert_eq!(ids(&files.list().unwrap(), "dashboards").len(), 5);
+        let folder = home.join(".config/mainlib/dashboards");
+        fs::write(folder.join("storage.yaml"), SMALL).unwrap();
+        let list = files.pages().unwrap();
+        assert_eq!(list["added"], 2);
+        assert_eq!(ids(&list, "dashboards"), ALL);
+        let mine = fs::read_to_string(folder.join("storage.yaml")).unwrap();
+        assert_eq!(mine, SMALL);
+        assert_eq!(files.pages().unwrap()["added"], 0);
+        // What came back is known, also when nothing was written down before
+        let note = home.join(".local/state/mainlib/pages.json");
+        let given = fs::read_to_string(&note).unwrap();
+        fs::write(&note, "{}").unwrap();
+        files.delete(Kind::Dashboards, "live").unwrap();
+        files.pages().unwrap();
+        let live: Given = serde_json::from_str(&fs::read_to_string(&note).unwrap()).unwrap();
+        let all: Given = serde_json::from_str(&given).unwrap();
+        assert_eq!(live["live"], all["live"]);
+        // With a full folder there is room for none
+        for i in ALL.len()..MOST_FILES {
+            fs::write(folder.join(format!("n{i}.yaml")), SMALL).unwrap();
+        }
+        fs::rename(folder.join("live.yaml"), folder.join("n.yaml")).unwrap();
+        assert_eq!(files.pages().unwrap()["added"], 0);
+    }
+
+    #[test]
+    fn a_first_start_that_broke_off_goes_on_later() {
+        let (home, files) = files();
+        let folder = home.join(".config/mainlib/dashboards");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("overview.yaml"), OVERVIEW).unwrap();
+        assert_eq!(ids(&files.list().unwrap(), "dashboards"), ALL);
+    }
+
+    #[test]
+    fn new_pages_only_fill_the_room_there_is() {
+        let (home, files) = files();
+        let folder = home.join(".config/mainlib/dashboards");
+        fs::create_dir_all(&folder).unwrap();
+        // The overview of an earlier start, 97 of their own, and so room for two
+        fs::write(folder.join("overview.yaml"), OVERVIEW).unwrap();
+        for i in 0..MOST_FILES - 3 {
+            fs::write(folder.join(format!("n{i}.yaml")), SMALL).unwrap();
+        }
+        let list = files.list().unwrap();
+        assert_eq!(ids(&list, "dashboards").len(), MOST_FILES);
+        for (id, there) in [("live", true), ("containers", true), ("storage", false)] {
+            assert_eq!(folder.join(format!("{id}.yaml")).exists(), there, "{id}");
+        }
+        // The rest come when there is room
+        fs::remove_file(folder.join("n0.yaml")).unwrap();
+        files.list().unwrap();
+        assert!(folder.join("storage.yaml").exists());
+        assert!(!folder.join("services.yaml").exists());
+    }
+
+    #[test]
+    fn an_untouched_page_follows_the_program() {
+        let (home, files) = files();
+        files.list().unwrap();
+        let live = home.join(".config/mainlib/dashboards/live.yaml");
+        let note = home.join(".local/state/mainlib/pages.json");
+        let before = fs::read_to_string(&live).unwrap();
+        // As if an earlier program gave another text
+        let given = fs::read_to_string(&note).unwrap();
+        fs::write(&note, given.replace(&version(&before), &version(SMALL))).unwrap();
+        fs::write(&live, SMALL).unwrap();
+        files.list().unwrap();
+        assert_eq!(fs::read_to_string(&live).unwrap(), before);
+        assert_eq!(fs::read_to_string(&note).unwrap(), given);
+        // What a person changed stays
+        fs::write(&live, SMALL).unwrap();
+        files.list().unwrap();
+        assert_eq!(fs::read_to_string(&live).unwrap(), SMALL);
     }
 
     #[test]

@@ -22,13 +22,17 @@ web files and no web libraries.
 | `.../tool.rs` | `mainlib run` and `mainlib mcp`, for agents on this server |
 | `.../watch.rs`, `watch/` | The watcher: looks at Docker, pools and drives as root, and changes nothing |
 | `.../runs.rs`, `runs/` | What runs here: services and timers, web pages, and the list for Your services |
+| `.../runs/updates.rs`, `updates/` | The updates that wait, one file for each package manager |
+| `.../web/updates.rs` | Fetches what changes with a package when someone looks at it |
 | `.../logs.rs`, `web/logs.rs` | One line of a log, whatever wrote it; following a log for a page |
 | `.../command.rs` | Runs a program such as `systemctl`, without a shell and with a time limit |
 | `.../dashboards/layout.rs` | What a dashboard file may contain: every tile type and setting |
+| `.../schemas.rs` | `mainlib schema`: what each of the YAML files may contain, for text editors |
 | `.../dashboards/theme.rs` | The same for themes, and a person's own choices |
 | `.../dashboards/rewrite.rs` | Puts a changed layout into a file and keeps its comments |
 | `.../dashboards/files.rs` | Reading, saving and deleting those files |
-| `.../dashboards/overview.yaml` | The dashboard that everyone starts with |
+| `.../dashboards/pages/*.yaml` | The seven dashboards that everyone starts with |
+| `.../dashboards/pages.rs` | Their list and order, and when a copy may follow the program |
 | `.../web.rs`, `web/` | The web service: checks on every request, the API, the event stream |
 | `.../sessions.rs` | Who is signed in |
 | `.../plugins/` | Plugins: `plugin.yaml`, the list, talking to their programs, `mainlib plugin` |
@@ -46,12 +50,15 @@ web files and no web libraries.
 | `web/dashboards.js` | The page of a signed-in person: tabs, notices, keys |
 | `web/layout.js` | Moving, splitting and sizing tiles, as plain data; tested alone |
 | `web/grid.js` | Shows a layout, and lets tiles be dragged |
+| `web/menu.js` | The menu that opens beside a button or the pointer |
+| `web/view.js` | Automatic, tiles, phone preview and wall display |
 | `web/editor.js`, `yaml.js` | Edit mode and its panel; the box for writing YAML |
 | `web/plugins.js`, `kit.js` | Frames for the pages of plugins; what those pages import |
 | `web/things.js`, `table.js` | Containers, services, pools and drives as the tiles share them; a table of them |
 | `web/search.js` | The search box |
 | `web/doing.js` | Buttons that do something: asking first, the password for sudo, no second click |
 | `web/agents.js` | Requests with Allow and Decline, changes with Undo, and the Commands window |
+| `web/updates.js` | The window with the updates |
 | `web/term.js` | What a terminal shows, as plain data; tested alone |
 | `web/theme.js` | Light and dark, and themes |
 | `crates/mainlib/tests/` | The program run as systemd and the installer run it |
@@ -103,17 +110,24 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
 **Add a data source.** Copy `sources/load.rs`. Change the name, the metrics and `read()`. Add it to
 `all()` and its metrics to `METRICS` in `sources/mod.rs`. Give each metric a name, unit and limits
 in `web/settings.js`. If the hardware may be missing, return `Reading::Absent`. A source that is a
-list has no metrics: copy `runs/services.rs`, and name it in `SOURCES` in `web/settings.js`.
+list has no metrics: copy `runs/services.rs`, and name it in `SOURCES` in `web/settings.js`. If it can
+take long, raise its `patience()`, or the page calls it stuck.
+
+**Add a package manager.** Copy a file in `runs/updates/`, implement `Manager`, and add it to `ALL` in
+`runs/updates.rs`. It may only ask, never fetch lists or install.
 
 **Add a tile type.** Copy a folder in `web/tiles/`. Add it to `web/tiles/index.js` and to
 `crates/mainlib/src/assets.rs`. Add its name and settings to `TILE_TYPES` in
 `dashboards/layout.rs`: the check, the form on the page and the schema all come from there.
 
+**Add a click action.** What `on_click` accepts is checked in `dashboards/layout.rs`. `follow` and
+`clickWords` in `web/dashboards.js` do it and name it.
+
 **Add a plugin.** Read `docs/PLUGINS.md`. Make a folder in `plugins/` and add its crate to `Cargo.toml`.
 Nothing in `crates/mainlib` or `web/` has to change for it.
 
 **Change someone's dashboard as an agent.** Edit the YAML in `~/.config/mainlib/dashboards/` as that
-person. `mainlib schema` prints what is allowed and `mainlib check-dashboard FILE` checks it. The
+person. `mainlib schema dashboard` prints what is allowed and `mainlib check-dashboard FILE` checks it. The
 page shows the change within a few seconds, and keeps the last good version if there is a mistake.
 
 **Add an action.** Add a line to `OPS` in `actions.rs`: its name, words, command, the states in which it

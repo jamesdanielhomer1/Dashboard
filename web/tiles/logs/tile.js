@@ -7,12 +7,12 @@ import { find, listOf, split } from "../../things.js";
 import { follows, Lines, passes } from "./lines.js";
 
 /** A list of all logs to choose from. */
-export function logChoice(feed, chosen) {
+export function logChoice(feed, chosen, picked) {
   const group = (label, kind) => {
     const names = listOf(feed, kind).map((thing) => thing.name);
     return names.length > 0 && h("optgroup", { label }, names.map((name) => h("option", { value: `${kind}:${name}`, selected: chosen === `${kind}:${name}` }, name)));
   };
-  const usual = { selected: "What is selected", all: "Everything", kernel: "Kernel" };
+  const usual = { selected: follows("selected", picked) === picked && picked ? `Selected: ${split(picked)[1]}` : "What is selected", all: "All sources", kernel: "Kernel" };
   const [kind, name] = split(chosen);
   const missing = name && !listOf(feed, kind).some((thing) => thing.name === name);
   return h(
@@ -47,8 +47,8 @@ export default {
     let drawn = 0;
 
     const choice = h("span", { class: "choose" });
-    const level = h("select", { "aria-label": "Which lines", onchange: () => redraw() }, ["All lines", "Warnings", "Errors"].map((words) => h("option", { value: words.toLowerCase().replace(" lines", "") }, words)));
-    const word = h("input", { class: "input filter", type: "search", placeholder: "Find", "aria-label": "Find in the log", oninput: () => redraw() });
+    const level = h("select", { class: "level", "aria-label": "Which lines", onchange: () => (level.classList.toggle("chosen", level.value !== "all"), redraw()) }, [["all", "All levels"], ["warnings", "Warnings"], ["errors", "Errors"]].map(([value, words]) => h("option", { value }, words)));
+    const word = h("input", { class: "input filter", type: "search", placeholder: "Search log", "aria-label": "Search the log", oninput: () => redraw() });
     const pause = h("button", { class: "button square small", onclick: () => hold(!paused) });
     const paper = h("div", { class: "log", tabindex: "0", role: "region", "aria-label": "Lines of the log" });
     const note = h("p", { class: "note", role: "status" });
@@ -57,10 +57,10 @@ export default {
     let choices = "";
     /** The list of logs is only made again when names come or go, and not while it is open. */
     function drawChoice() {
-      const text = JSON.stringify([source, ...["container", "service"].map((kind) => listOf(page.feed, kind).map((thing) => thing.name))]);
+      const text = JSON.stringify([source, page.picked, ...["container", "service"].map((kind) => listOf(page.feed, kind).map((thing) => thing.name))]);
       if (text === choices || choice.contains(document.activeElement)) return;
       choices = text;
-      const select = logChoice(page.feed, source);
+      const select = logChoice(page.feed, source, page.picked);
       select.addEventListener("change", () => {
         source = select.value;
         update();

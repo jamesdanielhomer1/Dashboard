@@ -11,13 +11,16 @@ import { duration } from "./format.js";
 import { createGrid } from "./grid.js";
 import * as L from "./layout.js";
 import { connect, Feed } from "./live.js";
+import { closeMenu, openMenu } from "./menu.js";
 import { createFrames, openPlugins, plugins, readPlugins } from "./plugins.js";
 import { entriesOf, openSearch } from "./search.js";
 import { ACTIVE_EVERY, EDITING_EVERY, FILES_EVERY } from "./settings.js";
-import { modeButton, openThemes, useTheme } from "./theme.js";
-import { KIND_NAMES, split } from "./things.js";
+import { openThemes, useTheme } from "./theme.js";
+import { KIND_NAMES, listOf, split } from "./things.js";
 import { startTile, titleOf } from "./tiles/frame.js";
 import { closeTerminals } from "./tiles/terminal/tile.js";
+import { openUpdates } from "./updates.js";
+import { createView, viewOf } from "./view.js";
 
 const KEYS = [
   ["/ or Ctrl K", "Search. Enter opens the web page of a service"],
@@ -57,7 +60,7 @@ export function showDashboards(root, server, ended) {
   let unreachable = "";
   let gone = false;
 
-  const nav = h("nav", { "aria-label": "Dashboards" });
+  const nav = h("nav", { class: "places", "aria-label": "Dashboards" });
   const bar = h("div", { class: "editbar", role: "toolbar", "aria-label": "Editing", hidden: true });
   const notices = h("div", { class: "notices", role: "status" });
   const requests = h("div", { class: "requests", role: "region", "aria-label": "Requests of agents" });
@@ -65,21 +68,24 @@ export function showDashboards(root, server, ended) {
   const aside = h("aside", { hidden: true });
   const link = h("span", { role: "status" });
   const up = h("span");
-  const pen = h("button", { class: "button", "aria-label": "Edit", onclick: () => edit() }, icon("pen"), h("span", {}, "Edit"));
-  const find = h("button", { class: "button square", "aria-label": "Search", title: "Search (/)", onclick: search }, icon("search"));
-  const commands = h("button", { class: "button square", "aria-label": "Commands", title: "Commands (C)", onclick: () => openCommands(feed.desk) }, icon("bolt"));
-  const look = h("button", { class: "button square", "aria-label": "Look", title: "Look", onclick: themes }, icon("brush"));
+  const picked = h("span", { class: "picked-name" });
+  const tool = (picture, name, key, action) => h("button", { class: "button square", "aria-label": name, title: key ? `${name} (${key})` : name, onclick: action }, icon(picture));
+  const pen = tool("pen", "Edit layout", "E", () => toggleEdit());
+  const find = tool("search", "Search or run", "/", search);
+  const commands = tool("bolt", "Commands", "C", () => openCommands(feed.desk));
+  const screen = tool("screen", "View", "", () => leaveEditing().then((fine) => fine && view.menu(screen)));
+  const look = tool("brush", "Style", "", themes);
   const frames = createFrames(server.user, byNumber);
   root.replaceChildren(
     h(
       "div",
       { class: "shell" },
-      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, pen, commands, look, modeButton(() => (update(), frames.relook())), accountButton(server, ended))),
+      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, commands, screen, look, pen, accountButton(server, ended))),
       bar,
       notices,
       requests,
       h("div", { class: "middle" }, main, frames.el, aside),
-      h("footer", { class: "foot" }, h("span", {}, `${server.user}@${server.system.hostname}`), up, h("button", { onclick: openPlugins }, "Plugins"), h("button", { onclick: showKeys }, "Keys"), link),
+      h("footer", { class: "foot" }, h("span", {}, `${server.user}@${server.system.hostname}`), up, picked, link, h("button", { onclick: showKeys }, "Hotkeys")),
     ),
   );
   /** What the tiles share. Selecting a thing in one tile shows it in others. */
@@ -90,15 +96,34 @@ export function showDashboards(root, server, ended) {
     picked: null,
     pick(of) {
       page.picked = of;
+      showPicked();
       grid.update();
     },
     /** Says that someone is there, for what keeps its keys to itself. */
     active: () => active(),
     openTerminal,
     openPlugin: (id, what) => goPlugin(id, what),
+    openUpdates: (name) => openUpdates(page, name),
+    follow: (click, place) => follow(click, place),
+    clickWords: (click) => clickWords(click),
+    /** Runs an action such as "container.start" on a thing, after the questions it needs. */
+    act: (of, op) => actOn(of, op),
+    /** Starts editing at the settings of a tile. */
+    settings(id) {
+      edit();
+      editor?.settings(id);
+    },
   };
   const grid = createGrid(main, page);
   const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
+  const view = createView(root.firstChild, () => grid.place(), () => {
+    const at = list.dashboards.findIndex((d) => d.id === here?.id);
+    const next = list.dashboards[(at + 1) % list.dashboards.length]?.id;
+    if (!next || next === here?.id) return;
+    // Hours of this must not fill the history of the browser.
+    history.replaceState(null, "", `#${next}`);
+    leaveFor(next, false);
+  }, server.timeout_minutes);
 
   const desk = createDesk(requests, feed, (id) => leaveFor(id));
 
@@ -190,19 +215,50 @@ export function showDashboards(root, server, ended) {
     const focus = nav.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     const shown = unreachable ? [{ id: "", name: here.name }] : list.dashboards;
     const name = (d) => (editor && d.id === here.id ? editor.name : d.name);
-    const tabs = shown.map((d) =>
-      h("a", { href: `#${d.id}`, "data-key": d.id, "aria-current": d.id === here?.id && !plugin ? "page" : null, class: d.problem ? "wrong" : "", draggable: "false", onclick: go }, name(d)),
+    const hint = (i, words = "") => (editor ? "Drag to move" : `${words}${i < 9 ? `Press ${i + 1}` : ""}`);
+    const tabs = shown.map((d, i) =>
+      h("a", { href: `#${d.id}`, "data-key": d.id, "aria-current": d.id === here?.id && !plugin ? "page" : null, class: d.problem ? "wrong" : "", title: hint(i), draggable: "false", onclick: go, oncontextmenu: d.id && !unreachable && more }, name(d)),
     );
     const own = plugins()
       .filter((p) => p.tab)
-      .map((p) => h("a", { href: `#${PLUGIN}${p.id}`, "data-key": PLUGIN + p.id, "aria-current": p.id === plugin ? "page" : null, class: `plugin ${p.problem ? "wrong" : ""}`, draggable: "false", onclick: go }, p.name));
-    const more = here && !unreachable && !plugin && h("button", { class: "button square", "data-key": "more", "aria-label": `More for ${here.name}`, title: "Rename, copy, move or delete", onclick: menu }, icon("more"));
-    const add = !unreachable && h("button", { class: "button square", "data-key": "add", "aria-label": "Add a dashboard", title: "Add a dashboard", onclick: create }, icon("plus"));
-    nav.replaceChildren(h("div", { class: "pages" }, tabs), ...[more, add, own.length > 0 && h("div", { class: "pages", role: "group", "aria-label": "Plugins" }, own)].filter(Boolean));
+      .map((p, i) => h("a", { href: `#${PLUGIN}${p.id}`, "data-key": PLUGIN + p.id, "aria-current": p.id === plugin ? "page" : null, class: `plugin ${p.problem ? "wrong" : ""}`, title: hint(shown.length + i, "Plugin. "), draggable: "false", onclick: go }, icon(p.icon ?? "plug"), p.name));
+    const add = !unreachable && h("button", { "data-key": "add", "aria-label": "Add a dashboard or plugin", "aria-haspopup": "menu", title: "Add a dashboard or plugin", onclick: addMenu }, icon("plus"));
+    nav.replaceChildren(...tabs, ...own, ...(add ? [add] : []));
+    fitTabs();
     if (focus) nav.querySelector(`[data-key="${focus}"]`)?.focus();
     nav.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    pen.hidden = !here || Boolean(plugin) || Boolean(unreachable) || Boolean(editor);
+    pen.hidden = !here || Boolean(plugin) || Boolean(unreachable);
+    pen.setAttribute("aria-pressed", String(Boolean(editor)));
     look.hidden = Boolean(unreachable);
+    root.firstChild?.classList.toggle("editing", Boolean(editor));
+  }
+
+  /** With more tabs than fit, they get narrower before they scroll. */
+  function fitTabs() {
+    const top = nav.parentNode;
+    top.classList.remove("tight");
+    top.classList.toggle("tight", nav.scrollWidth > nav.clientWidth + 1);
+  }
+
+  function addMenu(event) {
+    openMenu(event.currentTarget, [
+      { name: "New dashboard", icon: "grid", run: create },
+      { name: "Add one from a file", icon: "file", run: upload },
+      { name: "Put back what came with the program", icon: "undo", about: "Only the dashboards that are missing", run: putBack },
+      null,
+      { name: "Plugins", icon: "plug", key: "P", run: openPlugins },
+    ], { name: "Add" });
+  }
+
+  async function putBack() {
+    if (!(await leaveEditing())) return;
+    try {
+      const answer = await api("POST", "pages");
+      await take(answer);
+      toast(answer.added ? `${answer.added} ${answer.added === 1 ? "dashboard is" : "dashboards are"} back.` : "None of them is missing.");
+    } catch (error) {
+      fail(error);
+    }
   }
 
   async function go(event) {
@@ -285,6 +341,7 @@ export function showDashboards(root, server, ended) {
   /** In edit mode a tab can be dragged to another spot. */
   nav.addEventListener("pointerdown", (event) => {
     const tab = event.target.closest("a:not(.plugin)");
+    const mine = () => [...nav.querySelectorAll("a:not(.plugin)")];
     if (!editor || !tab || event.button !== 0) return;
     const start = event.clientX;
     dragged = false;
@@ -292,16 +349,16 @@ export function showDashboards(root, server, ended) {
       if (!dragged && Math.abs(now.clientX - start) < 6) return;
       dragged = true;
       tab.classList.add("held");
-      const others = [...tab.parentNode.children].filter((el) => el !== tab);
-      const next = others.find((el) => now.clientX < el.getBoundingClientRect().left + el.offsetWidth / 2);
-      if (next !== tab.nextElementSibling) tab.parentNode.insertBefore(tab, next ?? null);
+      const others = mine().filter((el) => el !== tab);
+      const next = others.find((el) => now.clientX < el.getBoundingClientRect().left + el.offsetWidth / 2) ?? others.at(-1)?.nextElementSibling;
+      if (next !== tab.nextElementSibling && next !== tab) nav.insertBefore(tab, next ?? null);
     };
     const end = () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", end);
       removeEventListener("pointercancel", end);
       tab.classList.remove("held");
-      if (dragged) order([...tab.parentNode.children].map((el) => el.dataset.key));
+      if (dragged) order(mine().map((el) => el.dataset.key));
       setTimeout(() => (dragged = false));
     };
     addEventListener("pointermove", move);
@@ -333,26 +390,57 @@ export function showDashboards(root, server, ended) {
     }
   }
 
-  function menu() {
+  /** The menu of one tab, opened with the other mouse button, a long press or the menu key. */
+  async function more(event) {
+    event.preventDefault();
+    const { key } = event.currentTarget.dataset;
+    const box = event.currentTarget.getBoundingClientRect();
+    const spot = { x: event.clientX || box.left, y: event.clientY || box.bottom };
+    if (key !== here?.id || plugin) await leaveFor(key);
+    if (key === here?.id && !plugin && !gone) menu(spot);
+  }
+
+  function menu(spot) {
     const at = list.dashboards.findIndex((d) => d.id === here.id);
     const ids = list.dashboards.map((d) => d.id);
     const shift = (by) => {
       ids.splice(at + by, 0, ...ids.splice(at, 1));
       return order(ids);
     };
-    openDialog(here.name, (close) => {
-      const item = (words, action, props = {}) => h("button", { class: "button", onclick: () => (close(), action()), ...props }, words);
-      return h(
-        "div",
-        { class: "menu" },
-        item("Rename", rename),
-        item("Make a copy", duplicate),
-        item("Move the tab left", () => shift(-1), { disabled: at <= 0 }),
-        item("Move the tab right", () => shift(1), { disabled: at >= ids.length - 1 }),
-        item("Delete", remove, { class: "button danger", disabled: ids.length < 2 }),
-        h("p", { class: "muted" }, `File: ${list.folder}/dashboards/${here.id}.yaml`),
-      );
+    openMenu(spot, [
+      { name: "Rename", icon: "pen", run: rename },
+      { name: "Duplicate", icon: "plus", run: duplicate },
+      { name: "Save as a file", icon: "file", about: `${here.id}.yaml`, run: download },
+      { name: "Move left", icon: "undo", disabled: at <= 0, run: () => shift(-1) },
+      { name: "Move right", icon: "redo", disabled: at >= ids.length - 1, run: () => shift(1) },
+      null,
+      { name: "Delete", icon: "close", danger: true, disabled: ids.length < 2, run: remove },
+    ], { name: here.name });
+  }
+
+  /** Gives the file as it is on the server, with its comments. */
+  function download() {
+    const address = URL.createObjectURL(new Blob([here.text], { type: "application/yaml" }));
+    h("a", { href: address, download: `${here.id}.yaml` }).click();
+    setTimeout(() => URL.revokeObjectURL(address), 10_000);
+  }
+
+  /** Adds a dashboard from a file on this device. The server checks it like any other. */
+  function upload() {
+    const input = h("input", { type: "file", accept: ".yaml,.yml,application/yaml" });
+    input.addEventListener("change", async () => {
+      const [file] = input.files;
+      if (!file || (editor && !(await editor.leave()))) return;
+      finish();
+      try {
+        const made = await api("POST", "dashboards", { text: await file.text() });
+        await added(made, list.dashboards.length);
+        toast(`${made.name} is added.`);
+      } catch (error) {
+        toast(`${file.name} was not added. ${error.message} ${error.hint ?? ""}`, 12_000);
+      }
     });
+    input.click();
   }
 
   async function rename() {
@@ -414,15 +502,17 @@ export function showDashboards(root, server, ended) {
   function search() {
     const commands = () => [
       ...list.dashboards.map((d) => ({ name: d.name, about: "Dashboard", run: () => leaveFor(d.id) })),
-      ...(here && !unreachable && !editor ? [{ name: "Edit this dashboard", run: edit }] : []),
-      ...(unreachable ? [] : [{ name: "New dashboard", run: create }, { name: "Look and themes", run: themes }]),
+      ...(here && !unreachable && !editor ? [{ name: "Edit this dashboard", run: edit }, { name: `Rename, copy, move or delete ${here.name}`, run: () => menu({ x: innerWidth / 2 - 100, y: 80 }) }] : []),
+      ...(unreachable ? [] : [{ name: "New dashboard", run: create }, { name: "Add a dashboard from a file", run: upload }, { name: "Style", about: "Light, dark, colours and fonts", run: themes }]),
       { name: "Log of everything", about: "Log", run: () => openThing("all") },
       { name: "Log of the kernel", about: "Log", run: () => openThing("kernel") },
+      { name: "Updates", about: "What waits, and what it is", run: () => openUpdates(page) },
       { name: "Commands", about: "What agents can send, typed by hand", run: () => openCommands(feed.desk) },
       ...(server.terminal ? [{ name: "Terminal", about: "A shell on this server", run: () => openTerminal() }] : []),
       { name: "Restart the server", about: "Asks first", run: () => actOn("server", "server.reboot") },
       { name: "Shut down the server", about: "Asks first", run: () => actOn("server", "server.shutdown") },
-      { name: "Keys", about: "What each key does", run: showKeys },
+      { name: "Plugins", run: openPlugins },
+      { name: "Hotkeys", about: "What each key does", run: showKeys },
     ];
     openSearch(() => entriesOf(feed, openThing, commands(), undefined, (of) => actOn(of, `${split(of)[0]}.start`)));
   }
@@ -444,6 +534,30 @@ export function showDashboards(root, server, ended) {
   }
 
   /** Runs an action from the search box, after asking the server what it means. */
+  /** What a click on a tile does, in words. */
+  function clickWords(click) {
+    const [kind, name] = split(click);
+    if (/^https?:/.test(click)) return `Open ${click}`;
+    if (kind === "dashboard") return `Go to ${list.dashboards.find((d) => d.id === name)?.name ?? name}`;
+    return { terminal: "Open a terminal", updates: "Show the updates" }[click] ?? (KIND_NAMES[kind] ? `Show ${name}` : `Do ${click}`);
+  }
+
+  /** Does what `on_click` of a tile says. The server checked the words when the file was saved. */
+  function follow(click, place) {
+    const [kind, name] = split(click);
+    if (/^https?:/.test(click)) window.open(click, "_blank", "noopener,noreferrer");
+    else if (click === "zoom") grid.zoom(place);
+    else if (click === "updates") openUpdates(page);
+    else if (click === "terminal") server.terminal ? openTerminal() : toast("Terminals are switched off on this server.");
+    else if (kind === "dashboard") list.dashboards.some((d) => d.id === name) ? leaveFor(name) : toast(`There is no dashboard called ${name}.`);
+    else if (KIND_NAMES[kind]) openThing(click);
+    else {
+      const [op, target] = click.split(" ");
+      const of = op.split(".")[0];
+      actOn(target ? `${of}:${target}` : of, op);
+    }
+  }
+
   async function actOn(of, op) {
     try {
       const { actions } = await api("GET", `actions?of=${encodeURIComponent(of)}`);
@@ -479,6 +593,7 @@ export function showDashboards(root, server, ended) {
     sayEditing(here.id);
     editor = startEditor(here, {
       feed,
+      dashboards: () => list.dashboards,
       grid,
       bar,
       aside,
@@ -492,6 +607,21 @@ export function showDashboards(root, server, ended) {
       },
     });
     drawTabs();
+  }
+
+  /** Ends editing, after asking about changes. Says whether it is fine to go on. */
+  async function leaveEditing() {
+    if (editor && !(await editor.leave())) return false;
+    if (editor) {
+      finish();
+      show(here);
+    }
+    return !gone;
+  }
+
+  function toggleEdit() {
+    if (editor) leaveEditing();
+    else if (viewOf() !== "wall") edit();
   }
 
   function finish() {
@@ -524,11 +654,19 @@ export function showDashboards(root, server, ended) {
   function update() {
     drawNotices();
     if (feed.desk) desk.take(feed.desk);
-    setText(link, feed.last === 0 ? "Connecting" : stale() ? "Connection lost, trying again" : "Live");
-    link.className = stale() ? "lost" : "live";
+    setText(link, feed.last === 0 ? "Connecting" : stale() ? "Connection lost, trying again" : "");
+    link.className = stale() && feed.last ? "lost" : "";
     const { started } = server.system;
     setText(up, started && feed.last ? `up ${duration(feed.serverNow(performance.now()) - started)}` : "");
-    grid.update();
+    // Details and logs have something to show from the start.
+    const first = page.picked === null && server.container_logs && listOf(feed, "container")[0];
+    if (first) page.pick(`container:${first.name}`);
+    else grid.update();
+  }
+
+  function showPicked() {
+    const name = split(page.picked)[1];
+    setText(picked, name ? `selected: ${name}` : "");
   }
 
   const disconnect = connect(feed, {
@@ -596,12 +734,7 @@ export function showDashboards(root, server, ended) {
     }
     else if (key === "e") {
       event.preventDefault();
-      if (!editor) edit();
-      else if (await editor.leave()) {
-        if (!editor) return;
-        finish();
-        show(here);
-      }
+      toggleEdit();
     } else if (key === "p") openPlugins();
     else byNumber(key);
   }
@@ -611,10 +744,11 @@ export function showDashboards(root, server, ended) {
     if (next) leaveFor(next);
   }
   addEventListener("keydown", keys);
+  addEventListener("resize", fitTabs);
   addEventListener("popstate", moved);
 
   function showKeys() {
-    openDialog("Keys", () => h("dl", { class: "keys" }, KEYS.flatMap(([key, words]) => [h("dt", {}, key), h("dd", {}, words)])));
+    openDialog("Hotkeys", () => h("dl", { class: "keys" }, KEYS.flatMap(([key, words]) => [h("dt", {}, key), h("dd", {}, words)])));
   }
 
   update();
@@ -626,6 +760,9 @@ export function showDashboards(root, server, ended) {
     clearInterval(files);
     for (const sign of signs) removeEventListener(sign, active);
     removeEventListener("keydown", keys);
+    removeEventListener("resize", fitTabs);
+    view.stop();
+    closeMenu();
     removeEventListener("popstate", moved);
     editor?.stop(true);
     clearInterval(editing);

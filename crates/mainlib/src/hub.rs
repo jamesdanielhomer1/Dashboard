@@ -55,6 +55,7 @@ pub struct SourceState {
 struct Slot {
     name: &'static str,
     metrics: &'static [&'static str],
+    patience: Duration,
     /// When the last answer came, and when the current look began.
     answered: u64,
     began: u64,
@@ -102,6 +103,7 @@ impl Hub {
                 Mutex::new(Slot {
                     name: source.name(),
                     metrics: source.metrics(),
+                    patience: source.patience(),
                     answered: 0,
                     began: now(),
                     health: Health::Starting,
@@ -273,7 +275,7 @@ impl Slot {
 
     /// The state at `at`. A look that never comes back turns into an error.
     fn health_at(&self, at: u64) -> Health {
-        let limit = defaults::STALE_AFTER.as_millis() as u64;
+        let limit = self.patience.as_millis() as u64;
         let looking = self.began > self.answered || self.answered == 0;
         if looking && at.saturating_sub(self.began) > limit {
             return Health::Error {
@@ -419,6 +421,7 @@ mod tests {
         Slot {
             name: "x",
             metrics: &["cpu"],
+            patience: defaults::STALE_AFTER,
             answered,
             began,
             health: Health::Ok,

@@ -38,6 +38,8 @@ use crate::{
 #[serde(tag = "request", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     List {},
+    /// Puts back the dashboards that come with the program.
+    Pages {},
     Choose {
         #[serde(default)]
         tabs: Option<Vec<String>>,
@@ -113,6 +115,7 @@ pub type Answer = Result<Value, Problem>;
 fn handle(request: Request, files: &Files) -> Answer {
     match request {
         Request::List {} => files.list(),
+        Request::Pages {} => files.pages(),
         Request::Choose { tabs, theme } => files.choose(tabs, theme),
         Request::Read { kind, id } => files.read(kind, &id),
         Request::Save {

@@ -123,7 +123,7 @@ export function startEditor(dashboard, ctx) {
   function drawBar() {
     const focus = bar.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     bar.replaceChildren(
-      h("p", {}, elsewhere ? h("b", {}, "This dashboard was changed somewhere else in the meantime. Saving asks you what to do.") : "Drag a title to move a tile: to the middle to swap, to an edge to split, to a title to add a tab. Drag the gaps to resize."),
+      h("p", {}, elsewhere ? h("b", {}, "This dashboard was changed somewhere else in the meantime. Saving asks you what to do.") : "Drag a tab to move it. Drag a title to move a tile: to the middle to swap, to an edge to split, to a title to add a tab. Drag the gaps to resize."),
       button("plus", "Add tile", () => gallery(null), { "data-key": "add" }),
       button("undo", "Undo", () => step(undo, redo), { "data-key": "undo", disabled: !undo.length }),
       button("redo", "Redo", () => step(redo, undo), { "data-key": "redo", disabled: !redo.length }),
@@ -312,7 +312,7 @@ export function startEditor(dashboard, ctx) {
           body.append(box.el);
           me.refresh();
         } else {
-          const form = tileForm({ ...about, feed: ctx.feed }, () => L.settingsOf(L.find(now.layout, id)), set);
+          const form = tileForm({ ...about, feed: ctx.feed, dashboards: ctx.dashboards }, () => L.settingsOf(L.find(now.layout, id)), set);
           me.refresh = form.refresh;
           body.append(form.el);
         }
@@ -376,6 +376,7 @@ export function startEditor(dashboard, ctx) {
   if (dashboard.problem) yaml(dashboard.problem);
 
   return {
+    settings: (id) => L.find(now.layout, id) && settings(id),
     escape: () => (panel ? (close(true), true) : false),
     /** The file has another version now. */
     changedElsewhere(other) {
@@ -420,10 +421,10 @@ function fresh(type) {
   return tile;
 }
 
-const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", max: "End of the scale", warning: "Warning from", critical: "Critical from", source: "Log", show: "Show", container: "Inside the container" };
+const WORDS = { title: "Title", metric: "Reading", metrics: "Readings", history: "Length of history", unit: "Shown as", min: "Start of the scale", max: "End of the scale", on_click: "A click on it", warning: "Warning from", critical: "Critical from", source: "Log", show: "Show", container: "Inside the container" };
 
 /** The settings of one tile as a form, made from what the server accepts. */
-function tileForm({ tiles, common, metrics, history: lengths, actions, feed }, get, set) {
+function tileForm({ tiles, common, metrics, history: lengths, units, actions, dashboards, feed }, get, set) {
   const el = h("div", { class: "fields" });
   let drawn = "";
 
@@ -455,7 +456,14 @@ function tileForm({ tiles, common, metrics, history: lengths, actions, feed }, g
     },
     metric(name, value) {
       const input = metricList(value);
-      input.addEventListener("change", () => (put(name, input.value), draw()));
+      input.addEventListener("change", () => {
+        const tile = get();
+        delete tile.unit;
+        tile[name] = input.value;
+        drawn = "";
+        set(tile, name);
+        draw();
+      });
       return field(name, input);
     },
     metrics(name, value = []) {
@@ -478,6 +486,29 @@ function tileForm({ tiles, common, metrics, history: lengths, actions, feed }, g
           return h("label", { class: "check" }, box, METRICS[metric]?.name ?? metric);
         }),
       );
+    },
+    unit(name, value, tile) {
+      const all = units[tile.metric] ?? [];
+      if (!all.length) return "";
+      const words = { free: "What is free", used: "What is used" };
+      const input = h("select", {}, h("option", { value: "", selected: !value }, "The usual way"), all.map((n) => h("option", { value: n, selected: n === value }, words[n] ?? n)));
+      input.addEventListener("change", () => put(name, input.value || undefined));
+      return field(name, input);
+    },
+    click(name, value = "") {
+      const known = [["", "Does nothing"], ["zoom", "Full screen"], ["terminal", "Opens a terminal"], ["updates", "Shows the updates"], ...dashboards().map((d) => [`dashboard:${d.id}`, `Goes to ${d.name}`])];
+      const own = value && !known.some(([n]) => n === value);
+      const input = h("select", {}, known.map(([n, words]) => h("option", { value: n, selected: n === value }, words)), h("option", { value: "own", selected: Boolean(own) }, "Something else"));
+      const text = h("input", { class: "input", value: own ? value : "", "aria-label": "What a click does", placeholder: "container:films, https://… or service.restart nginx" });
+      const both = h("div", { hidden: !own }, text, h("p", { class: "muted" }, "A thing to show, a web address, or an action."));
+      input.addEventListener("change", () => {
+        both.hidden = input.value !== "own";
+        if (both.hidden) put(name, input.value || undefined);
+        else text.focus();
+      });
+      // The server knows what is allowed, and says so before anything is saved.
+      text.addEventListener("input", () => put(name, text.value.trim() || undefined));
+      return h("div", {}, field(name, input), both);
     },
     history(name, value) {
       const input = h("select", {}, h("option", { value: "", selected: !value }, "Usual (15 min)"), lengths.map((n) => h("option", { selected: n === value }, n)));

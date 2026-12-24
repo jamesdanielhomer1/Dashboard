@@ -2,7 +2,7 @@
 //! Says whether each one runs and whether its page answers.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fs, io,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
@@ -33,7 +33,7 @@ struct File {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Entry {
+pub(crate) struct Entry {
     name: String,
     #[serde(default)]
     about: Option<String>,
@@ -119,7 +119,7 @@ impl Web {
     }
 }
 
-fn parse(text: &str) -> Result<Vec<Entry>, String> {
+pub(crate) fn parse(text: &str) -> Result<Vec<Entry>, String> {
     if text
         .lines()
         .all(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
@@ -224,6 +224,8 @@ pub struct Launcher {
     asked: HashMap<Key, Asked>,
     /// Pages that were asked and did not answer yet.
     waiting: HashSet<Key>,
+    /// How long the last answers of each page took, in milliseconds.
+    recent: HashMap<Key, VecDeque<u64>>,
     answers: (mpsc::Sender<Answer>, mpsc::Receiver<Answer>),
 }
 
@@ -243,6 +245,7 @@ impl Launcher {
             seen,
             asked: HashMap::new(),
             waiting: HashSet::new(),
+            recent: HashMap::new(),
             answers: mpsc::channel(),
         }
     }
@@ -384,6 +387,13 @@ impl Launcher {
                 break;
             };
             self.waiting.remove(&key);
+            if let Ok(page) = &result {
+                let recent = self.recent.entry(key.clone()).or_default();
+                recent.push_back(page.time.as_millis() as u64);
+                if recent.len() > defaults::PAGE_TIMES {
+                    recent.pop_front();
+                }
+            }
             let old = self.asked.get(&key);
             let same = old.filter(|old| old.result.is_ok() == result.is_ok());
             let changed = same.map_or_else(now, |old| old.changed);
@@ -401,6 +411,7 @@ impl Launcher {
         }
         let used: HashSet<_> = items.iter().map(|item| &item.name).collect();
         self.asked.retain(|(name, _), _| used.contains(name));
+        self.recent.retain(|(name, _), _| used.contains(name));
     }
 
     /// The item as the page gets it, or nothing if it turned out to have no page.
@@ -442,6 +453,7 @@ impl Launcher {
                     // Only programs on the server itself can reach it.
                     "local": local,
                     "ms": page.map(|page| page.time.as_millis() as u64),
+                    "recent": self.recent.get(&(item.name.clone(), (*address).clone())),
                     "status": page.map(|page| page.status),
                 })
             })
@@ -674,6 +686,7 @@ mod tests {
             (&page.into(), &200.into(), &false.into())
         );
         assert!(found["ms"].is_u64());
+        assert_eq!(found["recent"], json!([found["ms"]]));
         // Once stopped it stays in the list, without a time
         let stopped = json!([container("films", "stopped", page)]);
         *setup.1.containers.lock().unwrap() = Some(stopped);

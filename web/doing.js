@@ -114,20 +114,20 @@ export function offersFor(of, state, changed) {
 }
 
 /** The button of one action. */
-export function actionButton(offer, target, { label = offer.label, small = true } = {}) {
+export function actionButton(offer, target, { label = offer.label, small = true, picture = offer.ready === "sudo" && "key" } = {}) {
   const name = `${offer.op} ${target}`;
   const able = offer.ready === "yes" || offer.ready === "sudo";
   return h(
     "button",
     {
-      class: `button ${small ? "small" : ""} ${offer.op.startsWith("server.") ? "danger" : ""}`,
+      class: `button ${small ? "small" : ""} ${offer.op === "server.shutdown" ? "stops" : ""}`,
       disabled: !able || running.has(name),
       title: offer.why ?? (offer.ready === "sudo" ? "Uses sudo, which may ask for your password" : null),
       "data-op": offer.op,
       "data-doing": able ? name : null,
       onclick: () => act({ ...offer, target }),
     },
-    offer.ready === "sudo" && icon("key"),
+    picture && icon(picture),
     label,
   );
 }

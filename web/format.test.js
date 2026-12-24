@@ -43,3 +43,9 @@ test("a tile can have limits of its own", () => {
   assert.equal(level("cpu", 95, { warning: undefined, critical: undefined }), "ok");
   assert.equal(level("cpu", 95, { warning: undefined, critical: 95 }), "critical");
 });
+
+test("a tile can show another unit", () => {
+  assert.equal(join(metric("rx", 1_000_000, "bit/s")), "8.00 Mbit/s");
+  assert.equal(join(metric("temp", 100, "°F")), "212.0°F");
+  assert.equal(join(metric("temp", null, "°F")), "–");
+});

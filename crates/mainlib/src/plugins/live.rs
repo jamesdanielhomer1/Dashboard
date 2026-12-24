@@ -171,6 +171,7 @@ impl Plugins {
             let usable = rules::may_use_plugin(settings.on, &settings.people, user);
             let mut entry = json!({
                 "id": id, "name": manifest.name, "about": manifest.about,
+                "icon": manifest.icon,
                 "version": manifest.version, "on": settings.on, "yours": yours,
                 "problem": plugin.problem, "allowed": settings.allowed,
                 "permissions": manifest.permissions, "program": manifest.program,

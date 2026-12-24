@@ -51,6 +51,10 @@ pub trait Source: Send {
     fn retry(&self) -> Duration {
         defaults::LONGEST_RETRY
     }
+    /// How long one look may take before the page says that there is no answer.
+    fn patience(&self) -> Duration {
+        defaults::STALE_AFTER
+    }
     /// Something was just changed, so the next look must not reuse an earlier one.
     fn hurry(&mut self) {}
     /// Reads once. An error is one plain sentence for the person looking at the tile.
