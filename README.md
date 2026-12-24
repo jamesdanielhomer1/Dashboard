@@ -5,8 +5,8 @@ VPN. It is one program that runs on any Linux with systemd.
 
 It is in development. Today you can sign in with your Linux account, watch the server live
 and arrange the page your way. It shows processor, memory, storage, temperature, network and
-drives, with 24 hours of history. Only real readings are shown. What comes next is in
-[docs/PLAN.md](docs/PLAN.md).
+drives, with 24 hours of history, and your containers, services, timers, pools and logs. Only
+real readings are shown. What comes next is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 
@@ -56,11 +56,25 @@ The page follows the file within a few seconds, and your comments stay when you 
 After a mistake the last good version stays on screen, with the line to correct. `mainlib schema`
 prints a JSON Schema for text editors, and `mainlib check-dashboard FILE` checks a file.
 
+## Your services
+
+Containers with a web page appear in the tile Your services by themselves, and a click opens the
+page. Press `/` and type part of a name to do the same from the keyboard. To give a service a
+better name, or to add one that is not a container, edit `/etc/mainlib/services.yaml`; the examples
+in it explain how. A container can also say it itself, with the labels `mainlib.web` and
+`mainlib.about`.
+
+Everyone who may sign in sees which containers and services run. Logs follow the server's own
+rules: those of services need the group `systemd-journal`, and those of
+containers the group `docker`.
+
 ## How it is kept safe
 
 - The part that faces the network has no root rights. It cannot read passwords or use Docker.
 - A small root helper checks passwords with the server's own login rules. Only the web service
   can reach it, and it accepts a short fixed list of requests.
+- A separate watcher looks at Docker, storage pools and drives as root. It can only read, and
+  cannot reach the network.
 - Your own files are read and written by a process that runs as you, not by the web service. It
   ends when you sign out.
 - Five wrong passwords lock that name and address for 30 seconds, then longer each time.

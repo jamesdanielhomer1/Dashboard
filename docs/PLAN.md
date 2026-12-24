@@ -30,4 +30,5 @@ feature list does not mark for the first version.
 ## Risks
 - **The helper runs as root.** It has a fixed list of requests, checks every value, and needs a
   review by a person before the dashboard is opened to a network.
+- **The watcher runs as root too**, but only ever reads. It cannot reach the network.
 - **Linux versions differ.** `install/test` installs it on several of them for every change.

@@ -11,7 +11,7 @@ export function h(tag, props = {}, ...children) {
     if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
     else el.setAttribute(name, value === true ? "" : value);
   }
-  el.append(...children.flat().filter((child) => child !== null && child !== undefined));
+  el.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
   return el;
 }
 
@@ -31,6 +31,10 @@ const ICONS = {
   code: ["M8 7l-5 5 5 5M16 7l5 5-5 5"],
   brush: ["M14 4l6 6-8 8H6v-6z", "M4 20h16"],
   more: ["M5 11.500v1M12 11.500v1M19 11.500v1"],
+  search: ["M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13z", "M15.500 15.500 21 21"],
+  out: ["M8 16 18 6M10 6h8v8"],
+  pause: ["M8 5v14M16 5v14"],
+  play: ["M7 5l12 7-12 7z"],
   close: ["M6 6l12 12M18 6 6 18"],
 };
 

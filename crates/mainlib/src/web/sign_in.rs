@@ -117,7 +117,7 @@ async fn sign_in(
         from: address,
     };
     let _gate = app.signing_in.read().await;
-    let answer = app.helper.ask(&request).await;
+    let answer = app.ways.helper.ask(&request).await;
     drop(permit);
     let answer = match answer {
         Ok(Answer::Kept | Answer::Ended) => {

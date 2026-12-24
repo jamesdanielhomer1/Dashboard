@@ -2,7 +2,7 @@
 // outside it notices.
 
 import { h } from "../dom.js";
-import { METRICS } from "../settings.js";
+import { METRICS, SOURCES } from "../settings.js";
 import { TILES } from "./index.js";
 
 export const titleOf = (settings) => settings.title || TILES[settings.type]?.title(settings) || settings.type;
@@ -77,7 +77,7 @@ export function startTile(settings, page) {
     }
     const [name, source] = names.map((n) => [n, page.feed.source(n)]).find(([, s]) => s.state === "error" || s.state === "absent") ?? [];
     const words = source && (source.error ?? "this server no longer reports it");
-    return { problem: source ? `${METRICS[name].name}: ${words}` : "", old: page.stale() || Boolean(source) };
+    return { problem: source ? `${METRICS[name]?.name ?? SOURCES[name]}: ${words}` : "", old: page.stale() || Boolean(source) };
   }
 
   begin();

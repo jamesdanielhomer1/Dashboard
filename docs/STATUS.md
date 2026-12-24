@@ -14,9 +14,13 @@ storage, each from its own source. Number and chart tiles, 24 hours of history.
 folder. The page edits them by dragging, with forms, or as text. A session process that runs as
 the person reads and writes them.
 
+**Milestone 4, what runs on the server.** Containers, services, timers, pools and drives, each from
+its own source. Logs, line by line as they are written. Your services with links to their pages,
+from containers and from `services.yaml`. Search, which opens a service's page with Enter.
+
 ## Next
 
-Milestone 4: containers, services, storage health, logs, Your services, and search.
+Milestone 5: actions, sudo, terminal, commands and agent keys.
 
 ## How it was checked
 
@@ -26,14 +30,17 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
   cable, a stopped service, a mistake in the settings, and a tile made to crash.
 - Milestone 3 in a real browser: moving, splitting, resizing, tabs, undo, YAML with mistakes, a file
   changed elsewhere while editing, a stopped session process, only the keyboard, and phone width.
+- Milestone 4 with a real Docker: a container stopped elsewhere showed as stopped within 2 seconds,
+  and typing its name and Enter opened its page. Broken on purpose, one at a time: Docker, the
+  watcher, a service, `services.yaml`, and a log without the right to read it.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 
 ## Not checked
 
 - Temperature against `sensors`, and processor use against `top`.
-- ZFS on a real pool. A test covers the adding up.
+- Pools and drives on real hardware: ZFS, Btrfs, RAID and `smartctl`. Tests cover what they print.
 - A real server. Everything ran in containers.
-- A review of the root helper by a person. Do this before opening the dashboard to a network.
+- A review of the root helper and the watcher by a person. Do this before opening the dashboard to a network.
 
 ## Decisions
 
@@ -47,4 +54,13 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 - **yaml-edit changes single values, and our own code moves tiles**, because moving a tile together
   with its comments is more than the library does. Both are read again before saving, and
   refused if they do not say exactly what was asked for.
+- **No libraries for Docker and systemd.** The watcher speaks to Docker's socket itself, and
+  services come from `systemctl`, which every version of systemd answers the same way.
+- **The watcher is apart from the helper.** One checks passwords, the other looks at things every few
+  seconds, and neither needs the rights of the other.
+- **Container logs are only for people who can read them anyway**: root and the group docker. The
+  journal checks the person itself.
+- **A Docker that someone stopped is left alone.** Connecting to its socket would start it again.
+- **Certificates of services are not checked** when asking whether a page answers. Most home
+  servers make their own, and nothing secret is sent.
 - **SQLite stores minute averages only.** The last hour of full readings lives in memory.

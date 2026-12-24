@@ -13,6 +13,10 @@ web files and no web libraries.
 | `.../config.rs` | The settings file, and keeping the last good one |
 | `.../helper.rs`, `pam.rs` | The root helper: its fixed list of requests, and the password check |
 | `.../session.rs` | The session process: runs as the signed-in person and looks after their files |
+| `.../watch.rs`, `watch/` | The watcher: looks at Docker, pools and drives as root, and changes nothing |
+| `.../runs.rs`, `runs/` | What runs here: services and timers, web pages, and the list for Your services |
+| `.../logs.rs`, `web/logs.rs` | One line of a log, whatever wrote it; following a log for a page |
+| `.../command.rs` | Runs a program such as `systemctl`, without a shell and with a time limit |
 | `.../dashboards/layout.rs` | What a dashboard file may contain: every tile type and setting |
 | `.../dashboards/theme.rs` | The same for themes, and a person's own choices |
 | `.../dashboards/rewrite.rs` | Puts a changed layout into a file and keeps its comments |
@@ -31,6 +35,8 @@ web files and no web libraries.
 | `web/layout.js` | Moving, splitting and sizing tiles, as plain data; tested alone |
 | `web/grid.js` | Shows a layout, and lets tiles be dragged |
 | `web/editor.js`, `yaml.js` | Edit mode and its panel; the box for writing YAML |
+| `web/things.js`, `table.js` | Containers, services, pools and drives as the tiles share them; a table of them |
+| `web/search.js` | The search box |
 | `web/theme.js` | Light and dark, and themes |
 | `crates/mainlib/tests/` | The program run as systemd and the installer run it |
 | `install/` | Installer, systemd units, example settings, and `test/` to try it on other Linuxes |
@@ -55,7 +61,8 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
 - **One failure never breaks the rest.** Give anything that can hang or crash its own limit, and
   show its error where it belongs.
 - **The web service gets no extra rights.** What needs root is a new request in `helper.rs`,
-  which checks every value itself. Never pass it a command to run.
+  which checks every value itself. Never pass it a command to run. What only needs a look as root
+  goes in `watch.rs`, which never changes anything.
 - **A person's files are only touched by their session process**, never by the web service or as
   root. It reads YAML too, so a file that breaks the reader breaks nothing else.
 - **What a person wrote in a file stays.** Change only the lines that must change, and refuse
@@ -73,7 +80,8 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
 
 **Add a data source.** Copy `sources/load.rs`. Change the name, the metrics and `read()`. Add it to
 `all()` and its metrics to `METRICS` in `sources/mod.rs`. Give each metric a name, unit and limits
-in `web/settings.js`. If the hardware may be missing, return `Reading::Absent`.
+in `web/settings.js`. If the hardware may be missing, return `Reading::Absent`. A source that is a
+list has no metrics: copy `runs/services.rs`, and name it in `SOURCES` in `web/settings.js`.
 
 **Add a tile type.** Copy a folder in `web/tiles/`. Add it to `web/tiles/index.js` and to
 `crates/mainlib/src/assets.rs`. Add its name and settings to `TILE_TYPES` in

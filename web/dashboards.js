@@ -9,10 +9,14 @@ import { duration } from "./format.js";
 import { createGrid } from "./grid.js";
 import * as L from "./layout.js";
 import { connect, Feed } from "./live.js";
+import { entriesOf, openSearch } from "./search.js";
 import { ACTIVE_EVERY, FILES_EVERY } from "./settings.js";
 import { modeButton, openThemes, useTheme } from "./theme.js";
+import { KIND_NAMES, split } from "./things.js";
+import { startTile, titleOf } from "./tiles/frame.js";
 
 const KEYS = [
+  ["/ or Ctrl K", "Search. Enter opens the web page of a service"],
   ["1 to 9", "Open a dashboard"],
   ["E", "Start or finish editing"],
   ["Z", "Show one tile in full screen, or all again"],
@@ -48,19 +52,31 @@ export function showDashboards(root, server, ended) {
   const link = h("span", { role: "status" });
   const up = h("span");
   const pen = h("button", { class: "button", "aria-label": "Edit", onclick: () => edit() }, icon("pen"), h("span", {}, "Edit"));
+  const find = h("button", { class: "button square", "aria-label": "Search", title: "Search (/)", onclick: search }, icon("search"));
   const look = h("button", { class: "button square", "aria-label": "Look", title: "Look", onclick: themes }, icon("brush"));
   root.replaceChildren(
     h(
       "div",
       { class: "shell" },
-      h("header", { class: "top" }, nav, h("div", { class: "right" }, pen, look, modeButton(() => update()), accountButton(server, ended))),
+      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, pen, look, modeButton(() => update()), accountButton(server, ended))),
       bar,
       notices,
       h("div", { class: "middle" }, main, aside),
       h("footer", { class: "foot" }, h("span", {}, `${server.user}@${server.system.hostname}`), up, h("button", { onclick: showKeys }, "Keys"), link),
     ),
   );
-  const grid = createGrid(main, { feed, server, stale });
+  /** What the tiles share. Selecting a thing in one tile shows it in others. */
+  const page = {
+    feed,
+    server,
+    stale,
+    picked: null,
+    pick(of) {
+      page.picked = of;
+      grid.update();
+    },
+  };
+  const grid = createGrid(main, page);
   const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
 
   /* ----- the files ----- */
@@ -314,11 +330,42 @@ export function showDashboards(root, server, ended) {
     openThemes(list, (answer) => (answer ? take(answer) : refresh()));
   }
 
+  /* ----- search ----- */
+
+  function search() {
+    const commands = () => [
+      ...list.dashboards.map((d) => ({ name: d.name, about: "Dashboard", run: () => leaveFor(d.id) })),
+      ...(here && !unreachable && !editor ? [{ name: "Edit this dashboard", run: edit }] : []),
+      ...(unreachable ? [] : [{ name: "New dashboard", run: create }, { name: "Look and themes", run: themes }]),
+      { name: "Log of everything", about: "Log", run: () => openThing("all") },
+      { name: "Log of the kernel", about: "Log", run: () => openThing("kernel") },
+      { name: "Keys", about: "What each key does", run: showKeys },
+    ];
+    openSearch(() => entriesOf(feed, openThing, commands()));
+  }
+
+  /** One thing or one log in a window, for when no tile shows it. Tiles that follow the selection go along. */
+  function openThing(of) {
+    const [kind, name] = split(of);
+    if (name) page.pick(of);
+    const tiles = [
+      ...(name ? [startTile({ type: "detail", of }, page)] : []),
+      ...(kind === "pool" || kind === "drive" ? [] : [startTile({ type: "logs", source: of }, page)]),
+    ];
+    const { dialog } = openDialog(name ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), () => h("div", { class: "thing" }, tiles.map((tile) => tile.el)), { wide: true });
+    const timer = setInterval(() => tiles.forEach((tile) => tile.update()), 1000);
+    dialog.addEventListener("close", () => {
+      clearInterval(timer);
+      for (const tile of tiles) tile.stop();
+    });
+  }
+
   /* ----- editing ----- */
 
   function edit() {
     if (editor || !here || unreachable) return;
     editor = startEditor(here, {
+      feed,
       grid,
       bar,
       aside,
@@ -405,6 +452,13 @@ export function showDashboards(root, server, ended) {
   for (const sign of signs) addEventListener(sign, active, { passive: true });
 
   async function keys(event) {
+    const typing = event.target.matches?.("input, select, textarea");
+    const wantsSearch = event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey) && !event.altKey;
+    if ((wantsSearch || (event.key === "/" && !typing)) && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      search();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
     if (document.querySelector("dialog[open]") || event.target.matches?.("input, select, textarea")) {
       if (event.key === "Escape" && editor && !document.querySelector("dialog[open]")) editor.escape();

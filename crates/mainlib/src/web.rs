@@ -2,6 +2,7 @@
 
 mod dashboards;
 mod events;
+mod logs;
 mod sign_in;
 
 use std::{
@@ -47,13 +48,24 @@ const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src '
      img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; \
      base-uri 'none'; frame-ancestors 'none'";
 
+/// How the web service reaches the parts that may do what it may not.
+pub struct Ways {
+    pub helper: HelperClient,
+    pub files: SessionClient,
+    /// Where the watcher listens, for the logs of containers.
+    pub watcher: PathBuf,
+    /// Which groups a person is in.
+    pub groups_of: fn(&str) -> Vec<String>,
+}
+
 pub struct App {
     pub config: LiveConfig,
     pub sessions: Sessions,
     pub store: Store,
     pub hub: Arc<Hub>,
-    pub helper: HelperClient,
-    pub files: SessionClient,
+    pub ways: Ways,
+    /// Room for logs that are being followed.
+    pub logs: Arc<Semaphore>,
     /// People whose session process may be running.
     pub started: Mutex<BTreeSet<u32>>,
     /// Held for reading during a sign-in, so that a process it just started is not ended.
@@ -71,8 +83,7 @@ impl App {
         config: LiveConfig,
         store: Store,
         hub: Arc<Hub>,
-        socket: PathBuf,
-        files: SessionClient,
+        ways: Ways,
         system: System,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -80,8 +91,8 @@ impl App {
             sessions: Sessions::default(),
             store,
             hub,
-            helper: HelperClient { socket },
-            files,
+            ways,
+            logs: Arc::new(Semaphore::new(defaults::LOGS_AT_ONCE)),
             started: Mutex::default(),
             signing_in: RwLock::default(),
             system,
@@ -253,6 +264,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/log", get(log))
         .route("/api/events", any(events::connect))
+        .route("/api/logs", any(logs::connect))
         .merge(dashboards::router())
         .fallback(get(file))
         .layer(DefaultBodyLimit::max(defaults::MAX_REQUEST))
@@ -356,7 +368,7 @@ pub async fn share_settings(app: Arc<App>) {
         let config = app.config.current();
         let new = !told.as_ref().is_some_and(|old| Arc::ptr_eq(old, &config));
         if new && app.config.problem().is_none() {
-            match app.helper.ask(&helper::Request::KeepSettings {}).await {
+            match app.ways.helper.ask(&helper::Request::KeepSettings {}).await {
                 Ok(helper::Answer::Kept) => told = Some(config),
                 answer => {
                     eprintln!("the root helper did not keep the settings: {answer:?}");
@@ -383,7 +395,11 @@ pub async fn end_sessions(app: Arc<App>) {
             }
             let failed_before = std::mem::take(&mut failed);
             for uid in wanted {
-                let answer = app.helper.ask(&helper::Request::EndSession { uid }).await;
+                let answer = app
+                    .ways
+                    .helper
+                    .ask(&helper::Request::EndSession { uid })
+                    .await;
                 if answer == Ok(helper::Answer::Ended) {
                     match uid {
                         Some(uid) => app.started.lock().unwrap().remove(&uid),

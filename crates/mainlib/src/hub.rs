@@ -12,7 +12,7 @@ use std::{
 
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::{
     defaults, now,
@@ -64,6 +64,8 @@ pub struct Hub {
     slots: Vec<Mutex<Slot>>,
     lines: RwLock<VecDeque<Line>>,
     updates: broadcast::Sender<Line>,
+    /// Told when a list or the health of a source changed, so pages need not wait.
+    news: watch::Sender<()>,
 }
 
 /// Looks once, and turns a crash into an error.
@@ -98,6 +100,7 @@ impl Hub {
             slots,
             lines: RwLock::default(),
             updates: broadcast::channel(16).0,
+            news: watch::channel(()).0,
         });
         for (index, mut source) in sources.into_iter().enumerate() {
             let hub = hub.clone();
@@ -112,11 +115,15 @@ impl Hub {
                         let result = look(source.as_mut());
                         failures = if result.is_err() { failures + 1 } else { 0 };
                         let absent = result == Ok(Reading::Absent);
-                        hub.slots[index].lock().unwrap().store(result, now());
+                        if hub.slots[index].lock().unwrap().store(result, now()) {
+                            hub.news.send_replace(());
+                        }
                         thread::sleep(if absent {
-                            defaults::LONGEST_RETRY
+                            defaults::ABSENT_EVERY
+                        } else if failures > 0 {
+                            wait_after(failures).min(source.retry()).max(source.every())
                         } else {
-                            wait_after(failures)
+                            source.every()
                         });
                     }
                 })
@@ -158,6 +165,10 @@ impl Hub {
         self.updates.subscribe()
     }
 
+    pub fn news(&self) -> watch::Receiver<()> {
+        self.news.subscribe()
+    }
+
     /// Lines after `since`, oldest first.
     pub fn lines_after(&self, since: u64) -> Vec<Line> {
         let lines = self.lines.read().unwrap();
@@ -189,12 +200,16 @@ impl Hub {
 }
 
 impl Slot {
-    fn store(&mut self, result: Result<Reading, String>, at: u64) {
+    /// Keeps the answer. True if a list or the health is not what it was.
+    fn store(&mut self, result: Result<Reading, String>, at: u64) -> bool {
         self.answered = at;
+        let before = self.health.clone();
+        let mut changed = false;
         match result {
             Ok(Reading::Ready { values, details }) => {
                 self.health = Health::Ok;
                 self.values = values;
+                changed = self.details != details;
                 self.details = details;
             }
             // A counter that started again says nothing new.
@@ -205,6 +220,7 @@ impl Slot {
                 self.health = Health::Error { error };
             }
         }
+        changed || self.health != before
     }
 
     /// The state at `at`. A look that never comes back turns into an error.
@@ -364,6 +380,34 @@ mod tests {
         assert_eq!(lines.iter().map(|l| l.at).collect::<Vec<_>>(), [500]);
         hub.collect(700);
         assert_eq!(hub.lines_after(0).len(), 2);
+    }
+
+    #[test]
+    fn pages_hear_about_changes_and_only_those() {
+        let mut slot = slot(0, 0);
+        let list = |n: u64| {
+            Ok(Reading::Ready {
+                values: vec![],
+                details: n.into(),
+            })
+        };
+        assert!(slot.store(list(1), 1));
+        assert!(!slot.store(list(1), 2));
+        assert!(slot.store(list(2), 3));
+        assert!(slot.store(Err("broken".into()), 4));
+        assert_eq!(slot.details, 2, "the last list stays");
+        assert!(!slot.store(Err("broken".into()), 5));
+        assert!(slot.store(list(2), 6));
+
+        let hub = Hub::start(vec![]);
+        let mut news = hub.news();
+        assert!(!news.has_changed().unwrap());
+        hub.news.send_replace(());
+        assert!(news.has_changed().unwrap());
+        news.mark_unchanged();
+        let hub = Hub::start(vec![Box::new(Fake("a", &[], || Ok(Reading::Absent)))]);
+        let news = hub.news();
+        wait_for(|| news.has_changed().unwrap() || hub.states(0)["a"].health == Health::Absent);
     }
 
     #[test]

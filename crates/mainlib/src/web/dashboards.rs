@@ -109,7 +109,7 @@ impl From<Problem> for ApiError {
 }
 
 async fn ask(app: &App, session: &Session, request: Request) -> Answer {
-    let answer = app.files.ask(session.uid, &request).await;
+    let answer = app.ways.files.ask(session.uid, &request).await;
     let mut answer = answer.map_err(|error| {
         let words = "Your dashboards could not be reached.";
         let mut answer = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, words).hint(&error);

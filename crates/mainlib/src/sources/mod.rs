@@ -14,10 +14,12 @@ mod temperature;
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use serde_json::Value;
+
+use crate::defaults;
 
 /// Every metric that can be charted, by the name used in YAML, commands and the page.
 pub const METRICS: [&str; 9] = [
@@ -41,6 +43,14 @@ pub enum Reading {
 pub trait Source: Send {
     fn name(&self) -> &'static str;
     fn metrics(&self) -> &'static [&'static str];
+    /// Time between two looks.
+    fn every(&self) -> Duration {
+        defaults::READ_EVERY
+    }
+    /// The longest wait between two looks while it keeps failing.
+    fn retry(&self) -> Duration {
+        defaults::LONGEST_RETRY
+    }
     /// Reads once. An error is one plain sentence for the person looking at the tile.
     fn read(&mut self) -> Result<Reading, String>;
 }
@@ -98,7 +108,6 @@ impl Rates {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     /// Writes `text` to `path` under a test's own root folder.
     pub fn put(root: &Path, path: &str, text: &str) {

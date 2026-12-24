@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::yaml::{Data, Item, Key, Mistake};
-use crate::sources::METRICS;
+use crate::{logs::Log, sources::METRICS};
 
 /// What a setting accepts.
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -19,6 +19,10 @@ pub enum Accepts {
     Metrics,
     History,
     Condition,
+    /// `selected`, `all`, `kernel`, `container:NAME` or `service:NAME`.
+    Log,
+    /// One of `SHOW`.
+    Show,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -54,7 +58,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 5] = [
+pub const TILE_TYPES: [TileType; 14] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -88,6 +92,60 @@ pub const TILE_TYPES: [TileType; 5] = [
         settings: &[],
     },
     TileType {
+        name: "launcher",
+        label: "Your services",
+        about: "The services you use, with links to their web pages",
+        settings: &[],
+    },
+    TileType {
+        name: "containers",
+        label: "Containers",
+        about: "Docker containers with their state, processor and memory",
+        settings: &[],
+    },
+    TileType {
+        name: "services",
+        label: "Services",
+        about: "What systemd runs, and what failed",
+        settings: &[],
+    },
+    TileType {
+        name: "timers",
+        label: "Timers",
+        about: "Work that starts at set times",
+        settings: &[],
+    },
+    TileType {
+        name: "status",
+        label: "Status",
+        about: "One small box for each container or service",
+        settings: &[setting("show", Accepts::Show)],
+    },
+    TileType {
+        name: "pools",
+        label: "Pools",
+        about: "Health and space of ZFS, Btrfs and RAID",
+        settings: &[],
+    },
+    TileType {
+        name: "drives",
+        label: "Drives",
+        about: "Health, temperature and age of each drive",
+        settings: &[],
+    },
+    TileType {
+        name: "logs",
+        label: "Logs",
+        about: "Lines of a log as they are written",
+        settings: &[setting("source", Accepts::Log)],
+    },
+    TileType {
+        name: "detail",
+        label: "Details",
+        about: "Everything about what you selected in another tile",
+        settings: &[],
+    },
+    TileType {
         name: "audit",
         label: "Action log",
         about: "Who did what, and when",
@@ -102,6 +160,9 @@ pub const COMMON: [Setting; 2] = [
 
 /// The page knows how long each one is.
 pub const HISTORY: [&str; 5] = ["5 min", "15 min", "1 hour", "6 hours", "24 hours"];
+
+/// What a status tile can show.
+pub const SHOW: [&str; 2] = ["containers", "services"];
 
 pub const LISTS: [&str; 3] = ["columns", "rows", "tabs"];
 const MOST_METRICS: usize = 3;
@@ -281,6 +342,18 @@ fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
         Accepts::Metric => one_of(key, item, &METRICS),
         Accepts::History => one_of(key, item, &HISTORY),
         Accepts::Condition => condition(key, item),
+        Accepts::Show => one_of(key, item, &SHOW),
+        Accepts::Log => {
+            let source = text(key, item, 300)?;
+            if source != "selected" && Log::parse(&source).is_none() {
+                let words = format!(
+                    "{}: use selected, all, kernel, container:NAME or service:NAME",
+                    key.name
+                );
+                return Err(Mistake::new(item.line, words));
+            }
+            Ok(source.into())
+        }
         Accepts::Metrics => match &item.data {
             Data::List(list) if (1..=MOST_METRICS).contains(&list.len()) => list
                 .iter()
@@ -430,6 +503,10 @@ pub fn schema() -> Value {
         Accepts::Number => json!({ "type": "number" }),
         Accepts::Metric => json!({ "enum": METRICS }),
         Accepts::History => json!({ "enum": HISTORY }),
+        Accepts::Show => json!({ "enum": SHOW }),
+        Accepts::Log => json!({
+            "type": "string", "pattern": "^(selected|all|kernel|(container|service):.+)$",
+        }),
         Accepts::Metrics => json!({
             "type": "array", "items": { "enum": METRICS },
             "minItems": 1, "maxItems": MOST_METRICS,

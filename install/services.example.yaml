@@ -1,0 +1,28 @@
+# The services you use, for the "Your services" tile and for search. A change takes effect
+# within a few seconds. If you make a mistake here, the last good list stays in use and the
+# page says why.
+#
+# Containers with a web page are found by themselves, so this file can stay empty. Use it to
+# give them a better name, to add services that are not containers, or to add other addresses.
+#
+# Links use the name or address that you opened the dashboard with. If you reach it through an SSH
+# tunnel, write the whole address of a service here, such as http://server.example:8080.
+#
+# version: 1
+# services:
+#   - name: Photos                  # the name you search for
+#     about: Albums and backups     # one line under the name
+#     icon: Ph                      # one or two letters
+#     container: photo-server       # the container it runs in
+#     web: 8080                     # its port; 8080/albums also works
+#
+#   - name: File sync
+#     service: syncthing@alex       # a systemd service instead of a container
+#     web: 8384
+#
+#   - name: Router
+#     web: https://router.example   # only a web address
+#
+#   - name: Database
+#     container: photo-database
+#     hidden: true                  # leave this container out

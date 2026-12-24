@@ -75,6 +75,35 @@ has "$(get dashboards)" '"ok":true' "with the dashboards"
 call -b /tmp/cookie -o /dev/null -d '' "$AT/api/logout-all"; sleep 3
 ok "$(systemctl is-active "mainlib-session@$PAT.socket" "mainlib-session@$PAT.service" | sort -u)" inactive "it ends when they sign out"
 
+echo "- What runs on this server"
+# Waits until the page is told this, for at most 15 seconds
+told() { for _ in $(seq 15); do SEEN="$(get capabilities)"; [[ "$SEEN" == *"$1"* ]] && break; sleep 1; done; has "${SEEN:0:100000}" "$1" "$2" | cut -c1-300; [[ "$SEEN" == *"$1"* ]] || FAILED=1; }
+# The first seconds of a log, as the page gets it
+log_of() { timeout 4 curl -skN --http1.1 --noproxy '*' -b /tmp/cookie -H "Origin: $AT" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$AT/api/logs?of=$1" | tr -d '\0'; }
+sign_in pat right-pat >/dev/null
+ok "$(stat -c '%a %U' /run/mainlib-watch.sock)" "600 mainlib" "the watcher's socket is private"
+ok "$(setpriv --reuid pat --regid pat --clear-groups bash -c 'exec 3<>/run/mainlib-watch.sock' >/dev/null 2>&1; echo $?)" 1 "other users cannot reach the watcher"
+printf '[Unit]\nDescription=Fails on purpose\n[Service]\nExecStart=/bin/sh -c "echo a secret line; exit 7"\n' >/etc/systemd/system/broken.service
+systemctl daemon-reload; systemctl start broken; sleep 1
+told '"about":"Fails on purpose","boot":"static","memory":null,"name":"broken","pid":null,"restarts":0' "services are listed"
+told '"state":"failed","why":"it ended with error 7"' "with why one failed"
+told '"containers":{"details":null,"error":"Docker does not answer' "Docker that does not answer is an error of its own"
+has "$(log_of service:broken)" "systemd-journal" "someone without the right to it does not see the log"
+usermod -aG systemd-journal pat; call -b /tmp/cookie -o /dev/null -d '' "$AT/api/logout-all"; sleep 1; sign_in pat right-pat >/dev/null
+has "$(log_of service:broken)" "a secret line" "and someone with the right does"
+sleep 1; ok "$(pgrep -c journalctl)" 0 "nothing stays behind when the page closes"
+printf 'version: 1\nservices:\n  - {name: Itself, web: "https://127.0.0.1:8443"}\n' >/etc/mainlib/services.yaml
+told '"name":"Itself","of":null,"pages":[{"host":"127.0.0.1","local":false,"ms":' "a service in the file is found with its page"
+echo 'oops: 1' >>/etc/mainlib/services.yaml
+told '"problem":"' "a mistake in that file is told"
+has "$(get capabilities)" '"name":"Itself"' "and the last good list stays"
+systemctl stop mainlib-watch.socket 'mainlib-watch@*'
+told '"containers":{"details":null,"error":"the watcher did not answer' "without the watcher, only what needs it is missing"
+has "$(get capabilities)" '"name":"broken"' "and services are still there"
+systemctl start mainlib-watch.socket
+rm /run/docker.sock
+told '"containers":{"details":null,"metrics":[],"state":"absent"}' "it comes back, and says when there is no Docker"
+
 echo "- Failures stay where they happen"
 sign_in pat right-pat >/dev/null
 settings '$a oops: true'

@@ -26,6 +26,9 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/grid.js", JS, include_bytes!("../../../web/grid.js")),
     ("/layout.js", JS, include_bytes!("../../../web/layout.js")),
     ("/theme.js", JS, include_bytes!("../../../web/theme.js")),
+    ("/things.js", JS, include_bytes!("../../../web/things.js")),
+    ("/search.js", JS, include_bytes!("../../../web/search.js")),
+    ("/table.js", JS, include_bytes!("../../../web/table.js")),
     ("/yaml.js", JS, include_bytes!("../../../web/yaml.js")),
     (
         "/tiles/frame.js",
@@ -45,6 +48,56 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/tiles/index.js",
         JS,
         include_bytes!("../../../web/tiles/index.js"),
+    ),
+    (
+        "/tiles/containers/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/containers/tile.js"),
+    ),
+    (
+        "/tiles/detail/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/detail/tile.js"),
+    ),
+    (
+        "/tiles/drives/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/drives/tile.js"),
+    ),
+    (
+        "/tiles/launcher/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/launcher/tile.js"),
+    ),
+    (
+        "/tiles/logs/lines.js",
+        JS,
+        include_bytes!("../../../web/tiles/logs/lines.js"),
+    ),
+    (
+        "/tiles/logs/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/logs/tile.js"),
+    ),
+    (
+        "/tiles/pools/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/pools/tile.js"),
+    ),
+    (
+        "/tiles/services/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/services/tile.js"),
+    ),
+    (
+        "/tiles/status/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/status/tile.js"),
+    ),
+    (
+        "/tiles/timers/tile.js",
+        JS,
+        include_bytes!("../../../web/tiles/timers/tile.js"),
     ),
     (
         "/tiles/audit/tile.js",

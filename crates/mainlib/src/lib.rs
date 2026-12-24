@@ -2,17 +2,22 @@
 
 pub mod assets;
 pub mod cert;
+pub mod command;
 pub mod config;
 pub mod dashboards;
 pub mod defaults;
 pub mod helper;
 pub mod hub;
+pub mod logs;
 mod pam;
+pub mod people;
+pub mod runs;
 pub mod session;
 pub mod sessions;
 pub mod sources;
 pub mod store;
 pub mod system;
+pub mod watch;
 pub mod web;
 
 /// Milliseconds since 1970.

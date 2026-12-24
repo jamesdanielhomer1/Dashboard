@@ -15,5 +15,5 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -v "$PWD/target/dis
   -e CARGO_HOME=/cargo -e RUSTUP_HOME=/rustup -e HOME=/tmp -w /src mainlib-build \
   /cargo/bin/cargo build --release --locked --offline --target-dir /out
 cp target/dist/release/mainlib dist/
-cp install/install.sh install/config.example.yaml install/mainlib* dist/
+cp install/install.sh install/*.example.yaml install/mainlib* dist/
 echo "Built. Copy the dist folder to the server and run: sudo ./install.sh"

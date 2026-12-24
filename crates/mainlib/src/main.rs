@@ -13,19 +13,22 @@ use mainlib::{
     cert,
     config::{Config, LiveConfig},
     dashboards::{self, files::Kind},
-    defaults, helper,
+    defaults,
+    helper::{self, HelperClient},
     hub::Hub,
+    people, runs,
     session::{self, SessionClient},
     sources,
     store::Store,
-    system,
-    web::{self, App},
+    system, watch,
+    web::{self, App, Ways},
 };
 
 const HELP: &str = "Dashboard for one Linux server.
 
   mainlib web                 run the web service (systemd starts this)
   mainlib helper              answer one request as root (systemd starts this)
+  mainlib watch               look at containers and drives as root (systemd starts this)
   mainlib session             look after one person's dashboards (systemd starts this)
   mainlib check-config        say whether the settings file is right
   mainlib addresses           list the addresses in the settings file
@@ -37,7 +40,8 @@ const HELP: &str = "Dashboard for one Linux server.
   mainlib version
 
 Options, all with a default:
-  --config FILE  --data DIR  --tls DIR  --socket FILE  --sessions DIR";
+  --config FILE  --data DIR  --tls DIR  --socket FILE  --sessions DIR
+  --watcher FILE  --services FILE";
 
 struct Options {
     config: PathBuf,
@@ -45,6 +49,8 @@ struct Options {
     tls: PathBuf,
     socket: PathBuf,
     sessions: PathBuf,
+    watcher: PathBuf,
+    services: PathBuf,
     rest: Vec<String>,
 }
 
@@ -55,6 +61,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         tls: defaults::TLS_DIR.into(),
         socket: defaults::HELPER_SOCKET.into(),
         sessions: defaults::SESSION_FOLDER.into(),
+        watcher: defaults::WATCH_SOCKET.into(),
+        services: defaults::SERVICES_FILE.into(),
         rest: Vec::new(),
     };
     while let Some(arg) = args.next() {
@@ -64,6 +72,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--data" => options.data = Some(value()?.into()),
             "--tls" => options.tls = value()?.into(),
             "--socket" => options.socket = value()?.into(),
+            "--watcher" => options.watcher = value()?.into(),
+            "--services" => options.services = value()?.into(),
             "--sessions" => options.sessions = value()?.into(),
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             _ => options.rest.push(arg),
@@ -82,6 +92,7 @@ fn main() -> ExitCode {
             helper::run(&options.config, &data)
         }
         "session" => session::run(),
+        "watch" => watch::run(),
         "schema" => {
             println!("{:#}", dashboards::layout::schema());
             Ok(())
@@ -149,16 +160,24 @@ fn run_web(options: Options) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
+    let mut sources = sources::all(root);
+    sources.extend(runs::all(root, &options.watcher, &options.services));
     runtime
         .block_on(async {
             let listen = config.current().listen.clone();
             let app = App::new(
                 config,
                 Store::new(&data),
-                Hub::start(sources::all(root)),
-                options.socket,
-                SessionClient {
-                    folder: options.sessions,
+                Hub::start(sources),
+                Ways {
+                    helper: HelperClient {
+                        socket: options.socket,
+                    },
+                    files: SessionClient {
+                        folder: options.sessions,
+                    },
+                    watcher: options.watcher,
+                    groups_of: people::groups_of,
                 },
                 system::read(root),
             );

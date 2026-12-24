@@ -13,6 +13,15 @@ export const METRICS = {
   wr: { name: "Written", unit: "B/s" },
 };
 
+/** Sources that are lists instead of numbers. Tiles name them the way they name metrics. */
+export const SOURCES = {
+  launcher: "Your services",
+  containers: "Containers",
+  services: "Services",
+  pools: "Pools",
+  drives: "Drives",
+};
+
 const MINUTE = 60_000;
 
 /** Lengths of history a chart can show. */
@@ -36,5 +45,7 @@ export const LONGEST_WAIT = 10_000;
 /** How often the page tells the server that someone is using it. */
 export const ACTIVE_EVERY = MINUTE;
 export const LOG_EVERY = 15_000;
+/** A log tile keeps this many lines. */
+export const LINES_KEPT = 1000;
 /** How often the page looks for dashboards that were changed elsewhere. */
 export const FILES_EVERY = 3_000;

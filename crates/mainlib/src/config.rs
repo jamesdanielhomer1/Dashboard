@@ -37,15 +37,7 @@ fn session_minutes() -> u64 {
 impl Config {
     /// Reads and checks YAML text. The error is one plain sentence, with the line if known.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self = serde_saphyr::from_str(text).map_err(|error| {
-            let error = error.without_snippet();
-            let message = error.to_string();
-            let message = message.lines().next().unwrap_or_default();
-            match error.location() {
-                Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
-                _ => message.to_string(),
-            }
-        })?;
+        let config: Self = from_yaml(text)?;
         config.check()?;
         Ok(config)
     }
@@ -82,6 +74,19 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// Reads YAML text. The error is one plain sentence, with the line if known.
+pub fn from_yaml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
+    serde_saphyr::from_str(text).map_err(|error| {
+        let error = error.without_snippet();
+        let message = error.to_string();
+        let message = message.lines().next().unwrap_or_default();
+        match error.location() {
+            Some(at) if !message.contains("line ") => format!("Line {}: {message}", at.line()),
+            _ => message.to_string(),
+        }
+    })
 }
 
 /// Whether Linux refuses to open both. `0.0.0.0` is every IPv4 address, `[::]` every address.

@@ -4,9 +4,15 @@
 
 use std::{
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
-    os::{fd::AsFd, unix::net::UnixListener},
+    os::{
+        fd::AsFd,
+        unix::net::{UnixListener, UnixStream},
+    },
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
+    process::{Command, Stdio},
+    sync::Arc,
+    thread,
 };
 
 use nix::{
@@ -21,8 +27,10 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::{
+    command,
     dashboards::files::{self, Files, Kind, Problem},
     defaults,
+    logs::{self, Line, Log},
 };
 
 /// Everything a session process can be asked to do.
@@ -84,6 +92,10 @@ pub enum Request {
         #[serde(default)]
         text: Option<String>,
     },
+    /// Lines of the journal as this person may see them, until the connection closes.
+    Log {
+        log: Log,
+    },
 }
 
 /// Tells `null` apart from a setting that is not there.
@@ -112,6 +124,7 @@ fn handle(request: Request, files: &Files) -> Answer {
         Request::Arrange { text, name, layout } => files::arrange(text.as_deref(), &name, &layout),
         Request::Restyle { text, theme } => files::restyle(&text, &theme),
         Request::Tile { tile, text } => files::tile(tile, text.as_deref()),
+        Request::Log { .. } => Err(refused("a log is not a single answer")),
     }
 }
 
@@ -145,11 +158,18 @@ pub fn run() -> Result<(), String> {
 
 /// Answers requests until the listener fails, or gives up waiting.
 pub fn serve(listener: &UnixListener, files: &Files) -> io::Result<()> {
+    // One for each log that someone follows.
+    let following = Arc::new(());
     loop {
         // Requests are short and come from one person's pages, so they take turns.
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
-            Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                if Arc::strong_count(&following) > 1 {
+                    continue;
+                }
+                return Ok(());
+            }
             Err(error) => return Err(error),
         };
         let _ = stream.set_read_timeout(Some(defaults::SESSION_ANSWER_TIME));
@@ -159,13 +179,78 @@ pub fn serve(listener: &UnixListener, files: &Files) -> io::Result<()> {
         if reader.read_line(&mut line).is_err() {
             continue;
         }
+        if let Ok(Request::Log { log }) = serde_json::from_str(&line)
+            && !matches!(log, Log::Container(_))
+        {
+            let one = following.clone();
+            thread::spawn(move || {
+                follow(&log, &stream);
+                drop(one);
+            });
+            continue;
+        }
         let answer = serde_json::to_vec(&answer(&line, files)).unwrap_or_default();
         let _ = (&stream).write_all(&answer);
     }
 }
 
+/// Sends the lines of a log until the page is closed.
+fn follow(log: &Log, stream: &UnixStream) {
+    let args = log.journal().unwrap_or_default();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let one_service = matches!(log, Log::Service(_) | Log::Kernel);
+    relay(command::command("journalctl", &args), one_service, stream);
+}
+
+fn relay(mut journal: Command, one_service: bool, mut stream: &UnixStream) {
+    let say = |line: &Line| {
+        let mut text = serde_json::to_vec(line).unwrap_or_default();
+        text.push(b'\n');
+        // One write for each line, so lines from two threads never mix.
+        (&*stream).write_all(&text)
+    };
+    let started = journal
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match started {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = say(&Line::end(&format!("journalctl did not start: {error}")));
+            return;
+        }
+    };
+    let (lines, notes) = (child.stdout.take(), child.stderr.take());
+    let _ = stream.set_read_timeout(None);
+    thread::scope(|scope| {
+        let explained = scope.spawn(|| {
+            for line in BufReader::new(notes.unwrap()).lines().map_while(Result::ok) {
+                if let Some(note) = logs::journal_note(&line) {
+                    let _ = say(&Line::note(note));
+                }
+            }
+        });
+        scope.spawn(move || {
+            let mut lines = BufReader::new(lines.unwrap()).lines();
+            let sent = lines.by_ref().map_while(Result::ok).try_for_each(|line| {
+                logs::from_journal(&line, one_service).map_or(Ok(()), |line| say(&line))
+            });
+            // Either the page is gone or the journal ended, and then its reason comes first.
+            if sent.is_ok() {
+                let _ = explained.join();
+            }
+            drop(lines);
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        });
+        // The page never sends more, so this waits until it is gone.
+        let _ = stream.read(&mut [0]);
+        let _ = child.kill();
+    });
+    let _ = child.wait();
+}
+
 /// Where the session process of a person listens.
-fn socket(folder: &std::path::Path, uid: u32) -> PathBuf {
+pub fn socket(folder: &std::path::Path, uid: u32) -> PathBuf {
     folder.join(format!("{uid}.sock"))
 }
 
@@ -244,6 +329,49 @@ mod tests {
         // Any other failure is an error, so that it shows up in the journal
         let broken = UnixListener::from(OwnedFd::from(fs::File::open("/dev/null").unwrap()));
         assert!(serve(&broken, &Files::new(&dir)).is_err());
+    }
+
+    /// What a page gets from a journal that writes this, and a way to hang up.
+    fn relayed(script: &'static str) -> (BufReader<UnixStream>, thread::JoinHandle<()>) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let work = thread::spawn(move || {
+            relay(command::command("sh", &["-c", script]), true, &theirs);
+        });
+        ours.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        (BufReader::new(ours), work)
+    }
+
+    #[test]
+    fn a_log_is_passed_on_until_the_page_goes_away() {
+        let (mut page, work) = relayed(
+            r#"echo '{"MESSAGE":"hello","SYSLOG_IDENTIFIER":"x"}'; echo nonsense; exec sleep 600"#,
+        );
+        let mut line = String::new();
+        page.read_line(&mut line).unwrap();
+        let line: Line = serde_json::from_str(&line).unwrap();
+        assert_eq!((line.text.as_str(), line.from), ("hello", None));
+        // Without this the journal would run on, with nobody to read it.
+        drop(page);
+        let start = std::time::Instant::now();
+        work.join().unwrap();
+        assert!(start.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn a_log_that_ends_says_why() {
+        let (page, work) = relayed("echo 'disk error' >&2; exit 1");
+        let lines: Vec<_> = page.lines().map(Result::unwrap).collect();
+        work.join().unwrap();
+        assert_eq!(
+            lines,
+            [serde_json::to_string(&Line::note("disk error")).unwrap()]
+        );
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        relay(Command::new("/no/such/program"), true, &theirs);
+        drop(theirs);
+        let text = io::read_to_string(ours).unwrap();
+        assert!(text.contains("did not start"), "{text}");
     }
 
     #[test]
