@@ -69,6 +69,10 @@ It first says what the plugin does and which program it runs. `mainlib plugin he
 switch one off, choose who may use it, or remove it. [docs/PLUGINS.md](docs/PLUGINS.md) explains how
 to write one.
 
+**Agents** (`agent-tasks`) runs AI agents on this server that keep working when you close the page.
+It needs [Claude Code](https://code.claude.com/docs/en/setup) installed for each person who uses it,
+and an Anthropic API key or a model on your own network. Both are set on the page, under More.
+
 ## How it is kept safe
 
 - The part that faces the network has no root rights. It cannot read passwords or use Docker.

@@ -11,7 +11,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: mainlib
-          path: dist/mainlib
+          path: |
+            dist/mainlib
+            dist/plugins
   try:
     needs: build
     runs-on: ubuntu-latest
@@ -25,6 +27,6 @@ jobs:
         with:
           name: mainlib
           path: dist
-      - run: chmod +x dist/mainlib
+      - run: chmod +x dist/mainlib dist/plugins/*/mainlib-*
       - run: docker build -q --build-arg FROM=${{ matrix.from }} -t mainlib-test install/test
       - run: bash install/test/run.sh mainlib-test dist/mainlib
