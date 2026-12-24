@@ -5,14 +5,17 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Mutex, RwLock},
+    sync::{
+        Arc, Condvar, Mutex, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::{
     defaults, now,
@@ -64,6 +67,19 @@ pub struct Hub {
     slots: Vec<Mutex<Slot>>,
     lines: RwLock<VecDeque<Line>>,
     updates: broadcast::Sender<Line>,
+    /// Told when a list or the health of a source changed, so pages need not wait.
+    news: watch::Sender<()>,
+    /// One for each source.
+    hurry: Vec<Hurry>,
+}
+
+/// Ends the wait of a source early.
+#[derive(Default)]
+struct Hurry {
+    asked: Mutex<bool>,
+    wake: Condvar,
+    /// When the last look that came to an end began.
+    looked: AtomicU64,
 }
 
 /// Looks once, and turns a crash into an error.
@@ -94,10 +110,13 @@ impl Hub {
                 })
             })
             .collect();
+        let hurry = sources.iter().map(|_| Default::default()).collect();
         let hub = Arc::new(Self {
+            hurry,
             slots,
             lines: RwLock::default(),
             updates: broadcast::channel(16).0,
+            news: watch::channel(()).0,
         });
         for (index, mut source) in sources.into_iter().enumerate() {
             let hub = hub.clone();
@@ -108,16 +127,28 @@ impl Hub {
                 .spawn(move || {
                     let mut failures = 0;
                     loop {
-                        hub.slots[index].lock().unwrap().began = now();
+                        let began = now();
+                        hub.slots[index].lock().unwrap().began = began;
                         let result = look(source.as_mut());
                         failures = if result.is_err() { failures + 1 } else { 0 };
                         let absent = result == Ok(Reading::Absent);
-                        hub.slots[index].lock().unwrap().store(result, now());
-                        thread::sleep(if absent {
-                            defaults::LONGEST_RETRY
+                        if hub.slots[index].lock().unwrap().store(result, now()) {
+                            hub.news.send_replace(());
+                        }
+                        let wait = if absent {
+                            defaults::ABSENT_EVERY
+                        } else if failures > 0 {
+                            wait_after(failures).min(source.retry()).max(source.every())
                         } else {
-                            wait_after(failures)
-                        });
+                            source.every()
+                        };
+                        let hurry = &hub.hurry[index];
+                        hurry.looked.store(began, Ordering::Relaxed);
+                        let asked = hurry.asked.lock().unwrap();
+                        let waited = hurry.wake.wait_timeout_while(asked, wait, |asked| !*asked);
+                        if std::mem::take(&mut *waited.unwrap().0) {
+                            source.hurry();
+                        }
                     }
                 })
                 .expect("could not start a thread");
@@ -158,6 +189,34 @@ impl Hub {
         self.updates.subscribe()
     }
 
+    pub fn news(&self) -> watch::Receiver<()> {
+        self.news.subscribe()
+    }
+
+    /// Has a source look now, and waits until it did. False if that takes too long or fails.
+    pub async fn look_now(&self, name: &str) -> bool {
+        let Some(index) = self
+            .slots
+            .iter()
+            .position(|slot| slot.lock().unwrap().name == name)
+        else {
+            return false;
+        };
+        let asked = now();
+        let until = Instant::now() + defaults::STATE_TIME;
+        while Instant::now() < until {
+            let hurry = &self.hurry[index];
+            *hurry.asked.lock().unwrap() = true;
+            hurry.wake.notify_one();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            // A look that was under way may have seen things as they were before.
+            if hurry.looked.load(Ordering::Relaxed) >= asked {
+                return self.slots[index].lock().unwrap().health_at(now()) == Health::Ok;
+            }
+        }
+        false
+    }
+
     /// Lines after `since`, oldest first.
     pub fn lines_after(&self, since: u64) -> Vec<Line> {
         let lines = self.lines.read().unwrap();
@@ -189,12 +248,16 @@ impl Hub {
 }
 
 impl Slot {
-    fn store(&mut self, result: Result<Reading, String>, at: u64) {
+    /// Keeps the answer. True if a list or the health is not what it was.
+    fn store(&mut self, result: Result<Reading, String>, at: u64) -> bool {
         self.answered = at;
+        let before = self.health.clone();
+        let mut changed = false;
         match result {
             Ok(Reading::Ready { values, details }) => {
                 self.health = Health::Ok;
                 self.values = values;
+                changed = self.details != details;
                 self.details = details;
             }
             // A counter that started again says nothing new.
@@ -205,6 +268,7 @@ impl Slot {
                 self.health = Health::Error { error };
             }
         }
+        changed || self.health != before
     }
 
     /// The state at `at`. A look that never comes back turns into an error.
@@ -308,6 +372,49 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_look_that_is_asked_for_comes_at_once_and_is_hurried() {
+        struct Slow(u32, bool);
+        impl Source for Slow {
+            fn name(&self) -> &'static str {
+                "slow"
+            }
+            fn metrics(&self) -> &'static [&'static str] {
+                &[]
+            }
+            fn every(&self) -> Duration {
+                Duration::from_secs(3600)
+            }
+            fn retry(&self) -> Duration {
+                Duration::from_secs(3600)
+            }
+            fn hurry(&mut self) {
+                self.1 = true;
+            }
+            fn read(&mut self) -> Result<Reading, String> {
+                self.0 += 1;
+                let hurried = std::mem::take(&mut self.1);
+                match self.0 {
+                    3 => Err("gone".into()),
+                    looks => Ok(Reading::Ready {
+                        values: vec![],
+                        details: serde_json::json!({ "looks": looks, "hurried": hurried }),
+                    }),
+                }
+            }
+        }
+        let other = Fake("other", &[], || Ok(Reading::Absent));
+        let hub = Hub::start(vec![Box::new(other), Box::new(Slow(0, false))]);
+        let details = || hub.states(now())["slow"].details.clone();
+        wait_for(|| !details().is_null());
+        assert_eq!(details()["hurried"], false);
+        assert!(hub.look_now("slow").await);
+        let first = details()["looks"].as_u64().unwrap();
+        assert!(first >= 2 && details()["hurried"] == true);
+        assert!(!hub.look_now("slow").await, "the look failed");
+        assert!(!hub.look_now("nothing").await);
+    }
+
     fn slot(answered: u64, began: u64) -> Slot {
         Slot {
             name: "x",
@@ -364,6 +471,34 @@ mod tests {
         assert_eq!(lines.iter().map(|l| l.at).collect::<Vec<_>>(), [500]);
         hub.collect(700);
         assert_eq!(hub.lines_after(0).len(), 2);
+    }
+
+    #[test]
+    fn pages_hear_about_changes_and_only_those() {
+        let mut slot = slot(0, 0);
+        let list = |n: u64| {
+            Ok(Reading::Ready {
+                values: vec![],
+                details: n.into(),
+            })
+        };
+        assert!(slot.store(list(1), 1));
+        assert!(!slot.store(list(1), 2));
+        assert!(slot.store(list(2), 3));
+        assert!(slot.store(Err("broken".into()), 4));
+        assert_eq!(slot.details, 2, "the last list stays");
+        assert!(!slot.store(Err("broken".into()), 5));
+        assert!(slot.store(list(2), 6));
+
+        let hub = Hub::start(vec![]);
+        let mut news = hub.news();
+        assert!(!news.has_changed().unwrap());
+        hub.news.send_replace(());
+        assert!(news.has_changed().unwrap());
+        news.mark_unchanged();
+        let hub = Hub::start(vec![Box::new(Fake("a", &[], || Ok(Reading::Absent)))]);
+        let news = hub.news();
+        wait_for(|| news.has_changed().unwrap() || hub.states(0)["a"].health == Health::Absent);
     }
 
     #[test]

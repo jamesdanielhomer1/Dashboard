@@ -14,7 +14,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, App, COOKIE, address_of, header_text};
+use super::{ApiError, App, COOKIE, actions::Asker, address_of, header_text};
 use crate::{
     helper::{Answer, Request, uid_of},
     now,
@@ -35,13 +35,13 @@ fn person_at(address: IpAddr) -> String {
     }
 }
 
-fn locked(milliseconds: u64) -> ApiError {
+pub fn locked(milliseconds: u64) -> ApiError {
     ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Too many tries.")
         .hint("Wait until the lock ends, then try again.")
         .wait(milliseconds.div_ceil(1000))
 }
 
-fn busy() -> ApiError {
+pub fn busy() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "The server cannot check passwords right now.",
@@ -117,16 +117,16 @@ async fn sign_in(
         from: address,
     };
     let _gate = app.signing_in.read().await;
-    let answer = app.helper.ask(&request).await;
+    let answer = app.ways.helper.ask(&request).await;
     drop(permit);
     let answer = match answer {
-        Ok(Answer::Kept | Answer::Ended) => {
+        Ok(Answer::Kept | Answer::Ended | Answer::AgentIn { .. }) => {
             Err("the root helper answered something else".to_string())
         }
         other => other,
     };
     match answer {
-        Ok(Answer::Kept | Answer::Ended) => Err(busy()),
+        Ok(Answer::Kept | Answer::Ended | Answer::AgentIn { .. }) => Err(busy()),
         Err(error) => {
             eprintln!("sign in: {error}");
             // The helper may have started a session process all the same.
@@ -140,10 +140,11 @@ async fn sign_in(
         }
         Ok(Answer::Refused { reason }) => {
             finish(&format!("refused: {reason}")).await;
-            Err(
-                ApiError::new(StatusCode::UNAUTHORIZED, "Wrong name or password.")
-                    .hint("Only Linux users on the allowed list can sign in."),
-            )
+            // One answer for every reason, so nobody learns which names may sign in.
+            Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "Wrong name or password.",
+            ))
         }
         Ok(Answer::SignedIn { user, uid }) => {
             app.by_name.lock().unwrap().succeeded(&name_key);
@@ -169,7 +170,19 @@ fn with_cookie(token: &str, max_age: Option<u32>, body: Value) -> Response {
     ([(header::SET_COOKIE, cookie)], Json(body)).into_response()
 }
 
-/// Writes something that already happened to the action log.
+/// Writes something that anyone already did to the action log.
+pub async fn log_as(app: &App, asker: &Asker, action: &str, target: &str) {
+    let (via, address) = (asker.via(), &asker.address);
+    let line = app
+        .store
+        .log_start(&asker.user, &via, address, action, target)
+        .await;
+    if let Ok(id) = line {
+        let _ = app.store.log_finish(id, "ok").await;
+    }
+}
+
+/// The same for a person.
 pub async fn log_done(app: &App, user: &str, address: &IpAddr, action: &str, target: &str) {
     let address = address.to_string();
     if let Ok(id) = app

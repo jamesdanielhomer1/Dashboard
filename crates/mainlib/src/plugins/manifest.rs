@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::parse_yaml;
+use crate::config::from_yaml;
 
 /// What a plugin can ask for. Only what works is in this list.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -102,7 +102,7 @@ fn is_line(text: &str, longest: usize) -> bool {
 
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let manifest: Self = parse_yaml(text)?;
+        let manifest: Self = from_yaml(text)?;
         manifest.check()?;
         Ok(manifest)
     }
@@ -178,7 +178,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let settings: Self = parse_yaml(text)?;
+        let settings: Self = from_yaml(text)?;
         if settings.version != 1 {
             return Err(format!("version: {} is not known; use 1", settings.version));
         }

@@ -1,0 +1,16 @@
+# Does things as one person: actions and terminals. It has exactly the rights that they have over
+# SSH, so it is not locked down like the other parts: sudo and the shell would not work.
+[Unit]
+Description=Dashboard actions and terminals of user %i
+PartOf=mainlib.service
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/bin/mainlib act
+User=%i
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+TimeoutStopSec=5
+# A program that uses up the memory in a terminal does not take the dashboard with it.
+OOMPolicy=continue

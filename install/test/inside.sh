@@ -95,6 +95,79 @@ ok "$(systemctl is-active "$AGENTS.service")" inactive "switched off, its progra
 ok "$(get capabilities | grep -c '"ok":true')" 1 "and the dashboard goes on"
 mainlib plugin on agent-tasks >/dev/null; sleep 1
 
+echo "- What runs on this server"
+# Waits until the page is told this, for at most 15 seconds
+told() { for _ in $(seq 15); do SEEN="$(get capabilities)"; [[ "$SEEN" == *"$1"* ]] && break; sleep 1; done; has "${SEEN:0:100000}" "$1" "$2" | cut -c1-300; [[ "$SEEN" == *"$1"* ]] || FAILED=1; }
+# The first seconds of a log, as the page gets it
+log_of() { timeout 4 curl -skN --http1.1 --noproxy '*' -b /tmp/cookie -H "Origin: $AT" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$AT/api/logs?of=$1" | tr -d '\0'; }
+sign_in pat right-pat >/dev/null
+ok "$(stat -c '%a %U' /run/mainlib-watch.sock)" "600 mainlib" "the watcher's socket is private"
+ok "$(setpriv --reuid pat --regid pat --clear-groups bash -c 'exec 3<>/run/mainlib-watch.sock' >/dev/null 2>&1; echo $?)" 1 "other users cannot reach the watcher"
+printf '[Unit]\nDescription=Fails on purpose\n[Service]\nExecStart=/bin/sh -c "echo a secret line; exit 7"\n' >/etc/systemd/system/broken.service
+systemctl daemon-reload; systemctl start broken; sleep 1
+told '"about":"Fails on purpose","boot":"static","memory":null,"name":"broken","pid":null,"restarts":0' "services are listed"
+told '"state":"failed","why":"it ended with error 7"' "with why one failed"
+told '"containers":{"details":null,"error":"Docker does not answer' "Docker that does not answer is an error of its own"
+has "$(log_of service:broken)" "systemd-journal" "someone without the right to it does not see the log"
+usermod -aG systemd-journal pat; call -b /tmp/cookie -o /dev/null -d '' "$AT/api/logout-all"; sleep 1; sign_in pat right-pat >/dev/null
+has "$(log_of service:broken)" "a secret line" "and someone with the right does"
+sleep 1; ok "$(pgrep -c journalctl)" 0 "nothing stays behind when the page closes"
+printf 'version: 1\nservices:\n  - {name: Itself, web: "https://127.0.0.1:8443"}\n' >/etc/mainlib/services.yaml
+told '"name":"Itself","of":null,"pages":[{"host":"127.0.0.1","local":false,"ms":' "a service in the file is found with its page"
+echo 'oops: 1' >>/etc/mainlib/services.yaml
+told '"problem":"' "a mistake in that file is told"
+has "$(get capabilities)" '"name":"Itself"' "and the last good list stays"
+systemctl stop mainlib-watch.socket 'mainlib-watch@*'
+told '"containers":{"details":null,"error":"the watcher did not answer' "without the watcher, only what needs it is missing"
+has "$(get capabilities)" '"name":"broken"' "and services are still there"
+systemctl start mainlib-watch.socket
+rm /run/docker.sock
+told '"containers":{"details":null,"metrics":[],"state":"absent"}' "it comes back, and says when there is no Docker"
+
+echo "- Doing things"
+settings 's/^  - pat$/  - pat\n  - root/'
+printf '[Service]\nExecStartPre=/bin/sh -c "sleep 1; echo x >>/run/starts"\nExecStart=/bin/sleep 9999\n' >/etc/systemd/system/demo.service
+systemctl daemon-reload; systemctl start demo
+starts() { wc -l </run/starts | tr -d ' '; }
+act() { call -b /tmp/cookie -d "{\"id\":\"$1\",\"op\":\"service.restart\",\"target\":\"demo\",\"confirm\":true${2:+,\"password\":\"$2\"}}" "$AT/api/actions"; }
+sign_in pat right-pat >/dev/null; told '"name":"demo"' "a new service shows"
+if command -v sudo >/dev/null; then
+  # sudo tells who may use it only after the right password.
+  has "$(act by-hand-1)" '"needs":"password"' "someone without rights is asked for a password"
+  has "$(act by-hand-1 right-pat)" 'not in the sudoers file' "and then refused by sudo, with the reason"
+else
+  has "$(get 'actions?of=service:demo')" '"ready":"no"' "someone without rights gets no button"
+  has "$(act by-hand-1)" 'sudo is not on this server' "and is refused by the server, with the reason"
+fi
+ok "$(starts)" 1 "and nothing happened"
+ok "$(ps -o user= -p "$(systemctl show -p MainPID --value "mainlib-act@$PAT.service")" | tr -d ' ')" pat "their actions run as them"
+ok "$(setpriv --reuid kim --regid kim --clear-groups bash -c "exec 3<>/run/mainlib-session/$PAT-act.sock" >/dev/null 2>&1; echo $?)" 1 "other users cannot reach that process"
+sign_in root right-root >/dev/null
+act first-click >/tmp/one & act second-click >/tmp/two; wait $!
+ok "$(starts)" 2 "two clicks run one restart"
+has "$(cat /tmp/one /tmp/two)" 'demo is running.' "and it says how the service is now"
+has "$(cat /tmp/one /tmp/two)" 'just being restarted' "and that the other click was one too many"
+AGENT="$(mainlib agent add scout --user root | grep -o 'mainlib_[0-9a-f]*')"
+says() { MAINLIB_KEY="$AGENT" setpriv --reuid kim --regid kim --clear-groups mainlib run "$@" 2>&1; }
+has "$(says list services)" '"demo"' "an agent looks with its key"
+has "$(says 'do' service.restart demo 'why=a test')" '"state": "waiting"' "and asks before it does something"
+sleep 1; ok "$(starts)" 2 "which does nothing"
+REQUEST="$(says requests | grep -o '"r[0-9]*"' | tr -d '"')"
+has "$(call -b /tmp/cookie -d '{"allow":true}' "$AT/api/requests/$REQUEST")" 'demo is running.' "until a person allows it"
+ok "$(starts)" 3 "and then once"
+has "$(get log)" 'agent scout, allowed' "the action log names the agent"
+ok "$(as_web ls /etc/mainlib/agent-keys)" 2 "the web service cannot read the keys"
+mainlib agent remove scout >/dev/null
+ok "$(ls /etc/mainlib/agent-keys)" "" "removing an agent removes its key"
+shell_of() { timeout 3 curl -skN --http1.1 --noproxy '*' -b /tmp/cookie -H "Origin: $AT" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$AT/api/terminal?columns=80&rows=24" | tr -d '\0'; }
+sign_in pat right-pat >/dev/null
+SHELL_SAYS="$(shell_of)"
+has "$SHELL_SAYS" '$' "a terminal opens and shows the prompt"
+sleep 1; ok "$(ps -u pat -o tty= | grep -c pts)" 0 "its shell ends when the page closes"
+settings 's/^terminal: true/terminal: false/'
+has "$(shell_of)" 'switched off' "and it can be switched off"
+settings 's/^terminal: false/terminal: true/; /^  - root$/d'
+
 echo "- Failures stay where they happen"
 sign_in pat right-pat >/dev/null
 settings '$a oops: true'

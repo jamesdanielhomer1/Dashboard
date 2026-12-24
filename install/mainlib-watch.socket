@@ -1,0 +1,15 @@
+# Starts the watcher when the web service wants to look at containers, pools or drives.
+# Nobody else can connect.
+[Unit]
+Description=Dashboard watcher socket
+
+[Socket]
+ListenStream=/run/mainlib-watch.sock
+SocketUser=mainlib
+SocketGroup=mainlib
+SocketMode=0600
+Accept=yes
+MaxConnections=64
+
+[Install]
+WantedBy=sockets.target
