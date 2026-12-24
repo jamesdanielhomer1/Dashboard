@@ -510,13 +510,16 @@ pub mod tests {
         testing::temp_dir,
     };
 
-    /// A server on which every step works at once, and gives back its input.
+    /// A server on which every step works at once, and gives back its input. Only checks fail.
     struct Quick;
     impl Steps for Quick {
         fn missing(&self, card: &CardType) -> Option<String> {
             (card.name == "render").then(|| "needs Blender".into())
         }
         fn run(&self, call: &Call) -> Outcome {
+            if call.card.kind == "check" {
+                return Outcome::Failed("no answer".into());
+            }
             Outcome::Done(call.input.clone())
         }
         fn stop(&self, _: &str) {}

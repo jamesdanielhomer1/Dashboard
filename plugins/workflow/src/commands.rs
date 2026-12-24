@@ -196,7 +196,13 @@ pub fn run(
         _ => {}
     }
     // A name without quotes is still one name
-    if !matches!(name, "add" | "fix") && words.len() > 1 {
+    if let [_, second, ..] = &words[..] {
+        if matches!(name, "add" | "fix") {
+            return Err(No::new(
+                format!("{second} does not belong here"),
+                &format!("Send: {}", command.usage),
+            ));
+        }
         words = vec![words.join(" ")];
     }
     let mut input = Input {
@@ -965,6 +971,56 @@ mod tests {
         assert_eq!(named, [("a", "b=c"), ("name", "a \"b\"\nc"), ("x", "1")]);
         assert!(split("a \"b").is_err());
         assert_eq!(split("  ").unwrap().0.len(), 0);
+    }
+
+    #[test]
+    fn a_backslash_only_means_something_in_quotes() {
+        assert_eq!(split(r"a C:\temp").unwrap().0, ["a", r"C:\temp"]);
+    }
+
+    #[test]
+    fn moving_a_card_is_not_editing_it() {
+        let b = ready();
+        ok(&b, "tidy");
+        assert_eq!(ok(&b, "get Ask")["card"]["edited_by"], json!(null));
+        let group = |size: u64| {
+            format!(
+                "name: Look\ncards:\n  - {{id: g, type: group, name: G, at: [9, 9], size: [{size}, 300]}}\n"
+            )
+        };
+        send(&b, Who::Person, &format!("apply in=Look\n{}", group(400)));
+        ok(&b, &format!("apply\n{}", group(500)));
+        assert!(ok(&b, "yaml")["yaml"].as_str().unwrap().contains("500"));
+        assert_eq!(ok(&b, "get G")["card"]["edited_by"], json!(null));
+    }
+
+    #[test]
+    fn several_controls_and_words_are_kept_apart() {
+        let b = ready();
+        let set = ok(&b, "set Ask controls=\"Time limit, Keep a record\"");
+        assert_eq!(
+            set["card"]["controls"],
+            json!(["Time limit", "Keep a record"])
+        );
+        assert!(no(&b, "add ask twice").contains("Twice"));
+    }
+
+    #[test]
+    fn a_failed_step_says_why() {
+        let b = ready();
+        ok(&b, "add check name=Look address=\"http://localhost\"");
+        let run = send(&b, Who::Person, "run in=Look")["run"].clone();
+        b.wait(&run, "needs_you");
+        let mut status = json!(null);
+        for _ in 0..400 {
+            status = ok(&b, "status");
+            if status["running"] == json!([]) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(status["failed"], json!({ "look": "no answer" }));
+        assert_eq!(status["running"], json!([]));
     }
 
     #[test]

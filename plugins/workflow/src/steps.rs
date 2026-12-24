@@ -755,6 +755,7 @@ mod tests {
     #[test]
     fn what_does_not_work_yet_says_so() {
         let mut server = Server::new(&temp_dir());
+        server.agents = "/no/such/program".into();
         let missing = |server: &Server, name: &str| server.missing(card_type(name).unwrap());
         for name in ["render", "hook", "chat", "embed", "plan"] {
             assert!(missing(&server, name).is_some(), "{name}");

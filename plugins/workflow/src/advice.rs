@@ -318,10 +318,6 @@ fn add_pair(workflow: &mut Workflow, beside: &str, kind: &str, side: i64) -> [St
         .and_then(|card| card.at)
         .unwrap_or_default();
     let mut step = new_card(workflow, kind);
-    let runs_on = workflow.card(beside).map(|card| card.runs_on.clone());
-    if step.is(Kind::System) && kind != "snapshot" && kind != "test" {
-        step.runs_on = runs_on.unwrap_or_default();
-    }
     let want = Area {
         x: place[0] + side,
         y: place[1] - 440,
@@ -514,6 +510,40 @@ mod tests {
                 .good
                 .contains(&"AI steps use your own reference data")
         );
+    }
+
+    #[test]
+    fn the_first_of_the_longest_rows_is_shown() {
+        let made = flow("a:plan>b b:plan>c c:plan d:plan>e e:plan>f f:plan");
+        assert_eq!(fixes(&made), ["chain:c", "budget"]);
+        let split = flow("a:plan>b b:plan>c h:ask>c c:plan");
+        assert_eq!(fixes(&split), ["budget"], "a person is in between");
+    }
+
+    #[test]
+    fn good_things_are_only_listed_when_they_are_there() {
+        let mut made = flow("n:notify>h h:approve>u u:command");
+        assert_eq!(
+            look(&made).good,
+            ["A person approves every change to the server"],
+            "a card at the start tells nobody about a result"
+        );
+        made.cards.retain(|card| card.id != "h");
+        assert!(look(&made).good.is_empty());
+    }
+
+    #[test]
+    fn new_cards_go_beside_the_old_one() {
+        let mut made = flow("u:update");
+        made.cards[0].at = Some([1000, 2000]);
+        after_fix(&mut made, "appr:u");
+        let step = made.card("approve-the-change").unwrap();
+        assert_eq!(step.at, Some([940, 1560]));
+        assert_eq!(step.description, "Waits until a person says yes or no");
+        let data = made.card("decision").unwrap();
+        assert_eq!(data.at, Some([1030, 1740]));
+        assert_eq!(new_card(&made, "group").description, "");
+        assert_eq!(new_card(&made, "note").id, "note");
     }
 
     #[test]
