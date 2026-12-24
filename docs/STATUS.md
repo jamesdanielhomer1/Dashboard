@@ -63,14 +63,14 @@ The first version is complete. What comes after it is under "Not in this plan" i
   alert when it stops.
 - Both plugins installed on a virtual Ubuntu 24.04 with its own kernel: system services and a
   person's own, their logs and alerts, a ZFS snapshot, a schedule, and a power cut during a run.
-- Workflow's AI steps through the Agents plugin and Claude's own program with a small local model
-  (Qwen2.5 1.5B in llama.cpp): a summary, and a step that wrote a file.
 - The Blender plugin with the real Blender 5.3.1 and its locked-away service, in containers with
   Ubuntu 22.04, 24.04 and 26.04, AlmaLinux 9 and Fedora 43: a new project, a render, and a script
   that tried to reach the home folder, the network, other programs and root, and could not.
 - The same on Ubuntu 24.04 in a real browser: editing, scripts, animation, undo, 3,000 objects, both
   themes, phone width, and a workflow that renders. Also the program killed during a render, a script
   without an end, too little memory, a crash of Blender and a broken file.
+- Workflow's AI steps through the Agents plugin and Claude's own program with a small local model
+  (Qwen2.5 1.5B in llama.cpp): a summary, and a step that wrote a file.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 - Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
   tile, and only the keyboard.
@@ -83,9 +83,9 @@ The first version is complete. What comes after it is under "Not in this plan" i
 
 ## Not checked
 
-- An agent with one of Claude's models. That needs a key.
 - Blender on a graphics card, `mainlib-blender get` against the real download site, and any Blender
   other than 5.3.1. The oldest it accepts is 4.2.
+- An agent with one of Claude's models. That needs a key.
 - Temperature against `sensors`, and processor use against `top`.
 - Pools and drives on real hardware: ZFS, Btrfs, RAID and `smartctl`. Tests cover what they print.
 - A program inside a container that ignores Ctrl+C and Ctrl+D, such as an editor, keeps running there when
