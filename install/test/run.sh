@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tries the installer in a container of another Linux version.
 # Usage: bash install/test/run.sh IMAGE PROGRAM
+# The folder "plugins" beside PROGRAM is tried too, as install/build.sh leaves it.
 # IMAGE must start systemd and have curl; Dockerfile here makes one from Debian or Ubuntu.
 set -euo pipefail
 IMAGE="${1:?say which image}"
@@ -19,4 +20,5 @@ done
 # The install folder with the program in it, the way it is unpacked on a server
 docker exec "$ID" sh -c 'cp -r /dashboard /opt/dashboard'
 docker cp -q "$PROGRAM" "$ID:/opt/dashboard/mainlib"
+docker cp -q "$(dirname "$PROGRAM")/plugins" "$ID:/opt/dashboard/plugins"
 docker exec "$ID" bash /opt/dashboard/test/inside.sh

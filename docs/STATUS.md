@@ -14,6 +14,13 @@ storage, each from its own source. Number and chart tiles, 24 hours of history.
 folder. The page edits them by dragging, with forms, or as text. A session process that runs as
 the person reads and writes them.
 
+**Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
+dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
+
+**Agents, the first plugin.** Agents that keep working when the page is closed: a plan, questions
+and permissions, a queue, a branch for each agent, past chats, Claude's models and local ones. It
+is in `plugins/agent-tasks/`.
+
 **The Workflow plugin.** Workflows as YAML files, a canvas to edit them, and a program that runs them
 with approvals, limits, schedules and alerts. Its README lists what is not there yet.
 
@@ -23,7 +30,7 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 
 ## How it was checked
 
-- `install/test/run.sh` passes on Ubuntu 24.04, Red Hat 9 and Arch. The pull request also runs it
+- `install/test/run.sh` passes on Ubuntu 24.04, also with a plugin, and before that on Red Hat 9 and Arch. The pull request also runs it
   on Debian 13, Fedora 45 and AlmaLinux 9.
 - In a real browser: sign-in, both themes, all history lengths, phone width, a pulled network
   cable, a stopped service, a mistake in the settings, and a tile made to crash.
@@ -34,9 +41,15 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 - Workflow steps on a real Docker container: logs, tests, restart, health check, update, and an
   alert when it stops.
 - Memory matched `free`, and storage matches `df` (a test compares it).
+- Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
+  tile, and only the keyboard.
+- Agents with Claude's own program (2.1.358) against a stand-in for the model: from a task to a
+  merged branch, questions, a permission left open for five minutes, stopping, the queue, and a
+  restart in the middle of work. In light, dark and phone width.
 
 ## Not checked
 
+- An agent with a real model, from Claude or a local one. That needs a key, or a model server.
 - Workflow steps against real system services or ZFS, only against stand-ins. AI steps ran through
   the real Agents program, but with a stand-in for Claude's program.
 - Temperature against `sensors`, and processor use against `top`.
@@ -46,6 +59,15 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 
 ## Decisions
 
+- **A plugin is added in a terminal with sudo**, not on the page, because it installs a program.
+- **One agents program for each person**, running as them. It starts Claude's own program once
+  for each message, which is how Anthropic documents using it from other languages.
+- **The API key goes to Claude's program through a file**, not its environment, where every
+  command that an agent runs could read it.
+- **A permission waits in the run for ten minutes.** After that the run ends, and the answer
+  starts a new one. So an answer can also come days later.
+- **An agent goes on by itself after a restart**, but not twice within ten minutes.
+- **An agent cannot use the page's commands from outside yet.** Keys for agents are milestone 5.
 - **aws-lc-rs for encryption**, because the older choice, ring, is no longer recommended by
   rustls and has no post-quantum key exchange.
 - **Ports below 1024 are refused.** Opening them would need an extra right for the web service.
