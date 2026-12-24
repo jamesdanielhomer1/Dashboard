@@ -34,6 +34,9 @@ if want '"job":"try"'; then
   fi
   if want eevee; then exit 1; fi
   say '{"report":"version","version":"5.3.1"}'
+  if [ -e "$HOME/bad-driver" ] && ! want '"CUDA"'; then
+    say '{"report":"trying","what":"CUDA"}'; kill -SEGV $$
+  fi
   say '{"report":"works","what":"cpu","name":"Processor"}'
   exit 0
 fi
@@ -904,4 +907,18 @@ fn old_jobs_leave_the_list_and_pictures_only_when_asked() {
     assert!(!folder.exists());
     whole.ask(json!({ "do": "remove", "id": other["id"] }));
     assert!(Path::new(other["folder"].as_str().unwrap()).exists());
+}
+
+#[test]
+fn a_graphics_driver_that_crashes_blender_is_left_out() {
+    let whole = Whole::not_started();
+    fs::write(whole.dir.join("projects/.home/bad-driver"), "").unwrap();
+    whole.studio.start();
+    whole.until("Blender is tried out", || {
+        whole.all()["ability"]["known"] == true
+    });
+    let ability = &whole.all()["ability"];
+    assert_eq!(ability["problem"], Value::Null, "{ability}");
+    assert_eq!(ability["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(whole.do_it(render(1, 1))["status"], "done");
 }
