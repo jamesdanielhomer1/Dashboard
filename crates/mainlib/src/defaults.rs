@@ -116,3 +116,15 @@ pub const HISTORY_KEPT_MS: u64 = 24 * 3_600_000;
 pub const LOG_KEPT_MS: u64 = 365 * 24 * 3_600_000;
 pub const STORE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const STORE_RETRY_MS: u64 = 30_000;
+
+/// Settings of each plugin, its files, and the sockets of its program.
+pub const PLUGIN_SETTINGS: &str = "/etc/mainlib/plugins";
+pub const PLUGIN_FILES: &str = "/usr/local/lib/mainlib/plugins";
+pub const PLUGIN_PROGRAMS: &str = "/usr/local/bin";
+pub const PLUGIN_SOCKETS: &str = "/run/mainlib-plugin";
+pub const UNITS: &str = "/etc/systemd/system";
+/// Longest time the program of a plugin may take for one answer.
+pub const PLUGIN_ANSWER_TIME: Duration = Duration::from_secs(20);
+pub const PLUGIN_ANSWER_SIZE: u64 = 8 * 1024 * 1024;
+/// Open pages with live events of one plugin, for one person.
+pub const PLUGIN_PAGES: usize = 16;

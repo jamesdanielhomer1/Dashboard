@@ -75,6 +75,26 @@ has "$(get dashboards)" '"ok":true' "with the dashboards"
 call -b /tmp/cookie -o /dev/null -d '' "$AT/api/logout-all"; sleep 3
 ok "$(systemctl is-active "mainlib-session@$PAT.socket" "mainlib-session@$PAT.service" | sort -u)" inactive "it ends when they sign out"
 
+echo "- Plugins"
+sign_in pat right-pat >/dev/null
+AGENTS="mainlib-plugin-agent-tasks@$PAT"
+ask() { call -b /tmp/cookie -d "{\"request\":$1}" "$AT/api/plugins/agent-tasks/ask"; }
+ok "$(get plugins | grep -c agent-tasks)" 0 "none at first"
+mainlib plugin add plugins/agent-tasks --for pat --yes >/tmp/out 2>&1; ok $? 0 "one is added"
+sleep 2
+has "$(get plugins)" '"id":"agent-tasks"' "and the page knows it, without a restart"
+has "$(ask '{"get":"everything"}')" '"agents":[]' "its program answers"
+ok "$(ps -o user= -p "$(systemctl show -p MainPID --value "$AGENTS.service")" | tr -d ' ')" pat "and runs as the person"
+has "$(call -b /tmp/cookie -d '{"tile":"state","settings":{}}' "$AT/api/plugins/agent-tasks/tile")" '"ok":true' "a tile of it is filled"
+has "$(ask '{"do":"start","text":"Hello","folder":"/home/pat"}')" 'API key' "it says what is missing before an agent can start"
+has "$(get log)" 'Agents: start' "and what was asked is in the action log"
+systemctl kill -s SIGKILL "$AGENTS.service"; sleep 2
+has "$(ask '{"get":"everything"}')" '"ok":true' "after a crash it starts again"
+mainlib plugin off agent-tasks >/dev/null; sleep 1
+ok "$(systemctl is-active "$AGENTS.service")" inactive "switched off, its program stops"
+ok "$(get capabilities | grep -c '"ok":true')" 1 "and the dashboard goes on"
+mainlib plugin on agent-tasks >/dev/null; sleep 1
+
 echo "- What runs on this server"
 # Waits until the page is told this, for at most 15 seconds
 told() { for _ in $(seq 15); do SEEN="$(get capabilities)"; [[ "$SEEN" == *"$1"* ]] && break; sleep 1; done; has "${SEEN:0:100000}" "$1" "$2" | cut -c1-300; [[ "$SEEN" == *"$1"* ]] || FAILED=1; }
@@ -185,6 +205,7 @@ bash install.sh --remove >/dev/null; ok "$(systemctl is-active mainlib)" inactiv
 ok "$(ls /etc/mainlib/config.yaml)" /etc/mainlib/config.yaml "and keeps the settings"
 bash install.sh --remove --purge >/dev/null; ok "$(ls -d /etc/mainlib /var/lib/mainlib* 2>/dev/null)" "" "or takes everything"
 ok "$(ls "$MINE")" "$MINE" "except people's own dashboards"
+ok "$(ls /usr/local/bin/mainlib-agents /usr/local/lib/mainlib 2>/dev/null)" "" "the plugins go too"
 ok "$(systemctl list-units --all --plain --no-legend 'mainlib*' | wc -l)" 0 "and nothing keeps running"
 
 if [ "$FAILED" = 1 ]; then journalctl -u 'mainlib*' -n 40 --no-pager; fi

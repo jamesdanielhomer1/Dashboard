@@ -23,13 +23,20 @@ and restart or shut down the server, through sudo where the person's own rights 
 terminal. Commands for people and agents, agent keys, requests with Allow and Decline, and Undo for
 what agents change on dashboards.
 
+**Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
+dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
+
+**Agents, the first plugin.** Agents that keep working when the page is closed: a plan, questions
+and permissions, a queue, a branch for each agent, past chats, Claude's models and local ones. It
+is in `plugins/agent-tasks/`.
+
 ## Next
 
 The first version is complete. What comes after it is under "Not in this plan" in `PLAN.md`.
 
 ## How it was checked
 
-- `install/test/run.sh` passes on Ubuntu 24.04 and 26.04, Red Hat 9 and Arch. The pull request also runs it
+- `install/test/run.sh` passes on Ubuntu 24.04 and 26.04 (24.04 also with a plugin), Red Hat 9 and Arch. The pull request also runs it
   on Debian 13, Fedora 45 and AlmaLinux 9.
 - In a real browser: sign-in, both themes, all history lengths, phone width, a pulled network
   cable, a stopped service, a mistake in the settings, and a tile made to crash.
@@ -45,8 +52,18 @@ The first version is complete. What comes after it is under "Not in this plan" i
   Ubuntu 26.04, which has another program for sudo.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 
+- Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
+  tile, and only the keyboard.
+- Agents with Claude's own program (2.1.358) against a stand-in for the model: from a task to a
+  merged branch, questions, a permission left open for five minutes, stopping, the queue, and a
+  restart in the middle of work. In light, dark and phone width.
+- An agent with a real local model (Qwen3 4B in llama.cpp, without a graphics card): it read a file
+  and wrote another in its own copy, very slowly. It made no plan and did not end by itself, so
+  use a larger model. Qwen2.5 1.5B was turned down, because it could not use a tool.
+
 ## Not checked
 
+- An agent with one of Claude's models. That needs a key.
 - Temperature against `sensors`, and processor use against `top`.
 - Pools and drives on real hardware: ZFS, Btrfs, RAID and `smartctl`. Tests cover what they print.
 - A program inside a container that ignores Ctrl+C and Ctrl+D, such as an editor, keeps running there when
@@ -56,6 +73,15 @@ The first version is complete. What comes after it is under "Not in this plan" i
 
 ## Decisions
 
+- **A plugin is added in a terminal with sudo**, not on the page, because it installs a program.
+- **One agents program for each person**, running as them. It starts Claude's own program once
+  for each message, which is how Anthropic documents using it from other languages.
+- **The API key goes to Claude's program through a file**, not its environment, where every
+  command that an agent runs could read it.
+- **A permission waits in the run for ten minutes.** After that the run ends, and the answer
+  starts a new one. So an answer can also come days later.
+- **An agent goes on by itself after a restart**, but not twice within ten minutes.
+- **An agent key does not reach plugins yet.** Such an agent can use the dashboard, but not the page Agents.
 - **aws-lc-rs for encryption**, because the older choice, ring, is no longer recommended by
   rustls and has no post-quantum key exchange.
 - **Ports below 1024 are refused.** Opening them would need an extra right for the web service.

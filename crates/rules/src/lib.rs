@@ -37,6 +37,25 @@ pub fn may_see_log_of(viewer: &str, owner: &str) -> bool {
     viewer == "root" || viewer == owner
 }
 
+/// Longest id of a plugin. It becomes part of file and unit names.
+pub const MAX_PLUGIN_ID: usize = 32;
+
+/// Whether `id` can name a plugin or one of its tiles: small letters, digits and dashes.
+pub fn is_plugin_id(id: &str) -> bool {
+    id.len() <= MAX_PLUGIN_ID
+        && id.starts_with(|c: char| c.is_ascii_lowercase())
+        && !id.ends_with('-')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Whether `user` may use a plugin. It must be on, and only the listed people get in.
+/// Root has no way round the list, because a plugin's program runs as the person.
+pub fn may_use_plugin(on: bool, people: &[String], user: &str) -> bool {
+    on && may_sign_in(people, user)
+}
+
 /// Whether someone in these groups may read what containers write, which can be private.
 /// These are the people who can ask Docker for it on the server itself.
 pub fn may_read_container_logs(user: &str, groups: &[String]) -> bool {
@@ -111,5 +130,38 @@ mod tests {
         assert!(!may_see_log_of("alex", "sam"));
         assert!(!may_see_log_of("alex", "root"));
         assert!(may_see_log_of("root", "sam"));
+    }
+
+    #[test]
+    fn plugin_ids_are_safe_in_file_names() {
+        for good in ["a", "agent-tasks", "x2", &"a".repeat(32)] {
+            assert!(is_plugin_id(good), "{good}");
+        }
+        for bad in [
+            "",
+            "-a",
+            "a-",
+            "2x",
+            "A",
+            "a/b",
+            "..",
+            "a.b",
+            "a b",
+            "a@1",
+            "ä",
+            &"a".repeat(33),
+        ] {
+            assert!(!is_plugin_id(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_plugin_is_for_the_listed_people_while_it_is_on() {
+        let people = list(&["alex"]);
+        assert!(may_use_plugin(true, &people, "alex"));
+        assert!(!may_use_plugin(false, &people, "alex"));
+        assert!(!may_use_plugin(true, &people, "sam"));
+        assert!(!may_use_plugin(true, &people, "root"));
+        assert!(!may_use_plugin(true, &[], "alex"));
     }
 }

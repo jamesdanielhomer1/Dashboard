@@ -14,6 +14,7 @@ pub mod hub;
 pub mod logs;
 mod pam;
 pub mod people;
+pub mod plugins;
 pub mod runs;
 pub mod session;
 pub mod sessions;

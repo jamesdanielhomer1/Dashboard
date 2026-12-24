@@ -2,7 +2,7 @@
 
 ## Recommendation
 One Rust program with plain web files built in, for any Linux server with systemd. It is complete
-by itself. Workflow, Agents and Blender are plugins that come later.
+by itself. Workflow, Agents and Blender are plugins.
 
 ## Milestones
 Each one can be used by itself, and its check passes before the next one starts.
@@ -23,8 +23,15 @@ Each one can be used by itself, and its check passes before the next one starts.
    *Check:* two clicks run one restart. A user or agent without rights is refused by the server.
    An agent's request does nothing until a person allows it.
 
+## Plugins
+- **The plugin system.** Tabs and tiles that the dashboard does not depend on.
+  *Check:* a plugin that crashes, hangs or is removed leaves the dashboard working.
+- **Agents.** *Check:* an agent keeps working with the page closed and through a restart. It asks
+  before it runs a program, and nothing is merged until a person does it.
+- **Workflow.** Built after Agents, because its AI steps use the same program.
+
 ## Not in this plan
-The plugin system, Live Tiles, Agents, Workflow, Blender, the Updates screen, and everything the
+Live Tiles, Blender, the Updates screen, and everything the
 feature list does not mark for the first version.
 
 ## Risks

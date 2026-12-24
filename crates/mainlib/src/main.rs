@@ -18,7 +18,12 @@ use mainlib::{
     defaults,
     helper::{self, HelperClient},
     hub::Hub,
-    people, runs,
+    people,
+    plugins::{
+        install,
+        live::{Places, Plugins},
+    },
+    runs,
     session::{self, SessionClient},
     sources,
     store::Store,
@@ -44,10 +49,11 @@ const HELP: &str = "Dashboard for one Linux server.
   mainlib schema              print a JSON Schema for dashboard files, for text editors
   mainlib theme-schema        the same for theme files
   mainlib check-dashboard FILE...  say whether dashboard files are right
+  mainlib plugin              add, change or remove plugins; it explains itself
   mainlib version
 
 Options, all with a default:
-  --config FILE  --data DIR  --tls DIR  --socket FILE  --sessions DIR
+  --config FILE  --data DIR  --tls DIR  --socket FILE  --sessions DIR  --plugins DIR
   --watcher FILE  --services FILE  --commands FILE
 For agent add:
   --user NAME  --rights look|ask|change";
@@ -58,6 +64,7 @@ struct Options {
     tls: PathBuf,
     socket: PathBuf,
     sessions: PathBuf,
+    plugins: Places,
     watcher: PathBuf,
     services: PathBuf,
     commands: PathBuf,
@@ -73,6 +80,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         tls: defaults::TLS_DIR.into(),
         socket: defaults::HELPER_SOCKET.into(),
         sessions: defaults::SESSION_FOLDER.into(),
+        plugins: Places::default(),
         watcher: defaults::WATCH_SOCKET.into(),
         services: defaults::SERVICES_FILE.into(),
         commands: defaults::COMMAND_SOCKET.into(),
@@ -93,6 +101,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--user" => options.user = Some(value()?),
             "--rights" => options.rights = Some(value()?),
             "--sessions" => options.sessions = value()?.into(),
+            "--plugins" => options.plugins = Places::under(Path::new(&value()?)),
             "-" => options.rest.push(arg),
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             _ => options.rest.push(arg),
@@ -104,6 +113,9 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let role = args.next().unwrap_or_default();
+    if role == "plugin" {
+        return finish(install::run(&args.collect::<Vec<_>>()));
+    }
     let result = options(args).and_then(|options| match role.as_str() {
         "web" => run_web(options),
         "helper" => {
@@ -145,6 +157,10 @@ fn main() -> ExitCode {
         }
         other => Err(format!("unknown command {other}; try: mainlib help")),
     });
+    finish(result)
+}
+
+fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -263,6 +279,7 @@ fn run_web(options: Options) -> Result<(), String> {
                     groups_of: people::groups_of,
                 },
                 system::read(root),
+                Plugins::load(options.plugins),
             );
             match command_socket(&options.commands) {
                 Ok(listener) => {

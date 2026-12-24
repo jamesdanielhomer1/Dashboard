@@ -11,6 +11,7 @@ import { duration } from "./format.js";
 import { createGrid } from "./grid.js";
 import * as L from "./layout.js";
 import { connect, Feed } from "./live.js";
+import { createFrames, openPlugins, plugins, readPlugins } from "./plugins.js";
 import { entriesOf, openSearch } from "./search.js";
 import { ACTIVE_EVERY, EDITING_EVERY, FILES_EVERY } from "./settings.js";
 import { modeButton, openThemes, useTheme } from "./theme.js";
@@ -20,7 +21,8 @@ import { closeTerminals } from "./tiles/terminal/tile.js";
 
 const KEYS = [
   ["/ or Ctrl K", "Search. Enter opens the web page of a service"],
-  ["1 to 9", "Open a dashboard"],
+  ["1 to 9", "Open a dashboard or plugin"],
+  ["P", "Plugins"],
   ["E", "Start or finish editing"],
   ["C", "Commands"],
   ["T", "A terminal"],
@@ -36,6 +38,9 @@ const KEYS = [
   ["Ctrl S", "While editing: save"],
 ];
 
+/** What the address says before the id of a plugin. */
+const PLUGIN = "plugin/";
+
 /** Shows everything. `ended(message)` runs when the session is over. Returns a function that takes it down. */
 export function showDashboards(root, server, ended) {
   const feed = new Feed();
@@ -46,6 +51,8 @@ export function showDashboards(root, server, ended) {
   /** The dashboard on screen, as the server gave it. */
   let here = null;
   let editor = null;
+  /** The id of the plugin on screen, in place of a dashboard. */
+  let plugin = null;
   /** Set while the person's files cannot be reached. */
   let unreachable = "";
   let gone = false;
@@ -62,16 +69,17 @@ export function showDashboards(root, server, ended) {
   const find = h("button", { class: "button square", "aria-label": "Search", title: "Search (/)", onclick: search }, icon("search"));
   const commands = h("button", { class: "button square", "aria-label": "Commands", title: "Commands (C)", onclick: () => openCommands(feed.desk) }, icon("bolt"));
   const look = h("button", { class: "button square", "aria-label": "Look", title: "Look", onclick: themes }, icon("brush"));
+  const frames = createFrames(server.user, byNumber);
   root.replaceChildren(
     h(
       "div",
       { class: "shell" },
-      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, pen, commands, look, modeButton(() => update()), accountButton(server, ended))),
+      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, pen, commands, look, modeButton(() => (update(), frames.relook())), accountButton(server, ended))),
       bar,
       notices,
       requests,
-      h("div", { class: "middle" }, main, aside),
-      h("footer", { class: "foot" }, h("span", {}, `${server.user}@${server.system.hostname}`), up, h("button", { onclick: showKeys }, "Keys"), link),
+      h("div", { class: "middle" }, main, frames.el, aside),
+      h("footer", { class: "foot" }, h("span", {}, `${server.user}@${server.system.hostname}`), up, h("button", { onclick: openPlugins }, "Plugins"), h("button", { onclick: showKeys }, "Keys"), link),
     ),
   );
   /** What the tiles share. Selecting a thing in one tile shows it in others. */
@@ -87,6 +95,7 @@ export function showDashboards(root, server, ended) {
     /** Says that someone is there, for what keeps its keys to itself. */
     active: () => active(),
     openTerminal,
+    openPlugin: (id, what) => goPlugin(id, what),
   };
   const grid = createGrid(main, page);
   const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
@@ -98,6 +107,12 @@ export function showDashboards(root, server, ended) {
   /** Asks what is there, and shows the dashboard again if its file changed. */
   async function refresh() {
     let answer;
+    try {
+      if (await readPlugins()) pluginsChanged();
+    } catch {
+      // Without the list, what is on screen stays as it is.
+    }
+    if (gone) return;
     try {
       answer = await api("GET", "dashboards");
     } catch (error) {
@@ -121,6 +136,7 @@ export function showDashboards(root, server, ended) {
       drawNotices();
     }
     const asked = decodeURIComponent(location.hash.slice(1));
+    if (!plugin && isPlugin(asked)) return goPlugin(asked.slice(PLUGIN.length), null, false);
     const wanted = list.dashboards.find((d) => d.id === asked) ?? list.dashboards.find((d) => d.id === here?.id) ?? list.dashboards[0];
     if (editor) {
       const mine = list.dashboards.find((d) => d.id === here.id);
@@ -150,7 +166,7 @@ export function showDashboards(root, server, ended) {
   function show(dashboard) {
     const layout = L.withIds(dashboard.layout ?? null, here?.id === dashboard.id ? here.layout : null);
     here = { ...dashboard, layout };
-    document.title = `${here.name} · ${server.system.hostname}`;
+    if (!plugin) document.title = `${here.name} · ${server.system.hostname}`;
     grid.show(layout);
     drawTabs();
     drawNotices();
@@ -175,14 +191,17 @@ export function showDashboards(root, server, ended) {
     const shown = unreachable ? [{ id: "", name: here.name }] : list.dashboards;
     const name = (d) => (editor && d.id === here.id ? editor.name : d.name);
     const tabs = shown.map((d) =>
-      h("a", { href: `#${d.id}`, "data-key": d.id, "aria-current": d.id === here?.id ? "page" : null, class: d.problem ? "wrong" : "", draggable: "false", onclick: go }, name(d)),
+      h("a", { href: `#${d.id}`, "data-key": d.id, "aria-current": d.id === here?.id && !plugin ? "page" : null, class: d.problem ? "wrong" : "", draggable: "false", onclick: go }, name(d)),
     );
-    const more = here && !unreachable && h("button", { class: "button square", "data-key": "more", "aria-label": `More for ${here.name}`, title: "Rename, copy, move or delete", onclick: menu }, icon("more"));
+    const own = plugins()
+      .filter((p) => p.tab)
+      .map((p) => h("a", { href: `#${PLUGIN}${p.id}`, "data-key": PLUGIN + p.id, "aria-current": p.id === plugin ? "page" : null, class: `plugin ${p.problem ? "wrong" : ""}`, draggable: "false", onclick: go }, p.name));
+    const more = here && !unreachable && !plugin && h("button", { class: "button square", "data-key": "more", "aria-label": `More for ${here.name}`, title: "Rename, copy, move or delete", onclick: menu }, icon("more"));
     const add = !unreachable && h("button", { class: "button square", "data-key": "add", "aria-label": "Add a dashboard", title: "Add a dashboard", onclick: create }, icon("plus"));
-    nav.replaceChildren(h("div", { class: "pages" }, tabs), ...[more, add].filter(Boolean));
+    nav.replaceChildren(h("div", { class: "pages" }, tabs), ...[more, add, own.length > 0 && h("div", { class: "pages", role: "group", "aria-label": "Plugins" }, own)].filter(Boolean));
     if (focus) nav.querySelector(`[data-key="${focus}"]`)?.focus();
     nav.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    pen.hidden = !here || Boolean(unreachable) || Boolean(editor);
+    pen.hidden = !here || Boolean(plugin) || Boolean(unreachable) || Boolean(editor);
     look.hidden = Boolean(unreachable);
   }
 
@@ -193,9 +212,54 @@ export function showDashboards(root, server, ended) {
     await leaveFor(event.currentTarget.dataset.key);
   }
 
+  /* ----- plugins ----- */
+
+  const isPlugin = (key) => key.startsWith(PLUGIN) && plugins().some((p) => p.tab && PLUGIN + p.id === key);
+
+  /** Shows a plugin in place of the dashboard, which keeps running behind it. */
+  async function goPlugin(id, what = null, push = true) {
+    if (editor && !(await editor.leave())) return;
+    finish();
+    if (gone) return;
+    if (push && plugin !== id) history.pushState(null, "", `#${PLUGIN}${id}`);
+    showPlugin(id, what);
+  }
+  function showPlugin(id, what = null) {
+    plugin = id;
+    main.hidden = Boolean(id);
+    // A hidden frame would keep the keyboard to itself.
+    if (document.activeElement?.tagName === "IFRAME") document.activeElement.blur();
+    root.firstChild.classList.toggle("full", Boolean(id));
+    frames.show(id, what);
+    const name = id ? plugins().find((p) => p.id === id)?.name : here?.name;
+    if (name) document.title = `${name} · ${server.system.hostname}`;
+    drawTabs();
+    if (!id) grid.show(here?.layout ?? null);
+  }
+  /** One was added, changed or removed. */
+  function pluginsChanged() {
+    frames.refresh();
+    if (plugin) {
+      const there = isPlugin(PLUGIN + plugin);
+      if (!there) {
+        toast("This plugin was switched off or removed.");
+        history.replaceState(null, "", `#${here?.id ?? ""}`);
+      }
+      showPlugin(there ? plugin : null);
+    } else drawTabs();
+    if (!editor) grid.restart((tile) => tile.type.includes("/"));
+  }
+
   let leaving = false;
   /** Opens another dashboard, after asking about changes that are not saved. */
   async function leaveFor(id, push = true) {
+    if (id.startsWith(PLUGIN)) return goPlugin(id.slice(PLUGIN.length), null, push);
+    if (plugin) {
+      if (push) history.pushState(null, "", `#${id}`);
+      if (id !== here?.id) await open(id);
+      if (!gone) showPlugin(null);
+      return;
+    }
     if (id === here?.id || leaving) return;
     if (editor) {
       leaving = true;
@@ -214,13 +278,13 @@ export function showDashboards(root, server, ended) {
   /** Back and Forward in the browser, or another name typed in the address. */
   const moved = () => {
     const id = decodeURIComponent(location.hash.slice(1)) || list.dashboards[0]?.id;
-    if (list.dashboards.some((d) => d.id === id)) leaveFor(id, false);
+    if (isPlugin(id ?? "") || list.dashboards.some((d) => d.id === id)) leaveFor(id, false);
   };
 
   let dragged = false;
   /** In edit mode a tab can be dragged to another spot. */
   nav.addEventListener("pointerdown", (event) => {
-    const tab = event.target.closest("a");
+    const tab = event.target.closest("a:not(.plugin)");
     if (!editor || !tab || event.button !== 0) return;
     const start = event.clientX;
     dragged = false;
@@ -411,7 +475,7 @@ export function showDashboards(root, server, ended) {
   }
 
   function edit() {
-    if (editor || !here || unreachable) return;
+    if (editor || !here || plugin || unreachable) return;
     sayEditing(here.id);
     editor = startEditor(here, {
       feed,
@@ -479,6 +543,9 @@ export function showDashboards(root, server, ended) {
   // Notices silence, which sends no event of its own.
   let wasStale = true;
   const watch = setInterval(() => {
+    // Clicks and keys inside a plugin's frame are not seen here, but the browser says that
+    // there were some. The plugin itself cannot claim it.
+    if (plugin && navigator.userActivation?.isActive) active();
     if (stale() !== wasStale) {
       wasStale = stale();
       update();
@@ -535,10 +602,13 @@ export function showDashboards(root, server, ended) {
         finish();
         show(here);
       }
-    } else if (/^[1-9]$/.test(key)) {
-      const next = list.dashboards[Number(key) - 1];
-      if (next) leaveFor(next.id);
-    }
+    } else if (key === "p") openPlugins();
+    else byNumber(key);
+  }
+  function byNumber(key) {
+    const all = [...list.dashboards.map((d) => d.id), ...plugins().filter((p) => p.tab).map((p) => PLUGIN + p.id)];
+    const next = /^[1-9]$/.test(key) && all[Number(key) - 1];
+    if (next) leaveFor(next);
   }
   addEventListener("keydown", keys);
   addEventListener("popstate", moved);
@@ -560,6 +630,7 @@ export function showDashboards(root, server, ended) {
     editor?.stop(true);
     clearInterval(editing);
     grid.stop();
+    frames.stop();
     for (const dialog of document.querySelectorAll("dialog")) dialog.close();
     closeTerminals();
     useTheme(null);

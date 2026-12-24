@@ -7,8 +7,10 @@
 //                             its content up to that height
 //   metrics(settings)          the metrics or sources it needs; without any of them it is not offered
 //   create(body, settings, page)  fills `body` and returns { update(), stop?() }
-// `page` holds { feed, server, stale(), picked, pick(of), openTerminal(container) }. `picked` is what the person
-// selected, such as "container:films", or null. update() runs after every reading.
+// `page` holds { feed, server, stale(), picked, pick(of), openTerminal(container), openPlugin(id, what) }.
+// `picked` is what the person selected, such as "container:films", or null. update() runs after
+// every reading, and may return { problem } when the tile has a source of its own that fails.
+// Tiles that belong to a plugin all use plugin/tile.js.
 
 import actions from "./actions/tile.js";
 import audit from "./audit/tile.js";

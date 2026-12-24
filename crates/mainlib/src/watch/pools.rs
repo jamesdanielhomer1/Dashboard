@@ -129,7 +129,7 @@ fn raids(root: &Path) -> Vec<Pool> {
             let percent = read("sync_completed").and_then(|text| {
                 let (done, all) = text.split_once(" / ")?;
                 let (done, all): (f64, f64) = (done.parse().ok()?, all.parse().ok()?);
-                (all > 0.0).then(|| done / all * 100.0)
+                (all > 0.0).then_some(done / all * 100.0)
             });
             let differences: u64 = read("mismatch_cnt")
                 .and_then(|n| n.parse().ok())

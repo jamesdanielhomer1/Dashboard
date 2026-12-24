@@ -116,9 +116,9 @@ struct State {
     seen: Stamp,
 }
 
-type Stamp = Option<(SystemTime, u64)>;
+pub type Stamp = Option<(SystemTime, u64)>;
 
-fn stamp(file: &Path) -> Stamp {
+pub fn stamp(file: &Path) -> Stamp {
     let meta = fs::metadata(file).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
@@ -130,7 +130,7 @@ fn read(file: &Path) -> Result<(String, Config), String> {
 }
 
 /// Writes beside the target and renames, so a crash never leaves half a file.
-fn save(file: &Path, text: &str) -> io::Result<()> {
+pub fn save(file: &Path, text: &str) -> io::Result<()> {
     if fs::read_to_string(file).is_ok_and(|old| old == text) {
         return Ok(());
     }
@@ -299,6 +299,18 @@ mod tests {
         assert!(LiveConfig::load(&dir.join("missing.yaml"), &dir).is_err());
         fs::write(dir.join("config.yaml"), "allowed_users: [root]").unwrap();
         assert!(LiveConfig::load(&dir.join("config.yaml"), &dir).is_err());
+    }
+
+    #[test]
+    fn the_line_of_a_mistake_is_named_once() {
+        for text in [
+            GOOD.replace("127.0.0.1:8443", "everywhere"),
+            format!("{GOOD}alowed_users: [root]\n"),
+            format!("{GOOD}names: [\n"),
+        ] {
+            let error = Config::parse(&text).unwrap_err().to_lowercase();
+            assert_eq!(error.matches("line ").count(), 1, "{error}");
+        }
     }
 
     #[test]

@@ -38,6 +38,13 @@ done
 [ "$(id -u)" = 0 ] || stop "run it with sudo"
 
 if [ "$REMOVE" = yes ]; then
+  # Plugins first, while the program that knows them is still here
+  for plugin in /usr/local/lib/mainlib/plugins/*/; do
+    [ -d "$plugin" ] || continue
+    "$PROGRAM" plugin remove "$(basename "$plugin")" >/dev/null || true
+  done
+  systemctl stop 'mainlib-plugin-*' 2>/dev/null || true
+  rm -rf /usr/local/lib/mainlib "$UNITS"/mainlib-plugin-* "$UNITS"/*.target.wants/mainlib-plugin-*
   systemctl disable --now mainlib.service mainlib-helper.socket mainlib-watch.socket 2>/dev/null || true
   systemctl stop 'mainlib-session@*' 'mainlib-act@*' 'mainlib-watch@*' 2>/dev/null || true
   rm -f "$UNITS/mainlib-session@.socket" "$UNITS/mainlib-session@.service"
@@ -50,9 +57,10 @@ if [ "$REMOVE" = yes ]; then
     rm -rf "$SETTINGS" /var/lib/mainlib /var/lib/mainlib-helper
     userdel mainlib 2>/dev/null || true
     echo "The dashboard, its settings and its history are gone."
-    echo "People's own dashboards stay in their home folders, in .config/mainlib."
+    echo "People's own dashboards, and what they made with plugins, stay in their home folders."
   else
     echo "The dashboard is off this server. Settings stay in $SETTINGS, history in /var/lib/mainlib."
+    echo "Plugins were removed too. What people made with them stays in their home folders."
   fi
   exit 0
 fi

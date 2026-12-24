@@ -448,6 +448,16 @@ export function createGrid(main, page) {
       zoomed = null;
       place();
     },
+    /** Starts the open tiles again that `which(settings)` picks. */
+    restart(which) {
+      for (const it of shown.values()) {
+        if (!it.tile || !which(JSON.parse(it.tile.settings))) continue;
+        it.tile.run.stop();
+        it.tile = null;
+        it.signature = "";
+      }
+      place();
+    },
     /** Runs after every reading. */
     update() {
       if (drag) return;

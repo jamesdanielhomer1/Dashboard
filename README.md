@@ -92,6 +92,23 @@ can see and change your dashboards, which you can undo. When it wants to do some
 you get a request with Allow and Decline, and nothing happens before that. `/etc/mainlib/agents.yaml` can
 give an agent less, or let it do single things such as `container.restart` alone.
 
+## Plugins
+
+Plugins add tabs and tiles. The dashboard works without any of them. They are in the `plugins`
+folder of `dist`, and you add the ones you want:
+
+```bash
+sudo mainlib plugin add plugins/agent-tasks
+```
+
+It first says what the plugin does and which program it runs. `mainlib plugin help` shows how to
+switch one off, choose who may use it, or remove it. [docs/PLUGINS.md](docs/PLUGINS.md) explains how
+to write one.
+
+**Agents** (`agent-tasks`) runs AI agents on this server that keep working when you close the page.
+It needs [Claude Code](https://code.claude.com/docs/en/setup) installed for each person who uses it,
+and an Anthropic API key or a model on your own network. Both are set on the page, under More.
+
 ## How it is kept safe
 
 - The part that faces the network has no root rights. It cannot read passwords or use Docker.
@@ -101,6 +118,8 @@ give an agent less, or let it do single things such as `container.restart` alone
   cannot reach the network.
 - Your own files are read and written by a process that runs as you, not by the web service. It
   ends when you sign out. Buttons and terminals run as you too, in a second process.
+- The program of a plugin runs as you too, never as root. Its page runs in a sandbox that cannot reach
+  the rest of the dashboard.
 - Five wrong passwords lock that name and address for 30 seconds, then longer each time.
 - Requests that another website makes for you are refused.
 - Sessions end after 15 minutes without activity, and you can sign out everywhere.

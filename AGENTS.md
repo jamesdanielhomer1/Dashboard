@@ -31,6 +31,9 @@ web files and no web libraries.
 | `.../dashboards/overview.yaml` | The dashboard that everyone starts with |
 | `.../web.rs`, `web/` | The web service: checks on every request, the API, the event stream |
 | `.../sessions.rs` | Who is signed in |
+| `.../plugins/` | Plugins: `plugin.yaml`, the list, talking to their programs, `mainlib plugin` |
+| `crates/plugin-kit/` | What the program of a plugin uses to answer the dashboard |
+| `plugins/` | One folder for each plugin: `plugin.yaml`, `web/` and its program |
 | `.../sources/` | One file for each data source |
 | `.../hub.rs` | Runs the sources apart from each other and keeps one hour of readings |
 | `.../store.rs` | The database: 24 hours of history, and the action log |
@@ -42,6 +45,7 @@ web files and no web libraries.
 | `web/layout.js` | Moving, splitting and sizing tiles, as plain data; tested alone |
 | `web/grid.js` | Shows a layout, and lets tiles be dragged |
 | `web/editor.js`, `yaml.js` | Edit mode and its panel; the box for writing YAML |
+| `web/plugins.js`, `kit.js` | Frames for the pages of plugins; what those pages import |
 | `web/things.js`, `table.js` | Containers, services, pools and drives as the tiles share them; a table of them |
 | `web/search.js` | The search box |
 | `web/doing.js` | Buttons that do something: asking first, the password for sudo, no second click |
@@ -50,7 +54,7 @@ web files and no web libraries.
 | `web/theme.js` | Light and dark, and themes |
 | `crates/mainlib/tests/` | The program run as systemd and the installer run it |
 | `install/` | Installer, systemd units, example settings, and `test/` to try it on other Linuxes |
-| `docs/` | `PLAN.md` says what is planned, `STATUS.md` what is done |
+| `docs/` | `PLAN.md` says what is planned, `STATUS.md` what is done, `PLUGINS.md` how plugins work |
 
 ## Run and check
 
@@ -81,6 +85,8 @@ Building needs PAM's header files: `libpam0g-dev` on Debian and Ubuntu, `pam-dev
   root. It reads YAML too, so a file that breaks the reader breaks nothing else.
 - **What a person wrote in a file stays.** Change only the lines that must change, and refuse
   rather than guess. Never save over a version that the page has not seen.
+- **A plugin is a stranger.** Nothing in the dashboard depends on one. Check what its page and program
+  send, and give it nothing that `docs/PLUGINS.md` does not name.
 - **Decisions about rights go in `crates/rules`**, and the server makes them, not the page.
 - **Write the attempt to the action log before doing it.** Never log a password.
 - **The page never builds HTML from text.** Use `h()` in `web/dom.js`. The content policy blocks
@@ -100,6 +106,9 @@ list has no metrics: copy `runs/services.rs`, and name it in `SOURCES` in `web/s
 **Add a tile type.** Copy a folder in `web/tiles/`. Add it to `web/tiles/index.js` and to
 `crates/mainlib/src/assets.rs`. Add its name and settings to `TILE_TYPES` in
 `dashboards/layout.rs`: the check, the form on the page and the schema all come from there.
+
+**Add a plugin.** Read `docs/PLUGINS.md`. Make a folder in `plugins/` and add its crate to `Cargo.toml`.
+Nothing in `crates/mainlib` or `web/` has to change for it.
 
 **Change someone's dashboard as an agent.** Edit the YAML in `~/.config/mainlib/dashboards/` as that
 person. `mainlib schema` prints what is allowed and `mainlib check-dashboard FILE` checks it. The
