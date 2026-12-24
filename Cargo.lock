@@ -740,6 +740,7 @@ dependencies = [
 name = "mainlib-blender"
 version = "0.1.0"
 dependencies = [
+ "mainlib",
  "nix",
  "plugin-kit",
  "serde",

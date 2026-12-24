@@ -23,6 +23,7 @@ web files and no web libraries.
 | `.../plugins/` | Plugins: `plugin.yaml`, the list, talking to their programs, `mainlib plugin` |
 | `crates/plugin-kit/` | What the program of a plugin uses to answer the dashboard |
 | `plugins/` | One folder for each plugin: `plugin.yaml`, `web/` and its program |
+| `plugins/blender/` | The Blender plugin. Its `AGENTS.md` says where things are in it |
 | `plugins/workflow/` | The Workflow plugin. Its `README.md` says where things are in it |
 | `.../sources/` | One file for each data source |
 | `.../hub.rs` | Runs the sources apart from each other and keeps one hour of readings |

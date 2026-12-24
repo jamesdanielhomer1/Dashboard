@@ -24,6 +24,10 @@ is in `plugins/agent-tasks/`.
 **The Workflow plugin.** Workflows as YAML files, a canvas to edit them, and a program that runs them
 with approvals, limits, schedules and alerts. Its README lists what is not there yet.
 
+**The Blender plugin.** Blender without a display: a 3D view to move and change objects, scripts, a
+render queue and undo. Each job runs locked away from the person's other files and the network. Its
+`AGENTS.md` explains it.
+
 ## Next
 
 Milestone 4: containers, services, storage health, logs, Your services, and search.
@@ -44,6 +48,12 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
   person's own, their logs and alerts, a ZFS snapshot, a schedule, and a power cut during a run.
 - Workflow's AI steps through the Agents plugin and Claude's own program with a small local model
   (Qwen2.5 1.5B in llama.cpp): a summary, and a step that wrote a file.
+- The Blender plugin with the real Blender 5.3.1 and its locked-away service, in containers with
+  Ubuntu 22.04, 24.04 and 26.04, AlmaLinux 9 and Fedora 43: a new project, a render, and a script
+  that tried to reach the home folder, the network, other programs and root, and could not.
+- The same on Ubuntu 24.04 in a real browser: editing, scripts, animation, undo, 3,000 objects, both
+  themes, phone width, and a workflow that renders. Also the program killed during a render, a script
+  without an end, too little memory, a crash of Blender and a broken file.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 - Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
   tile, and only the keyboard.
@@ -57,6 +67,8 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 ## Not checked
 
 - An agent with one of Claude's models. That needs a key.
+- Blender on a graphics card, `mainlib-blender get` against the real download site, and any Blender
+  other than 5.3.1. The oldest it accepts is 4.2.
 - Temperature against `sensors`, and processor use against `top`.
 - ZFS on a real pool. A test covers the adding up.
 - A real server. Everything ran in containers.
@@ -73,6 +85,9 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
   starts a new one. So an answer can also come days later.
 - **An agent goes on by itself after a restart**, but not twice within ten minutes.
 - **An agent cannot use the page's commands from outside yet.** Keys for agents are milestone 5.
+- **Blender's jobs run as the person, but locked away**, instead of as a user of their own, so that
+  projects stay ordinary files of the person. A job works on a copy.
+- **Scripts of agents in Blender wait for a person** unless the settings say otherwise.
 - **aws-lc-rs for encryption**, because the older choice, ring, is no longer recommended by
   rustls and has no post-quantum key exchange.
 - **Ports below 1024 are refused.** Opening them would need an extra right for the web service.

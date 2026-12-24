@@ -55,10 +55,12 @@ if [ "$REMOVE" = yes ]; then
     rm -rf "$SETTINGS" /var/lib/mainlib /var/lib/mainlib-helper
     userdel mainlib 2>/dev/null || true
     echo "The dashboard, its settings and its history are gone."
-    echo "People's own dashboards, and what they made with plugins, stay in their home folders."
+    echo "People's own dashboards, and what they made with plugins, stay in their home folders"
+    echo "and in /var/lib/dashboard-plugins."
   else
     echo "The dashboard is off this server. Settings stay in $SETTINGS, history in /var/lib/mainlib."
-    echo "Plugins were removed too. What people made with them stays in their home folders."
+    echo "Plugins were removed too. What people made with them stays in their home folders"
+    echo "and in /var/lib/dashboard-plugins."
   fi
   exit 0
 fi
