@@ -33,7 +33,7 @@ use crate::{
         Ask, Choice, From, Level, Need, Queued, Status, StepStatus, Tokens, answers_in_words, line,
         questions, title_of,
     },
-    settings::{LOOK_EVERY, PATIENCE, STOPPING},
+    settings::{LOOK_EVERY, PATIENCE, STOPPING, TRY_FOR},
     stream::{Heard, Problem, changes_files, hear, in_words, wish},
     tools::{self, Call},
 };
@@ -989,13 +989,7 @@ pub fn try_model(office: &Office, program: &Path, model: &Local) -> Result<(), S
         "--no-session-persistence",
     ]);
     let prompt = "Read the file word.txt in this folder with the Read tool. Answer with only the word in it.";
-    let out = plain(
-        command,
-        &place,
-        prompt.into(),
-        Duration::from_secs(180),
-        None,
-    );
+    let out = plain(command, &place, prompt.into(), TRY_FOR, None);
     let _ = std::fs::remove_dir_all(&place);
     let out = out?;
     match out.problem {

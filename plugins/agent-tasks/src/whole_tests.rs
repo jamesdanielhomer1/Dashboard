@@ -37,9 +37,10 @@ text() { echo '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":
 end() { echo '{"type":"result","subtype":"'"$1"'","is_error":'"$2"',"result":"'"$3"'","total_cost_usd":'"0.$count"',"usage":{"input_tokens":100,"output_tokens":10}}'; exit 0; }
 trap 'end error_during_execution true Interrupted' INT
 case "$prompt" in
-  *wait*) text "Waiting"; while [ ! -e "$here/go" ]; do sleep 0.02; done; rm "$here/go"; text " and done"; end success false ok ;;
+  *wait*) text "Waiting"; while [ ! -e "$here/go" ] && [ $SECONDS -lt 40 ]; do sleep 0.02; done; rm "$here/go"; text " and done"; end success false ok ;;
   *fail*) end success true "API Error: 401" ;;
   *limit*) end error_max_budget_usd true "" ;;
+  *word.txt*) text "$(cat word.txt)"; end success false ok ;;
   *vanish*) echo "it broke" >&2; exit 3 ;;
   *write*)
     echo '{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"t1","name":"Write","input":{"file_path":"'"$PWD"'/new.txt"}}]}}'
@@ -610,6 +611,9 @@ fn a_new_agent_is_checked_first() {
     assert!(try_it(json!({ "folder": empty, "own_copy": true })).contains("no Git branch"));
     assert!(try_it(json!({ "limit": "much" })).contains("does not fit"));
     place.refused(json!({ "do": "key", "key": "hunter2" }));
+    let key = |length: usize| format!("sk-ant-{}", "a".repeat(length - 7));
+    place.refused(json!({ "do": "key", "key": key(300) }));
+    place.ok(json!({ "do": "key", "key": key(299) }));
     place.ok(json!({ "do": "key", "key": "" }));
     assert!(try_it(json!({})).contains("API key"));
     assert_eq!(
@@ -699,4 +703,109 @@ fn folders_and_tiles_tell_what_is_there() {
     );
     place.go();
     assert_eq!(place.is(&id, "ready")["status"], "ready");
+}
+
+#[test]
+fn a_person_changes_an_agent_while_it_works() {
+    let place = Place::new();
+    let id = place.start("wait", false);
+    place.works(&id);
+    let act = |what: &str, more: Value| {
+        let mut request = json!({ "do": what, "id": id });
+        for (key, value) in more.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        place.ok(request);
+        place.agent(&id)
+    };
+    act("step-add", json!({ "text": "One" }));
+    act("step-add", json!({ "text": "Two" }));
+    let moved = act("step-move", json!({ "step": "s2", "how": "up" }));
+    assert_eq!(
+        (&moved["steps"][0]["title"], &moved["steps"][1]["title"]),
+        (&json!("Two"), &json!("One"))
+    );
+    let back = act("step-move", json!({ "step": "s2", "how": "down" }));
+    assert_eq!(back["steps"][0]["title"], "One");
+    assert_eq!(
+        act("title", json!({ "text": "New name" }))["title"],
+        "New name"
+    );
+    assert!(
+        place
+            .refused(json!({ "do": "title", "id": id, "text": " " }))
+            .contains("name")
+    );
+    let other = act(
+        "choose",
+        json!({ "model": "claude-haiku-5-5", "effort": "low" }),
+    );
+    assert_eq!(
+        (&other["with"]["model"], &other["with"]["effort"]),
+        (&json!("claude-haiku-5-5"), &json!("low"))
+    );
+
+    act("send", json!({ "text": "a" }));
+    let two = act("send", json!({ "text": "b" }));
+    assert_eq!(two["queue"].as_array().unwrap().len(), 2);
+    let item = two["queue"][0]["id"].clone();
+    assert_eq!(
+        act("unqueue", json!({ "item": item }))["queue"][0]["text"],
+        "b"
+    );
+    assert_eq!(act("clear", json!({}))["queue"], json!([]));
+
+    place.go();
+    assert_eq!(place.is(&id, "ready")["news"], true);
+    assert_eq!(act("seen", json!({}))["news"], false);
+    let log = place.ok(json!({ "get": "log", "id": id }))["log"].clone();
+    assert!(log.is_array(), "{log}");
+    place.refused(json!({ "get": "log", "id": "nobody" }));
+
+    let long = |length| json!({ "do": "send", "id": id, "text": "x".repeat(length) });
+    let most = crate::settings::LONGEST_MESSAGE;
+    assert!(place.refused(long(most + 1)).contains("too long"));
+    place.ok(long(most));
+    place.until(&id, "answered", |_| place.texts(&id).len() == 4);
+}
+
+#[test]
+fn a_local_model_is_tried_before_it_is_in_the_list() {
+    let place = Place::new();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let add = |name: &str, url: &str| json!({ "do": "model-add", "name": name, "via": "Ollama", "url": url, "think": true });
+    place.ok(add("qwen3:8b", &url));
+    let everything = || place.ok(json!({ "get": "everything" }));
+    let until = Instant::now() + Duration::from_secs(20);
+    while everything()["tries"] != json!({}) {
+        assert!(
+            Instant::now() < until,
+            "still trying: {}",
+            everything()["tries"]
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(everything()["locals"][0]["name"], "qwen3:8b");
+    assert!(place.refused(add("qwen3:8b", &url)).contains("already"));
+    assert!(
+        place
+            .refused(add("far", "http://8.8.8.8"))
+            .contains("own network")
+    );
+    drop(server);
+    assert!(place.refused(add("gone", &url)).contains("Nothing answers"));
+    place.ok(json!({ "do": "model-remove", "name": "qwen3:8b" }));
+    assert_eq!(everything()["locals"], json!([]));
+}
+
+#[test]
+fn the_page_hears_what_changes() {
+    use plugin_kit::Program;
+    let place = Place::new();
+    let api = crate::api::Api(place.office.clone());
+    let heard = || api.events().unwrap().wait(1, Duration::ZERO)[0].seq;
+    let before = heard();
+    place.ok(json!({ "do": "key", "key": "" }));
+    assert!(heard() > before);
 }

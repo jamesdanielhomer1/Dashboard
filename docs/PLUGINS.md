@@ -61,6 +61,7 @@ In this repository a program is a crate in the same folder, listed in `Cargo.tom
 There is one for each person on its list. It runs **as that person**, not as the web service: it
 reads and writes their files itself, and can do what they can do without sudo. It goes on when they
 sign out or the web service restarts. Without `network: true` it has no network at all.
+`XDG_RUNTIME_DIR` is set, so it finds that person's own services, such as rootless Podman.
 
 `crates/plugin-kit` does the talking. A program is one function:
 

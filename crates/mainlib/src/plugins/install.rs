@@ -356,7 +356,8 @@ fn write_units(manifest: &Manifest, places: &Places) -> Result<(), String> {
          # gain more rights. Written by: mainlib plugin\n\
          [Unit]\nDescription=Dashboard plugin {name} of user %i\n\
          StartLimitIntervalSec=600\nStartLimitBurst=5\n\n\
-         [Service]\nExecStart={}/{program}\nUser=%i\nStandardInput=socket\n\
+         [Service]\nExecStart={}/{program}\nUser=%i\n\
+         Environment=XDG_RUNTIME_DIR=/run/user/%i\nStandardInput=socket\n\
          StandardOutput=journal\nStandardError=journal\nRestart=on-failure\nRestartSec=2\n\
          TimeoutStopSec=20\nUMask=0077\nNoNewPrivileges=yes\nProtectSystem=full\nPrivateTmp=yes\n\
          ProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\n\
@@ -606,6 +607,7 @@ mod tests {
         assert!(unit("socket").contains("/run/notes/%i.sock"));
         assert!(unit("service").contains("bin/mainlib-notes\nUser=%i"));
         assert!(unit("service").contains("IPAddressDeny=any"));
+        assert!(unit("service").contains("XDG_RUNTIME_DIR=/run/user/%i\n"));
         assert!(
             server
                 .run("list")
