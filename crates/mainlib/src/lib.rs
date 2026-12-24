@@ -16,6 +16,7 @@ mod pam;
 pub mod people;
 pub mod plugins;
 pub mod runs;
+pub mod schemas;
 pub mod session;
 pub mod sessions;
 pub mod sources;

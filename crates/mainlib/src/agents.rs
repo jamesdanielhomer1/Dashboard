@@ -53,7 +53,7 @@ struct File {
     agents: Option<Vec<Agent>>,
 }
 
-fn parse(text: &str) -> Result<Vec<Agent>, String> {
+pub(crate) fn parse(text: &str) -> Result<Vec<Agent>, String> {
     let file: File = from_yaml(text)?;
     if file.version != 1 {
         return Err(format!("version: {} is not known; use 1", file.version));

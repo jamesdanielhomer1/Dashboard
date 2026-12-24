@@ -5,6 +5,7 @@ pub mod launcher;
 pub mod probe;
 pub mod services;
 pub mod times;
+pub mod updates;
 
 use std::{
     path::Path,
@@ -50,6 +51,7 @@ pub fn all(root: &Path, watcher: &Path, file: &Path) -> Vec<Box<dyn Source>> {
         watched("pools", Look::Pools, defaults::POOLS_EVERY),
         watched("drives", Look::Drives, defaults::POOLS_EVERY),
         Box::new(launcher::Launcher::new(file, seen.clone())),
+        Box::new(updates::Updates::new(root)),
     ]
 }
 
@@ -65,7 +67,14 @@ mod tests {
         let names: Vec<_> = all.iter().map(|source| source.name()).collect();
         assert_eq!(
             names,
-            ["services", "containers", "pools", "drives", "launcher"]
+            [
+                "services",
+                "containers",
+                "pools",
+                "drives",
+                "launcher",
+                "updates"
+            ]
         );
         for source in &all {
             assert!(source.metrics().is_empty(), "{}", source.name());

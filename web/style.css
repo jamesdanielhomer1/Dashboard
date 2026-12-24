@@ -306,6 +306,48 @@ a.face:hover b { text-decoration: underline; }
 .detail .bad { margin-bottom: 10px; }
 .detail dd { white-space: pre-line; }
 
+/* What stands out about a thing */
+.tag { padding: 1px 8px; border: 1px solid var(--warning); border-radius: var(--corners); color: var(--warning); font-size: 13px; white-space: nowrap; align-self: start; flex: none; }
+.tag.critical { border-color: var(--critical); color: var(--critical); }
+.caution { padding-left: 10px; border-left: 3px solid var(--warning); }
+.caution[hidden] { display: none; }
+
+/* Updates */
+.updates-words { display: grid; gap: 8px; margin-bottom: 12px; }
+.packages { max-height: 55dvh; margin: 12px 0; overflow-y: auto; }
+.packages li { display: grid; gap: 4px; padding: 14px 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.packages .headline { margin: 0; }
+.packages .about { white-space: pre-line; }
+.packages .about:empty { display: none; }
+dialog .packages h3 { margin: 0; }
+dialog .packages details { border: 0; }
+dialog .packages summary { padding: 4px 0; }
+.updates .caution { margin-bottom: 8px; }
+.button.line { display: flex; justify-content: space-between; width: 100%; margin-bottom: 12px; padding: 8px 12px; text-align: left; }
+.button.line[hidden] { display: none; }
+.button.line > :first-child { display: grid; }
+.button.line b { font-weight: 500; }
+.system .caution { margin-bottom: 12px; }
+
+/* The round scale */
+.dial { position: relative; flex: 1; min-height: 150px; container-type: size; }
+.dial svg { position: absolute; inset: 0; margin: auto; width: 100%; height: 100%; max-width: 340px; max-height: 306px; }
+.dial path { fill: none; stroke: var(--line); stroke-width: 12; }
+.dial .fill { stroke: var(--text); }
+.dial .fill.warning { stroke: var(--warning); }
+.dial .fill.critical { stroke: var(--critical); }
+.dial .mark { stroke-width: 3; }
+.dial .mark.warning { stroke: var(--warning); }
+.dial .mark.critical { stroke: var(--critical); }
+.middle-words { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.middle-words strong { font-weight: 400; font-size: clamp(18px, 13cqmin, 42px); line-height: 1.15; }
+.middle-words strong[data-level="warning"] { color: var(--warning); }
+.middle-words strong[data-level="critical"] { color: var(--critical); }
+.middle-words span { font-size: clamp(11px, 6cqmin, 15px); line-height: 1.3; max-width: min(56cqmin, 170px); }
+.dial text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.stack .dial { flex: none; height: 190px; }
+.clicks .holder { cursor: pointer; }
+
 /* Logs */
 .logs .bar { flex-wrap: wrap; gap: 8px; }
 .logs .bar > * { flex: none; }

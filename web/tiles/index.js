@@ -7,7 +7,7 @@
 //                             its content up to that height
 //   metrics(settings)          the metrics or sources it needs; without any of them it is not offered
 //   create(body, settings, page)  fills `body` and returns { update(), stop?() }
-// `page` holds { feed, server, stale(), picked, pick(of), openTerminal(container), openPlugin(id, what) }.
+// `page` holds { feed, server, stale(), picked, pick(of), openTerminal(container), openPlugin(id, what), openUpdates(name) }.
 // `picked` is what the person selected, such as "container:films", or null. update() runs after
 // every reading, and may return { problem } when the tile has a source of its own that fails.
 // Tiles that belong to a plugin all use plugin/tile.js.
@@ -19,6 +19,7 @@ import containers from "./containers/tile.js";
 import detail from "./detail/tile.js";
 import drives from "./drives/tile.js";
 import filesystems from "./filesystems/tile.js";
+import gauge from "./gauge/tile.js";
 import launcher from "./launcher/tile.js";
 import logs from "./logs/tile.js";
 import pools from "./pools/tile.js";
@@ -28,5 +29,6 @@ import status from "./status/tile.js";
 import system from "./system/tile.js";
 import terminal from "./terminal/tile.js";
 import timers from "./timers/tile.js";
+import updates from "./updates/tile.js";
 
-export const TILES = { actions, audit, chart, containers, detail, drives, filesystems, launcher, logs, pools, services, stat, status, system, terminal, timers };
+export const TILES = { actions, audit, chart, containers, detail, drives, filesystems, gauge, launcher, logs, pools, services, stat, status, system, terminal, timers, updates };

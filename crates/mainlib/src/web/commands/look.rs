@@ -4,7 +4,7 @@ use super::*;
 use crate::{hub::Health, logs::Log, sources};
 
 /// Sources whose details are a list of things, by the word that asks for them.
-const LISTS: [(&str, &str, &str); 7] = [
+const LISTS: [(&str, &str, &str); 8] = [
     ("container", "containers", ""),
     ("service", "services", "services"),
     ("timer", "services", "timers"),
@@ -12,6 +12,7 @@ const LISTS: [(&str, &str, &str); 7] = [
     ("drive", "drives", ""),
     ("filesystem", "filesystems", "list"),
     ("launcher", "launcher", "list"),
+    ("update", "updates", "packages"),
 ];
 
 /// All things of a kind, or why they are not known.
@@ -74,6 +75,9 @@ pub async fn get(app: &App, caller: &Caller, line: &Line) -> Answer {
             .hint(&format!("Send: list {kind}")));
     };
     let mut answer = json!({ "thing": thing });
+    if kind.trim_end_matches('s') == "update" {
+        answer["changes"] = updates::notes(app, name).await?;
+    }
     if let Some((kind, name)) = actions::parse_thing(&format!("{kind}:{name}")) {
         answer["actions"] = actions::offers(app, caller.asker.uid, kind, name).await?;
     }
@@ -103,12 +107,19 @@ pub fn state(app: &App, caller: &Caller) -> Answer {
         })
         .collect();
     let asker = &caller.asker;
+    let updates = states.get("updates").map(|state| &state.details);
+    let updates = updates.filter(|details| !details.is_null()).map(|details| {
+        let packages = details["packages"].as_array().into_iter().flatten();
+        json!({ "waiting": packages.clone().count(),
+            "security": packages.filter(|one| one["security"] == true).count(),
+            "restart": details["restart"], "install": details["install"] })
+    });
     Ok(json!({
         "server": app.system.hostname, "system": app.system, "time": time,
         "you": { "user": asker.user, "agent": caller.name(),
             "rights": caller.agent.as_ref().map(|agent| agent.rights),
             "may": caller.agent.as_ref().map(|agent| &agent.may) },
-        "readings": readings, "problems": problems, "notices": app.notices(),
+        "readings": readings, "updates": updates, "problems": problems, "notices": app.notices(),
         "waiting_requests": app.desk.requests(asker.uid, caller.name()).iter()
             .filter(|r| r.state == desk::Stage::Waiting).count(),
     }))

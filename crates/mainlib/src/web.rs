@@ -10,6 +10,7 @@ mod logs;
 mod plugins;
 mod sign_in;
 mod terminal;
+mod updates;
 
 pub use commands::{Local, help_text, serve_local};
 
@@ -81,6 +82,8 @@ pub struct App {
     pub keys: keys::Keys,
     /// Room for terminals.
     pub terminals: Arc<Semaphore>,
+    /// What changes with packages that can be updated.
+    pub notes: updates::Notes,
     /// Room for logs that are being followed.
     pub logs: Arc<Semaphore>,
     /// People whose session process may be running.
@@ -120,6 +123,7 @@ impl App {
             keys: keys::Keys::default(),
             terminals: Arc::new(Semaphore::new(defaults::TERMINALS_AT_ONCE)),
             ways,
+            notes: updates::Notes::default(),
             logs: Arc::new(Semaphore::new(defaults::LOGS_AT_ONCE)),
             started: Mutex::default(),
             signing_in: RwLock::default(),
@@ -314,6 +318,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/log", get(log))
         .route("/api/events", any(events::connect))
         .route("/api/logs", any(logs::connect))
+        .route("/api/updates/notes", get(updates::send_notes))
         .route("/api/actions", get(actions::list).post(actions::act))
         .route("/api/terminal", any(terminal::connect))
         .route("/api/requests/{id}", post(desk::decide))

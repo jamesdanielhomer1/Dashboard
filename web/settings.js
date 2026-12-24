@@ -20,6 +20,7 @@ export const SOURCES = {
   services: "Services",
   pools: "Pools",
   drives: "Drives",
+  updates: "Updates",
 };
 
 const MINUTE = 60_000;

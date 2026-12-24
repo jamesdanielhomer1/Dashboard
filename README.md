@@ -5,7 +5,7 @@ VPN. It is one program that runs on any Linux with systemd.
 
 Sign in with your Linux account, watch the server live, arrange the page your way, and start,
 stop and restart what runs on it. It shows processor, memory, storage, temperature, network and
-drives, with 24 hours of history, and your containers, services, timers, pools and logs. Only
+drives, with 24 hours of history, and your containers, services, timers, pools, logs and waiting updates. Only
 real readings are shown. It is new: [docs/STATUS.md](docs/STATUS.md) says what was checked and what was not.
 
 ## Install
@@ -53,8 +53,10 @@ layout:
 ```
 
 The page follows the file within a few seconds, and your comments stay when you edit on the page.
-After a mistake the last good version stays on screen, with the line to correct. `mainlib schema`
-prints a JSON Schema for text editors, and `mainlib check-dashboard FILE` checks a file.
+After a mistake the last good version stays on screen, with the line to correct. A tile can do something
+when you click it, with `on_click`: open its big view, a service, another dashboard or a web page. The menu
+of a dashboard saves it as a file, and adds one from a file. `mainlib schema` prints a JSON Schema for
+text editors (also for `theme`, `settings`, `services` and `agents`), and `mainlib check-dashboard FILE` checks a file.
 
 ## Your services
 
@@ -67,6 +69,13 @@ in it explain how. A container can also say it itself, with the labels `mainlib.
 Everyone who may sign in sees which containers and services run. Logs follow the server's own
 rules: those of services need the group `systemd-journal`, and those of
 containers the group `docker`.
+
+## Updates
+
+The tile Updates, or the System tile, shows how many updates wait and which close a security hole. The
+window behind it says in plain words what each package is and what changes, and whether the server has to
+restart. It only shows them: you install them in a terminal, with the command it gives. What changes is
+fetched from the makers of the package when you open it, so the server needs the internet for that.
 
 ## Doing things
 

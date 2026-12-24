@@ -54,17 +54,17 @@ export const stateMark = (state) => draw(STATES[state]);
 
 export const icon = (name) => draw(ICONS[name]);
 
+/** The same as h(), for the parts of a drawing. */
+export function shape(tag, props = {}, ...children) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(props)) el.setAttribute(name, value);
+  el.append(...children.flat());
+  return el;
+}
+
 function draw(paths) {
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", "icon");
-  for (const d of paths) {
-    const path = document.createElementNS(SVG, "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
+  const lines = paths.map((d) => shape("path", { d }));
+  return shape("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: "icon" }, lines);
 }
 
 /** Changes text only when it differs, so selected text stays selected. */

@@ -19,6 +19,8 @@ Restart=on-failure
 RestartSec=2
 UMask=0077
 LimitNOFILE=16384
+# Passwords pass through it, so a crash must not leave a copy of its memory behind.
+LimitCORE=0
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

@@ -49,6 +49,9 @@ pub struct Timer {
     pub starts: String,
 }
 
+/// Parts of rest for each part of work, so that looking never keeps a server busy.
+const REST: u32 = 4;
+
 const OWN: [&str; 2] = ["mainlib-helper@", "mainlib-watch@"];
 
 type Block<'a> = HashMap<&'a str, Vec<&'a str>>;
@@ -185,6 +188,8 @@ pub struct Services {
     /// The list that the details belong to, and when they were read.
     list: String,
     read_at: Option<Instant>,
+    /// How long that took. A slow server gets more rest between two long looks.
+    took: Duration,
     details: serde_json::Value,
     /// Runs systemctl. Another one in tests.
     systemctl: fn(&[&str]) -> Result<String, String>,
@@ -197,6 +202,7 @@ impl Services {
             seen,
             list: String::new(),
             read_at: None,
+            took: Duration::ZERO,
             details: serde_json::Value::Null,
             systemctl,
         }
@@ -210,7 +216,7 @@ impl Services {
 }
 
 fn systemctl(args: &[&str]) -> Result<String, String> {
-    let output = run("systemctl", args, defaults::COMMAND_TIME)?;
+    let output = run("systemctl", args, defaults::SERVICES_TIME)?;
     output.ok_or("systemctl is missing")?.good("systemctl")
 }
 
@@ -225,6 +231,11 @@ impl Source for Services {
 
     fn every(&self) -> Duration {
         defaults::SERVICES_EVERY
+    }
+
+    /// The last list is still good while a slow server puts the next one together.
+    fn patience(&self) -> Duration {
+        defaults::SERVICES_TIME
     }
 
     fn hurry(&mut self) {
@@ -244,10 +255,15 @@ impl Source for Services {
             "--full",
             "--no-pager",
         ])?;
-        let old = self
-            .read_at
-            .is_none_or(|at| at.elapsed() > defaults::DETAILS_EVERY);
-        if old || list != self.list {
+        // The dashboard's own helpers come and go with each question.
+        let own = |line: &&str| !OWN.iter().any(|own| line.contains(own));
+        let list: String = list.lines().filter(own).collect::<Vec<_>>().join("\n");
+        let age = self.read_at.map(|at| at.elapsed());
+        let quick = self.took < Duration::from_secs(1);
+        let rested = quick || age.is_none_or(|age| age > REST * self.took);
+        let old = age.is_none_or(|age| age > defaults::DETAILS_EVERY);
+        if rested && (old || list != self.list) {
+            let began = Instant::now();
             let mut args = vec!["show", "*.service", "*.timer", "--no-pager"];
             args.extend(DETAILS.split(' '));
             let text = (self.systemctl)(&args)?;
@@ -266,7 +282,6 @@ impl Source for Services {
                 .partition(|unit| get(unit, "Id").ends_with(".timer"));
             let mut services: Vec<_> = services.into_iter().map(service).collect();
             services.extend(never_started(&files, &services));
-            // The dashboard's own helpers, which come and go with each question.
             services.retain(|s| !OWN.iter().any(|own| s.name.starts_with(own)));
             services.sort_by(|a, b| a.name.cmp(&b.name));
             let booted = self.booted();
@@ -275,6 +290,7 @@ impl Source for Services {
             *self.seen.services.lock().unwrap() = Some(services.clone());
             self.details = json!({ "services": services, "timers": timers });
             self.list = list;
+            self.took = began.elapsed();
             self.read_at = Some(Instant::now());
         }
         Ok(Reading::Ready {

@@ -1,4 +1,4 @@
-// Metrics over time. Settings: metrics, history.
+// Metrics over time. Settings: metrics, history, min, max.
 
 import { api } from "../../api.js";
 import { h, setText } from "../../dom.js";
@@ -17,7 +17,7 @@ export default {
   least: [270, 215],
   metrics: ({ metrics }) => metrics,
 
-  create(body, { metrics, history = "15 min" }, { feed }) {
+  create(body, { metrics, history = "15 min", min, max }, { feed }) {
     const names = metrics.filter((name) => feed.source(name).state !== "absent");
     let length = HISTORY[history];
     let cursor = null;
@@ -120,17 +120,21 @@ export default {
         return niceTop(Math.max(wanted === "B/s" ? 1000 : 1, highest * 1.05));
       };
       const rates = kind === "B/s";
-      const top = topOf(kind);
+      const bottom = min ?? 0;
+      // The end of the scale has to be above its start, whatever the file says.
+      const usual = topOf(kind);
+      const top = max > bottom ? max : usual > bottom ? usual : bottom + 1;
       const lines = series.map(({ colour, points }, i) => {
         if (kindOf(names[i]) === kind) return { colour, points };
         const own = topOf(kindOf(names[i]));
-        return { colour, points: points.map(([at, value]) => [at, value === null ? null : (value / own) * top]) };
+        return { colour, points: points.map(([at, value]) => [at, value === null ? null : bottom + (value / own) * (top - bottom)]) };
       });
       draw(canvas, {
         series: lines,
         from,
         to,
         top,
+        bottom,
         gap,
         cursor,
         label: (value) => (rates ? metric(names[0], value).join(" ").replace("/s", "").replace(".00", "").replace(".0", "") : String(value)),

@@ -23,6 +23,10 @@ and restart or shut down the server, through sudo where the person's own rights 
 terminal. Commands for people and agents, agent keys, requests with Allow and Decline, and Undo for
 what agents change on dashboards.
 
+**Milestone 6, finishing.** The Updates screen: what waits, in the words of each package, which ones close
+a security hole, what changes, and whether a restart is needed. It only shows them. Works with apt, dnf
+and pacman. Gauges, other units, a click action for each tile, and dashboards as files to download and add.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -72,6 +76,14 @@ The first version is complete. What comes after it is under "Not in this plan" i
 - A review of the root helper and the watcher by a person. Do this before opening the dashboard to a network.
 
 ## Decisions
+
+- **The Updates screen changes nothing**, not even the lists: it shows the command to type. So there is no
+  button to check again. It looks at the lists that the server fetched itself.
+- **What changes with a package comes from the internet**, from the servers of its makers, and only when
+  someone opens it. Arch publishes no such notes, and does not mark which updates are for security.
+- **Limits in a dashboard file stay in the usual unit** of a reading, whichever unit the tile shows.
+- **Slow commands get more time and are used less.** After a look that took long the services rest for a
+  multiple of it, so a slow server is not kept busy by its dashboard.
 
 - **A plugin is added in a terminal with sudo**, not on the page, because it installs a program.
 - **One agents program for each person**, running as them. It starts Claude's own program once

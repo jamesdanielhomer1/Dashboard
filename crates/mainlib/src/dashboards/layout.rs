@@ -25,6 +25,10 @@ pub enum Accepts {
     Show,
     /// The name of a container.
     Container,
+    /// One of `UNITS` that fits the metric.
+    Unit,
+    /// What a click on the tile does. See `click()`.
+    Click,
     /// Actions with what they are done to, such as `container.restart films`.
     Buttons,
 }
@@ -62,13 +66,28 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 16] = [
+pub const TILE_TYPES: [TileType; 18] = [
     TileType {
         name: "stat",
         label: "Number",
         about: "One reading as a large number with a scale",
         settings: &[
             required("metric", Accepts::Metric),
+            setting("unit", Accepts::Unit),
+            setting("min", Accepts::Number),
+            setting("max", Accepts::Number),
+            setting("warning", Accepts::Number),
+            setting("critical", Accepts::Number),
+        ],
+    },
+    TileType {
+        name: "gauge",
+        label: "Gauge",
+        about: "One reading on a round scale",
+        settings: &[
+            required("metric", Accepts::Metric),
+            setting("unit", Accepts::Unit),
+            setting("min", Accepts::Number),
             setting("max", Accepts::Number),
             setting("warning", Accepts::Number),
             setting("critical", Accepts::Number),
@@ -81,6 +100,8 @@ pub const TILE_TYPES: [TileType; 16] = [
         settings: &[
             required("metrics", Accepts::Metrics),
             setting("history", Accepts::History),
+            setting("min", Accepts::Number),
+            setting("max", Accepts::Number),
         ],
     },
     TileType {
@@ -162,6 +183,12 @@ pub const TILE_TYPES: [TileType; 16] = [
         settings: &[setting("container", Accepts::Container)],
     },
     TileType {
+        name: "updates",
+        label: "Updates",
+        about: "Packages that can be updated, and what they are",
+        settings: &[],
+    },
+    TileType {
         name: "audit",
         label: "Action log",
         about: "Who did what, and when",
@@ -169,13 +196,23 @@ pub const TILE_TYPES: [TileType; 16] = [
     },
 ];
 
-pub const COMMON: [Setting; 2] = [
+pub const COMMON: [Setting; 3] = [
     setting("title", Accepts::Text),
+    setting("on_click", Accepts::Click),
     setting("only_when", Accepts::Condition),
 ];
 
 /// The page knows how long each one is.
 pub const HISTORY: [&str; 5] = ["5 min", "15 min", "1 hour", "6 hours", "24 hours"];
+
+/// Other ways to show a reading than the usual one.
+pub const UNITS: [(&str, &[&str]); 5] = [
+    ("memp", &["free", "used", "%"]),
+    ("disk", &["free", "used", "%"]),
+    ("temp", &["°C", "°F"]),
+    ("rx", &["B/s", "bit/s"]),
+    ("tx", &["B/s", "bit/s"]),
+];
 
 /// What fits in one tile.
 const MOST_BUTTONS: usize = 24;
@@ -354,6 +391,53 @@ fn condition(key: &Key, item: &Item) -> Result<Value, Mistake> {
     Ok(Value::Object(made))
 }
 
+/// `zoom`, `terminal`, `updates`, `dashboard:ID`, a thing such as `container:films`, an action
+/// such as `container.restart films`, or the address of a web page.
+fn click(key: &Key, item: &Item) -> Result<Value, Mistake> {
+    let wanted = text(key, item, 300)?;
+    let of = |start: &str| wanted.strip_prefix(start).is_some_and(logs::is_name);
+    let page = ["http://", "https://"].iter().any(|start| {
+        let rest = wanted.strip_prefix(start);
+        rest.is_some_and(|rest| !rest.is_empty() && !rest.contains([' ', '"', '\\']))
+    });
+    let (op, target) = wanted.split_once(' ').unwrap_or((&wanted, ""));
+    let good = CLICKS.contains(&&*wanted)
+        || CLICK_THINGS.iter().any(|start| of(start))
+        || page
+        || actions::find(op).is_some_and(|op| op.takes(target));
+    if good {
+        return Ok(wanted.into());
+    }
+    let words = format!(
+        "{}: use {}, dashboard:ID, container:NAME, service:NAME, pool:NAME, drive:NAME, an action such as container.restart films, or a web address",
+        key.name,
+        CLICKS.join(", ")
+    );
+    Err(Mistake::new(item.line, words))
+}
+
+const CLICKS: [&str; 3] = ["zoom", "terminal", "updates"];
+const CLICK_THINGS: [&str; 5] = ["dashboard:", "container:", "service:", "pool:", "drive:"];
+
+/// A unit that the metric does not have would show nothing useful.
+fn fitting_unit(node: &Node) -> Result<(), String> {
+    let (Some(unit), Some(metric)) = (node.settings.get("unit"), node.settings.get("metric"))
+    else {
+        return Ok(());
+    };
+    let units = UNITS.iter().find(|(name, _)| metric == name);
+    let units = units.map_or(&[][..], |(_, units)| units);
+    if units.iter().any(|one| unit == one) {
+        return Ok(());
+    }
+    let metric = metric.as_str().unwrap_or_default();
+    Err(if units.is_empty() {
+        format!("unit: {metric} has only one unit, so leave this out")
+    } else {
+        format!("unit: use one of {} with {metric}", units.join(", "))
+    })
+}
+
 fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
     match accepts {
         Accepts::Text => text(key, item, LONGEST_TITLE).map(Value::String),
@@ -381,6 +465,8 @@ fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
             }
             Ok(name.into())
         }
+        Accepts::Unit => text(key, item, 10).map(Value::String),
+        Accepts::Click => click(key, item),
         Accepts::Buttons => buttons(key, item),
         Accepts::Metrics => match &item.data {
             Data::List(list) if (1..=MOST_METRICS).contains(&list.len()) => list
@@ -533,6 +619,12 @@ fn part(item: &Item, depth: usize, count: &mut usize) -> Result<Node, Mistake> {
         let words = format!("this {name} tile needs a {}", missing.name);
         return Err(Mistake::new(item.line, words));
     }
+    if tile.is_some()
+        && let Err(words) = fitting_unit(&node)
+    {
+        let line = find("unit").map_or(item.line, |(key, _)| key.line);
+        return Err(Mistake::new(line, words));
+    }
     Ok(node)
 }
 
@@ -568,6 +660,15 @@ pub fn schema() -> Value {
             "type": "string", "pattern": "^(selected|all|kernel|(container|service):.+)$",
         }),
         Accepts::Container => json!({ "type": "string" }),
+        Accepts::Unit => {
+            let units: std::collections::BTreeSet<_> =
+                UNITS.iter().flat_map(|(_, units)| units.iter()).collect();
+            json!({ "enum": units })
+        }
+        Accepts::Click => json!({
+            "type": "string",
+            "pattern": "^(zoom|terminal|updates|(dashboard|container|service|pool|drive):.+|https?://.+|server\\.(reboot|shutdown)|(container|service|timer)\\.[a-z]+ .+)$",
+        }),
         Accepts::Buttons => json!({
             "type": "array", "minItems": 1, "maxItems": MOST_BUTTONS,
             "items": {
@@ -716,6 +817,68 @@ mod tests {
         }
         let many = "\n    - type: audit".repeat(300);
         assert!(parse(&format!("name: A\nlayout:\n  rows:{many}\n")).is_err());
+    }
+
+    #[test]
+    fn a_click_leads_to_something_known() {
+        let tile = |click: &str| {
+            let text = format!("name: A\nlayout:\n  type: audit\n  on_click: \"{click}\"\n");
+            parse(&text).map(|made| made.layout.unwrap().settings["on_click"].clone())
+        };
+        for good in [
+            "zoom",
+            "terminal",
+            "updates",
+            "dashboard:home",
+            "container:films",
+            "service:a@b",
+            "pool:tank",
+            "drive:sda",
+            "container.restart films",
+            "server.reboot",
+            "https://example.org/a?b=c",
+        ] {
+            assert_eq!(tile(good), Ok(json!(good)));
+        }
+        for bad in [
+            "explode",
+            "dashboard:",
+            "container:-a",
+            "container.restart",
+            "server.reboot now",
+            "https://",
+            "https://a b",
+            "javascript:alert",
+        ] {
+            let mistake = tile(bad).unwrap_err();
+            assert!(mistake.text.contains("a web address"), "{mistake}");
+            assert_eq!(mistake.line, 4);
+        }
+    }
+
+    #[test]
+    fn units_fit_the_reading() {
+        let tile = |lines: &str| {
+            parse(&format!(
+                "name: A\nlayout:\n  type: gauge\n  metric: {lines}\n"
+            ))
+        };
+        for good in [
+            "memp\n  unit: used",
+            "temp\n  unit: °F",
+            "rx\n  unit: bit/s",
+            "cpu",
+        ] {
+            assert!(tile(good).is_ok(), "{good}");
+        }
+        for (bad, words) in [
+            ("memp\n  unit: °F", "one of free, used, % with memp"),
+            ("cpu\n  unit: free", "only one unit"),
+        ] {
+            let mistake = tile(bad).unwrap_err();
+            assert!(mistake.text.contains(words), "{mistake}");
+            assert_eq!(mistake.line, 5);
+        }
     }
 
     #[test]

@@ -2,20 +2,29 @@
 // from the containers and from services.yaml on the server.
 
 import { h } from "../../dom.js";
+import { duration } from "../../format.js";
 import { emptyWords } from "../../table.js";
-import { addressOf, launcherOf, levelOf, outside, pageLink } from "../../things.js";
+import { addressOf, find, launcherOf, levelOf, outside, pageLink } from "../../things.js";
 
 const FILE = "/etc/mainlib/services.yaml";
 
 /** One or two letters to know it by. */
 export const lettersOf = ({ icon, name }) => icon ?? name.slice(0, 2);
 
+/** "Up 3d 4h", or how long it has been anything else. */
+export function timeOf({ kind, of, state }, feed, now) {
+  const since = kind && find(feed, `${kind}:${of}`)?.since;
+  if (!since || now < since) return "";
+  const words = { running: "Up", healthy: "Up", unhealthy: "Up", stopped: "Off for", failed: "Off for", finished: "Finished" }[state] ?? `${state[0].toUpperCase()}${state.slice(1)} for`;
+  return `${words} ${duration(now - since)}${state === "finished" ? " ago" : ""}`;
+}
+
 function row(item, page) {
   const { name, about, state, why, kind, of, pages } = item;
   const working = !["stopped", "failed", "missing", "finished", "paused"].includes(state) || !kind;
   const links = pages.map((one) => ({ ...one, address: addressOf(one) }));
   const main = working && links.find((one) => one.address);
-  const words = h("span", {}, h("b", {}, name), about && h("small", { class: "muted" }, about));
+  const words = h("span", {}, h("b", {}, name), [about, item.time].map((text) => text && h("small", { class: "muted" }, text)));
   const face = [h("span", { class: "letters", "aria-hidden": "true" }, lettersOf(item)), words];
   const time = main?.ms !== undefined && main?.ms !== null && levelOf(state) === "ok" ? `${main.ms} ms` : state;
   const pick = kind && `${kind}:${of}`;
@@ -43,22 +52,24 @@ export default {
   metrics: () => ["launcher"],
 
   create(body, _settings, page) {
-    const list = h("ul", { class: "apps" });
+    const rows = h("ul", { class: "apps" });
     const note = h("p", { class: "note", role: "status" });
     const wrong = h("p", { class: "note bad", role: "status" });
-    body.append(wrong, list, note);
+    body.append(wrong, rows, note);
     let shown = "";
     return {
       update() {
-        const { list: items, problem } = launcherOf(page.feed);
+        const { list, problem } = launcherOf(page.feed);
+        const now = page.feed.serverNow(performance.now()) ?? Date.now();
+        const items = list.map((item) => ({ ...item, time: timeOf(item, page.feed, now) }));
         const text = JSON.stringify([items, problem, page.picked]);
         if (text === shown) return;
         shown = text;
         wrong.textContent = problem ? `${FILE} has a mistake, so the last good list is shown. ${problem}` : "";
         note.textContent = items.length ? "" : emptyWords(page.feed.source("launcher"), `Containers with a web page appear here by themselves. Add others in ${FILE}.`);
-        const at = list.contains(document.activeElement) ? [...list.querySelectorAll("a, button")].indexOf(document.activeElement) : -1;
-        list.replaceChildren(...items.map((item) => row(item, page)));
-        if (at >= 0) list.querySelectorAll("a, button")[at]?.focus({ preventScroll: true });
+        const at = rows.contains(document.activeElement) ? [...rows.querySelectorAll("a, button")].indexOf(document.activeElement) : -1;
+        rows.replaceChildren(...items.map((item) => row(item, page)));
+        if (at >= 0) rows.querySelectorAll("a, button")[at]?.focus({ preventScroll: true });
       },
     };
   },
