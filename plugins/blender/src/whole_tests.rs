@@ -3,7 +3,11 @@
 
 use std::{
     fs,
-    os::unix::{fs::PermissionsExt, net::UnixListener},
+    io::{BufRead, BufReader, Write},
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+    },
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
@@ -810,4 +814,94 @@ fn an_agent_without_a_name_is_still_an_agent() {
     assert_eq!(job["status"], "asking");
     assert_eq!(job["by"]["name"], "Robot7");
     assert_eq!(ask(" ")["by"]["name"], "An agent");
+}
+
+#[test]
+fn a_job_that_takes_too_much_is_stopped() {
+    let dir = temp_dir();
+    let program = dir.join("blender");
+    fs::write(&program, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let end = |name: &str, seconds: u64, memory: u64| {
+        let spare = dir.join(name);
+        fs::create_dir(&spare).unwrap();
+        let (mut here, there) = UnixStream::pair().unwrap();
+        let order = runner::Order {
+            blender: program.clone(),
+            seconds,
+            memory,
+            ..Default::default()
+        };
+        writeln!(here, "{}", serde_json::to_string(&order).unwrap()).unwrap();
+        let started = Instant::now();
+        runner::perform(there, &dir, &spare).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(15), "it went on");
+        let mut said = BufReader::new(here).lines().map(Result::unwrap);
+        said.find(|line| line.starts_with("{\"end\"")).unwrap()
+    };
+    let long = end("long", 1, u64::MAX);
+    assert!(long.contains("time limit of 1 min"), "{long}");
+    let large = end("large", 60, 1024);
+    assert!(large.contains("more than 0 GB of memory"), "{large}");
+}
+
+#[test]
+fn the_queue_is_remembered_and_numbers_are_not_used_twice() {
+    let whole = Whole::new();
+    let first = whole.do_it(script("x = 1"));
+    let same = whole.do_it(json!({ "do": "again", "id": first["id"] }));
+    assert_eq!(
+        (&same["content"], &same["status"]),
+        (&json!("x = 1"), &json!("done"))
+    );
+    let last = same["id"].as_u64().unwrap();
+    whole.ask(json!({ "do": "pause", "on": true }));
+    whole.ask(json!({ "do": "remove", "id": last }));
+    let after = Whole {
+        dir: whole.dir.clone(),
+        studio: open(&whole.dir),
+    };
+    after.studio.start();
+    assert_eq!(after.all()["paused"], true);
+    after.until("Blender is tried out", || {
+        after.all()["ability"]["known"] == true
+    });
+    let next = after.do_it(script("x = 2"))["id"].as_u64().unwrap();
+    assert!(next > last, "{next} came after {last}");
+}
+
+#[test]
+fn old_jobs_leave_the_list_and_pictures_only_when_asked() {
+    use crate::{record, settings::KEPT_JOBS};
+    let whole = Whole::not_started();
+    for id in 1..=KEPT_JOBS as u64 + 1 {
+        let mut job = record::tests::job(record::Kind::Script);
+        (job.id, job.status) = (id, record::Status::Done);
+        fs::create_dir_all(whole.dir.join("home/state/jobs")).unwrap();
+        fs::write(whole.studio.files.job(id), json!(job).to_string()).unwrap();
+        fs::write(whole.studio.files.log(id), "words").unwrap();
+    }
+    let whole = Whole {
+        dir: whole.dir.clone(),
+        studio: open(&whole.dir),
+    };
+    whole.studio.start();
+    whole.until("Blender is tried out", || {
+        whole.all()["ability"]["known"] == true
+    });
+    let done = whole.do_it(render(1, 1));
+    whole.until("the oldest are gone", || {
+        whole.all()["jobs"].as_array().unwrap().len() == KEPT_JOBS
+    });
+    let files = &whole.studio.files;
+    assert!(!files.job(1).exists() && !files.log(1).exists());
+    assert!(files.job(KEPT_JOBS as u64).exists());
+
+    let folder = PathBuf::from(done["folder"].as_str().unwrap());
+    assert!(folder.join("0001.png").exists());
+    let other = whole.do_it(render(2, 2));
+    whole.ask(json!({ "do": "remove", "id": done["id"], "pictures": true }));
+    assert!(!folder.exists());
+    whole.ask(json!({ "do": "remove", "id": other["id"] }));
+    assert!(Path::new(other["folder"].as_str().unwrap()).exists());
 }
