@@ -711,3 +711,103 @@ fn news_goes_to_the_page() {
             .all(|kind| seen.iter().any(|s| s == kind))
     });
 }
+
+#[test]
+fn a_tile_says_who_waits_and_what_is_wrong() {
+    let whole = Whole::new();
+    let tile = || whole.ask(json!({ "tile": "queue", "settings": {} }));
+    whole.hold(true);
+    let job = whole.ask(render(1, 4));
+    whole.until("half is done", || tile()["progress"] == 50.);
+    whole.by(&agent("Ops"), render(7, 7)).unwrap();
+    let now = tile();
+    assert_eq!(now["tasks"][0]["text"], "50%");
+    assert_eq!(now["tasks"][1]["status"], "queued");
+    assert_eq!(now["tasks"][1]["text"], "");
+    assert_eq!(now["open"], job["job"]["id"].to_string());
+    assert!(now["text"].is_null(), "the tasks say it: {now}");
+    whole.hold(false);
+}
+
+#[test]
+fn of_a_long_log_the_end_comes_first() {
+    let whole = Whole::new();
+    let job = whole.do_it(script("x = 1"));
+    let id = &job["id"];
+    let file = whole.studio.files.log(id.as_u64().unwrap());
+    let read = |from: u64| whole.ask(json!({ "get": "log", "id": id, "from": from }));
+    let most = 256 * 1024;
+
+    fs::write(&file, "a".repeat(most)).unwrap();
+    assert_eq!(read(0)["from"], 0, "all of it fits");
+    fs::write(&file, format!("{}b", "a".repeat(most))).unwrap();
+    let end = read(0);
+    assert_eq!((&end["from"], &end["next"]), (&json!(1), &json!(most + 1)));
+    assert!(end["text"].as_str().unwrap().ends_with("ab"));
+    let rest = read(most as u64);
+    assert_eq!(
+        (&rest["text"], &rest["next"]),
+        (&json!("b"), &json!(most + 1))
+    );
+    fs::remove_file(&file).unwrap();
+    assert_eq!(read(0)["text"], "");
+}
+
+#[test]
+fn every_short_command_does_its_work() {
+    let whole = Whole::new();
+    let say = |text: &str| {
+        let done = whole.ask(json!({ "do": "command", "text": text }));
+        match done["job"]["id"].is_u64() {
+            true => whole.end(&done),
+            false => done,
+        }
+    };
+    assert_eq!(
+        whole.ask(json!({ "get": "help" })),
+        whole.ask(json!({ "do": "command", "text": "help" }))
+    );
+    for (text, change) in [
+        ("delete robot Cube", "delete"),
+        ("duplicate robot Cube", "duplicate"),
+        ("use-camera robot Cube", "use-camera"),
+        ("frames robot start=2 end=9", "frames"),
+    ] {
+        let job = say(text);
+        assert_eq!(job["status"], "done", "{text}: {job}");
+        assert!(
+            job["content"].to_string().contains(change),
+            "{text}: {job:#}"
+        );
+    }
+    let made = say("new second");
+    assert_eq!(
+        (&made["status"], &made["project"]),
+        (&json!("done"), &json!("second"))
+    );
+    let id = &made["id"];
+    assert_eq!(say(&format!("job {id}"))["id"], *id);
+    assert!(say(&format!("log {id}"))["text"].is_string());
+    let before = whole.robot();
+    say("undo robot");
+    assert_ne!(whole.robot(), before);
+    say("redo robot");
+    assert_eq!(whole.robot(), before);
+}
+
+#[test]
+fn an_agent_without_a_name_is_still_an_agent() {
+    use plugin_kit::Program;
+    let whole = Whole::new();
+    let door = crate::api::ForAgents(whole.studio.clone());
+    // The socket is for agents, so it does not help to say one is a person
+    let ask = |name: &str| {
+        let mut caller = alex();
+        caller.by.name = name.into();
+        door.answer(&caller, script("x = 1")).unwrap()["job"].clone()
+    };
+    let job = ask("Robot\n7");
+    assert_eq!(job["status"], "asking");
+    assert_eq!(job["by"]["name"], "Robot7");
+    assert_eq!(ask(" ")["by"]["name"], "An agent");
+}

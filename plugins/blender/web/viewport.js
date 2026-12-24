@@ -241,7 +241,7 @@ export function tools() {
   const now = project();
   const busy = isChanging();
   return [
-    h("select", { class: "bl-pick", "data-key": "project", "data-change": "project", "aria-label": "Project" }, state.projects.map(({ name }) => h("option", { value: name, selected: name === state.project }, name))),
+    state.projects.length > 0 && h("select", { class: "bl-pick", "data-key": "project", "data-change": "project", "aria-label": "Project" }, state.projects.map(({ name }) => h("option", { value: name, selected: name === state.project }, name))),
     button("New", "new-project", { "data-key": "new", title: "Make a new project" }),
     now && [
       chooser("mode", "What to show", [["scene", "Scene"], ["render", "Render"]], state.mode),
