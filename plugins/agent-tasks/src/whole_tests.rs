@@ -533,7 +533,7 @@ fn only_the_time_it_works_counts_for_the_limit() {
     let after = place.is(&id, "paused");
     assert!(place.texts(&id)[1].contains("its time limit"));
     let more = after["worked"].as_u64().unwrap() - agent["worked"].as_u64().unwrap();
-    assert!(more >= 1000 && more % 1000 == 0, "{more}");
+    assert!(more >= 1000 && more.is_multiple_of(1000), "{more}");
 }
 
 #[test]

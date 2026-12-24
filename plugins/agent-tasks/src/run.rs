@@ -1036,6 +1036,38 @@ mod tests {
         assert_eq!(harder(STOPPING * 2 + bit), Some(Signal::SIGKILL));
     }
 
+    fn say(script: &str, seconds: u64, most: Option<u64>) -> Plain {
+        let mut command = Command::new("bash");
+        let text = r#"text() { echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"'"$1"'"}}}'; }
+            stop() { echo '{"type":"stream_event","event":{"type":"content_block_stop"}}'; }
+            end() { echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.5,"usage":{}}'; }"#;
+        command.args(["-c", &format!("{text}\n{script}")]);
+        let place = crate::testing::temp_dir();
+        plain(
+            command,
+            &place,
+            String::new(),
+            Duration::from_secs(seconds),
+            most,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_plain_answer_is_put_together_and_kept_short() {
+        let out = say("stop; text One; stop; text Two; stop; end", 20, None);
+        assert_eq!((out.text.as_str(), out.cost), ("One\n\nTwo", 0.5));
+        assert_eq!(out.problem, None);
+        let out = say("echo broken >&2; exit 1", 20, None);
+        assert_eq!(out.problem.as_deref(), Some("broken"));
+        let out = say("exec sleep 15", 1, None);
+        assert!(out.problem.unwrap().contains("longer than 1 seconds"));
+        // Eight letters are two tokens
+        let wait = "trap 'text no; end; exit' INT; text 12345678; for i in {1..20}; do sleep 0.1; done; text yes; end";
+        assert_eq!(say(wait, 20, Some(2)).text, "12345678yes");
+        assert_eq!(say(wait, 20, Some(1)).text, "12345678no");
+    }
+
     #[test]
     fn the_time_limit_is_in_minutes() {
         assert!(!is_over(119, 2));
