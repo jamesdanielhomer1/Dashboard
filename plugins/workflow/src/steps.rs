@@ -5,6 +5,7 @@
 use std::{
     collections::HashMap,
     env,
+    ffi::OsStr,
     io::{Read, Write},
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
@@ -16,7 +17,7 @@ use std::{
 use mainlib::dashboards::files::version;
 use nix::{
     sys::signal::{Signal, killpg},
-    unistd::Pid,
+    unistd::{Pid, Uid},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -87,6 +88,36 @@ enum Target {
 fn on_path(name: &str) -> bool {
     let path = env::var_os("PATH").unwrap_or_default();
     env::split_paths(&path).any(|folder| folder.join(name).is_file())
+}
+
+/// A program that also finds the person's own services. A plugin is started by the whole server,
+/// which does not say where they are.
+fn start(name: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(name);
+    let place = format!("/run/user/{}", Uid::current());
+    if env::var_os("XDG_RUNTIME_DIR").is_none() && Path::new(&place).is_dir() {
+        command.env("XDG_RUNTIME_DIR", place);
+    }
+    command
+}
+
+/// What systemd says when the person may not do something, in words that help.
+fn not_allowed(name: &str, why: String) -> String {
+    let refused = ["authentication required", "Access denied", "not permitted"];
+    match refused.iter().any(|words| why.contains(words)) {
+        true => format!("this person may not restart {name}, because it belongs to the server"),
+        false => why,
+    }
+}
+
+/// The log of a service, or why it cannot be seen. journalctl only gives a hint about that.
+fn seen(name: &str, log: String) -> Result<String, String> {
+    if log.contains("-- No entries --") && log.contains("not seeing messages") {
+        return Err(format!(
+            "this person may not read the log of {name}. The groups adm and systemd-journal may"
+        ));
+    }
+    Ok(log)
 }
 
 /// Names of containers, services and datasets. Nothing here can be taken for an option.
@@ -173,7 +204,7 @@ impl Server {
 
     /// Asks something short, outside of any step.
     fn ask(&self, name: &str, args: &[&str]) -> Option<String> {
-        let mut command = Command::new(name);
+        let mut command = start(name);
         let output = command.args(args).stdin(Stdio::null()).output().ok()?;
         let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
         output.status.success().then_some(text)
@@ -210,7 +241,7 @@ impl Server {
         let lines = lines.unwrap_or(LOG_LINES).to_string();
         let mut command = match self.target(name)? {
             Target::Container => {
-                let mut command = Command::new("docker");
+                let mut command = start("docker");
                 command.args(["logs", "--timestamps", "--tail", &lines, name]);
                 command
             }
@@ -220,12 +251,14 @@ impl Server {
                 } else {
                     "--user-unit"
                 };
-                let mut command = Command::new("journalctl");
+                let mut command = start("journalctl");
                 command.args(["--no-pager", "-o", "short-iso", "-n", &lines, unit, name]);
+                // The words are looked at below
+                command.env("LC_ALL", "C.UTF-8");
                 command
             }
         };
-        self.program(&call.key, &mut command, "")
+        seen(name, self.program(&call.key, &mut command, "")?)
     }
 
     fn check(&self, call: &Call) -> Result<String, String> {
@@ -233,7 +266,7 @@ impl Server {
         if !address.starts_with("http://") && !address.starts_with("https://") {
             return Err("the address must start with http:// or https://".into());
         }
-        let mut command = Command::new("curl");
+        let mut command = start("curl");
         command.args([
             "-sS",
             "-o",
@@ -258,7 +291,7 @@ impl Server {
         if !is_name(image) {
             return Err(format!("\"{image}\" is not a name of an image"));
         }
-        let mut command = Command::new("docker");
+        let mut command = start("docker");
         // --init passes on the signal that stops it
         command.args([
             "run",
@@ -278,7 +311,7 @@ impl Server {
             return Err(format!("\"{dataset}\" is not a name of a ZFS dataset"));
         }
         let name = format!("{dataset}@workflow-{}", call.key);
-        self.program(&call.key, Command::new("zfs").args(["snapshot", &name]), "")?;
+        self.program(&call.key, start("zfs").args(["snapshot", &name]), "")?;
         Ok(format!("Restore point {name}"))
     }
 
@@ -286,22 +319,24 @@ impl Server {
         let name = call.card.runs_on.as_str();
         let mut command = match self.target(name)? {
             Target::Container => {
-                let mut command = Command::new("docker");
+                let mut command = start("docker");
                 command.args(["restart", name]);
                 command
             }
             Target::Service => {
-                let mut command = Command::new("systemctl");
+                let mut command = start("systemctl");
                 command.args(["restart", "--no-ask-password", name]);
+                command.env("LC_ALL", "C.UTF-8");
                 command
             }
             Target::OwnService => {
-                let mut command = Command::new("systemctl");
+                let mut command = start("systemctl");
                 command.args(["--user", "restart", name]);
                 command
             }
         };
-        self.program(&call.key, &mut command, "")?;
+        self.program(&call.key, &mut command, "")
+            .map_err(|why| not_allowed(name, why))?;
         Ok(format!("{name} was restarted"))
     }
 
@@ -327,7 +362,7 @@ impl Server {
             ));
         };
         let compose = |last: &[&str]| {
-            let mut command = Command::new("docker");
+            let mut command = start("docker");
             command.args(["compose", "-p", &project]);
             if let Some(folder) = label("project.working_dir") {
                 command.args(["--project-directory", &folder]);
@@ -344,7 +379,7 @@ impl Server {
     }
 
     fn command(&self, call: &Call) -> Result<String, String> {
-        let mut command = Command::new("sh");
+        let mut command = start("sh");
         command.args(["-c", text(&call.card, "command")]);
         self.program(&call.key, &mut command, &call.input)
     }
@@ -427,7 +462,7 @@ impl Server {
         // The Agents plugin keeps answers by id for good. Runs are numbered from 1 again if their
         // database is lost, so the id also says what was asked.
         request["id"] = json!(format!("{}-{}", call.key, version(&request.to_string())));
-        let mut command = Command::new(&self.agents);
+        let mut command = start(&self.agents);
         let output = self.program(
             &call.key,
             command.arg("step"),
@@ -722,6 +757,32 @@ mod tests {
         ] {
             assert_eq!(health_of(state), health, "{state}");
         }
+    }
+
+    #[test]
+    fn what_a_person_may_not_do_is_explained() {
+        let hint = "Hint: You are currently not seeing messages from other users and the system.\n";
+        let nothing = "-- No entries --\n";
+        assert!(
+            seen("web", format!("{hint}{nothing}"))
+                .unwrap_err()
+                .contains("may not read the log of web")
+        );
+        assert_eq!(seen("web", nothing.into()).unwrap(), nothing);
+        assert!(seen("web", format!("{hint}a line\n")).is_ok());
+        let refused = "Failed to restart web.service: Interactive authentication required.";
+        assert!(not_allowed("web", refused.into()).contains("may not restart web"));
+        assert_eq!(not_allowed("web", "it broke".into()), "it broke");
+    }
+
+    #[test]
+    fn programs_find_the_persons_own_services() {
+        let place = format!("/run/user/{}", Uid::current());
+        let given = start("sh")
+            .get_envs()
+            .any(|(name, value)| name == "XDG_RUNTIME_DIR" && value == Some(place.as_ref()));
+        let there = Path::new(&place).is_dir() && env::var_os("XDG_RUNTIME_DIR").is_none();
+        assert_eq!(given, there);
     }
 
     #[test]

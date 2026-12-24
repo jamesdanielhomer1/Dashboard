@@ -40,6 +40,10 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
   YAML with mistakes, a file changed by hand meanwhile, both themes, and 1440, 1024 and 390 wide.
 - Workflow steps on a real Docker container: logs, tests, restart, health check, update, and an
   alert when it stops.
+- Both plugins installed on a virtual Ubuntu 24.04 with its own kernel: system services and a
+  person's own, their logs and alerts, a ZFS snapshot, a schedule, and a power cut during a run.
+- Workflow's AI steps through the Agents plugin and Claude's own program with a small local model
+  (Qwen2.5 1.5B in llama.cpp): a summary, and a step that wrote a file.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 - Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
   tile, and only the keyboard.
@@ -50,8 +54,6 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
 ## Not checked
 
 - An agent with a real model, from Claude or a local one. That needs a key, or a model server.
-- Workflow steps against real system services or ZFS, only against stand-ins. AI steps ran through
-  the real Agents program, but with a stand-in for Claude's program.
 - Temperature against `sensors`, and processor use against `top`.
 - ZFS on a real pool. A test covers the adding up.
 - A real server. Everything ran in containers.

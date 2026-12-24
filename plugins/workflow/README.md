@@ -86,3 +86,7 @@ seconds. Check the file first with `mainlib-workflow check`.
 - Chat, webhooks, and searching by meaning (embed).
 - The controls Role-based access, Local network only and Dry run first. A run with one is refused.
 - Steps that need the root helper, such as restarting a system service without rights to it.
+
+Some steps need a right that an administrator gives the person: reading system logs (the group
+`systemd-journal`), Docker (the group `docker`, which is as good as root), and snapshots
+(`zfs allow alex snapshot,mount tank/files`). Without it the step fails and says so.

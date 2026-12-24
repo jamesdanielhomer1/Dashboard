@@ -94,6 +94,15 @@ mainlib plugin off agent-tasks >/dev/null; sleep 1
 ok "$(systemctl is-active "$AGENTS.service")" inactive "switched off, its program stops"
 ok "$(get capabilities | grep -c '"ok":true')" 1 "and the dashboard goes on"
 mainlib plugin on agent-tasks >/dev/null; sleep 1
+flow() { call -b /tmp/cookie -d "{\"request\":$1}" "$AT/api/plugins/workflow/ask"; }
+mainlib plugin add plugins/workflow --for pat --yes >/tmp/out 2>&1; ok $? 0 "Workflow is added beside it"
+sleep 2
+has "$(flow '{"do":"create","text":"name: Try\ncards:\n  - {type: command, name: Who, settings: {command: id -un}}\n"}')" '"id":"try"' "it saves a workflow"
+ok "$(stat -c '%U %a' /home/pat/.config/mainlib/workflows/try.yaml)" "pat 600" "in a file of the person themselves"
+VERSION="$(flow '{"open":{"id":"try"}}' | sed 's/.*"version":"\([^"]*\)".*/\1/')"
+has "$(flow "{\"do\":\"run\",\"id\":\"try\",\"version\":\"$VERSION\"}")" '"ok":true' "it starts a run"
+sleep 1
+has "$(flow '{"status":{"run":1}}')" '"result":"pat\n"' "and the step runs as the person"
 
 echo "- Failures stay where they happen"
 sign_in pat right-pat >/dev/null
