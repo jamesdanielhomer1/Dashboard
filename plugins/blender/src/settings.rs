@@ -121,7 +121,9 @@ impl Settings {
         // An empty file means that nothing was changed
         let settings: Option<Self> = serde_saphyr::from_str(text).map_err(|error| {
             let error = error.without_snippet();
-            let words = error.to_string();
+            let words = error
+                .to_string()
+                .replace("invalid u64", "This needs a whole number");
             let words = words.lines().next().unwrap_or_default();
             match error.location() {
                 Some(at) if !words.contains("line ") => format!("Line {}: {words}", at.line()),

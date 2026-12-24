@@ -493,6 +493,12 @@ fn run_for_people(
         }
     }
     for uid in wanted {
+        for stem in &stems {
+            // systemd counts starts, and would refuse a program after a few updates in a row.
+            // It does not know units that never ran, and says so, which is fine
+            let units = [".socket", ".service"].map(|kind| unit(stem, &format!("{uid}{kind}")));
+            let _ = (outside.systemctl)(&["reset-failed", &units[0], &units[1]]);
+        }
         // The places for jobs come first, because the program may want one at once
         for stem in stems[1..].iter() {
             let socket = unit(stem, &format!("{uid}.socket"));
@@ -838,6 +844,9 @@ mod tests {
         assert_eq!(server.settings().allowed, [Permission::Notify]);
         assert_eq!(server.settings().people, ["alex", "sam"]);
         assert!(server.told("stop mainlib-plugin-notes@*.socket mainlib-plugin-notes@*.service"));
+        assert!(server.told(
+            "reset-failed mainlib-plugin-notes@1001.socket mainlib-plugin-notes@1001.service"
+        ));
         assert!(server.told("enable --now mainlib-plugin-notes@1001.service"));
         let unit = server.places.units.join("mainlib-plugin-notes@.service");
         assert!(!fs::read_to_string(unit).unwrap().contains("IPAddressDeny"));
