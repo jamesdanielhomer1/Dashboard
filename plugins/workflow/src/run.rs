@@ -848,6 +848,64 @@ mod tests {
     }
 
     #[test]
+    fn the_log_says_how_it_went() {
+        let mut run = with("a:logs", |w| {
+            w.cards[0].controls.push(RETRY_LIMIT.into());
+            w.cards[0].settings.insert("tries".into(), json!(2));
+            w.cards[0].runs_on = "web".into();
+        });
+        run.go_on(1000);
+        fails(&mut run, "a");
+        fails(&mut run, "a");
+        let log: Vec<_> = (run.log.iter())
+            .map(|line| (line.level.as_str(), line.text.as_str()))
+            .collect();
+        for line in [
+            ("info", "A: started on web"),
+            ("critical", "A: failed: bad"),
+            ("info", "A: started on web, try 2"),
+        ] {
+            assert!(log.contains(&line), "{line:?} in {log:?}");
+        }
+        assert_eq!(
+            log.last().unwrap(),
+            &("critical", "Failed, 0 of 1 steps done")
+        );
+    }
+
+    #[test]
+    fn a_wrong_answer_is_told_apart_from_a_late_one() {
+        let mut run = start("p:approve");
+        run.go_on(1000);
+        let mut answer = |answer| run.answer("p", answer, "alex", 1);
+        assert_eq!(
+            answer(Answer::Again).unwrap_err(),
+            "that is not an answer to this step"
+        );
+        answer(Answer::Approve).unwrap();
+        assert_eq!(
+            answer(Answer::Approve).unwrap_err(),
+            "this step is not waiting for an answer"
+        );
+        let level = |text: &str| {
+            let found = run.log.iter().find(|line| line.text.contains(text));
+            found.unwrap().level.clone()
+        };
+        assert_eq!(level("pproved"), "ok");
+    }
+
+    #[test]
+    fn only_the_check_at_the_end_starts_a_loop_again() {
+        let mut run = with("a:logs>m m:logs>d d:log>t t:test>r r:report>a", |w| {
+            w.cards[0].controls.push(RETRY_LIMIT.into());
+        });
+        run.go_on(1000);
+        done(&mut run, "a", "");
+        assert_eq!(names(&fails(&mut run, "m")), "");
+        assert_eq!(run.state, RunState::Failed);
+    }
+
+    #[test]
     fn a_loop_goes_around_until_its_check_passes() {
         let make = || {
             with(

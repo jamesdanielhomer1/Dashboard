@@ -461,6 +461,22 @@ cards:
     }
 
     #[test]
+    fn several_lines_stay_readable() {
+        assert_eq!(
+            entry("command", &json!("one\n\ntwo\n"), 2),
+            ["  command: |", "    one", "", "    two"]
+        );
+        assert_eq!(
+            entry("command", &json!("one\ntwo"), 0),
+            ["command: |-", "  one", "  two"]
+        );
+        assert_eq!(entry("settings", &json!({}), 0), ["settings: {}"]);
+        for odd in ["one", " a\nb", "a\nb\n\n", "a\r\nb", "a\n  \nb"] {
+            assert_eq!(entry("x", &json!(odd), 0).len(), 1, "{odd:?}");
+        }
+    }
+
+    #[test]
     fn only_the_changed_lines_change() {
         assert_eq!(change(FILE, |_| {}), FILE);
         type Change = fn(&mut Workflow);

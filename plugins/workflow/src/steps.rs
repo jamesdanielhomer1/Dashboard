@@ -5,7 +5,7 @@
 use std::{
     collections::HashMap,
     env,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io::{Read, Write},
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
@@ -73,6 +73,8 @@ pub trait Steps: Send + Sync {
 pub struct Server {
     home: PathBuf,
     agents: PathBuf,
+    /// Where programs are looked for. The tests put stand-ins there.
+    path: OsString,
     /// The programs that are running, by the step that started them.
     running: Mutex<HashMap<String, i32>>,
 }
@@ -83,22 +85,6 @@ enum Target {
     Service,
     /// A service of the person, not of the whole server.
     OwnService,
-}
-
-fn on_path(name: &str) -> bool {
-    let path = env::var_os("PATH").unwrap_or_default();
-    env::split_paths(&path).any(|folder| folder.join(name).is_file())
-}
-
-/// A program that also finds the person's own services. A plugin is started by the whole server,
-/// which does not say where they are.
-fn start(name: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(name);
-    let place = format!("/run/user/{}", Uid::current());
-    if env::var_os("XDG_RUNTIME_DIR").is_none() && Path::new(&place).is_dir() {
-        command.env("XDG_RUNTIME_DIR", place);
-    }
-    command
 }
 
 /// What systemd says when the person may not do something, in words that help.
@@ -151,8 +137,25 @@ impl Server {
         Self {
             home: home.into(),
             agents: AGENTS.into(),
+            path: env::var_os("PATH").unwrap_or_default(),
             running: Mutex::default(),
         }
+    }
+
+    fn on_path(&self, name: &str) -> bool {
+        env::split_paths(&self.path).any(|folder| folder.join(name).is_file())
+    }
+
+    /// A program that also finds the person's own services. A plugin is started by the whole
+    /// server, which does not say where they are.
+    fn start(&self, name: impl AsRef<OsStr>) -> Command {
+        let mut command = Command::new(name);
+        command.env("PATH", &self.path);
+        let place = format!("/run/user/{}", Uid::current());
+        if env::var_os("XDG_RUNTIME_DIR").is_none() && Path::new(&place).is_dir() {
+            command.env("XDG_RUNTIME_DIR", place);
+        }
+        command
     }
 
     /// Runs a program to its end and gives everything it wrote.
@@ -204,7 +207,7 @@ impl Server {
 
     /// Asks something short, outside of any step.
     fn ask(&self, name: &str, args: &[&str]) -> Option<String> {
-        let mut command = start(name);
+        let mut command = self.start(name);
         let output = command.args(args).stdin(Stdio::null()).output().ok()?;
         let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
         output.status.success().then_some(text)
@@ -217,7 +220,7 @@ impl Server {
             ));
         }
         let container = ["container", "inspect", "-f", "{{.Name}}", name];
-        if on_path("docker") && self.ask("docker", &container).is_some() {
+        if self.on_path("docker") && self.ask("docker", &container).is_some() {
             return Ok(Target::Container);
         }
         let loaded = |own: &[&str]| {
@@ -241,7 +244,7 @@ impl Server {
         let lines = lines.unwrap_or(LOG_LINES).to_string();
         let mut command = match self.target(name)? {
             Target::Container => {
-                let mut command = start("docker");
+                let mut command = self.start("docker");
                 command.args(["logs", "--timestamps", "--tail", &lines, name]);
                 command
             }
@@ -251,7 +254,7 @@ impl Server {
                 } else {
                     "--user-unit"
                 };
-                let mut command = start("journalctl");
+                let mut command = self.start("journalctl");
                 command.args(["--no-pager", "-o", "short-iso", "-n", &lines, unit, name]);
                 // The words are looked at below
                 command.env("LC_ALL", "C.UTF-8");
@@ -266,7 +269,7 @@ impl Server {
         if !address.starts_with("http://") && !address.starts_with("https://") {
             return Err("the address must start with http:// or https://".into());
         }
-        let mut command = start("curl");
+        let mut command = self.start("curl");
         command.args([
             "-sS",
             "-o",
@@ -291,7 +294,7 @@ impl Server {
         if !is_name(image) {
             return Err(format!("\"{image}\" is not a name of an image"));
         }
-        let mut command = start("docker");
+        let mut command = self.start("docker");
         // --init passes on the signal that stops it
         command.args([
             "run",
@@ -311,7 +314,7 @@ impl Server {
             return Err(format!("\"{dataset}\" is not a name of a ZFS dataset"));
         }
         let name = format!("{dataset}@workflow-{}", call.key);
-        self.program(&call.key, start("zfs").args(["snapshot", &name]), "")?;
+        self.program(&call.key, self.start("zfs").args(["snapshot", &name]), "")?;
         Ok(format!("Restore point {name}"))
     }
 
@@ -319,18 +322,18 @@ impl Server {
         let name = call.card.runs_on.as_str();
         let mut command = match self.target(name)? {
             Target::Container => {
-                let mut command = start("docker");
+                let mut command = self.start("docker");
                 command.args(["restart", name]);
                 command
             }
             Target::Service => {
-                let mut command = start("systemctl");
+                let mut command = self.start("systemctl");
                 command.args(["restart", "--no-ask-password", name]);
                 command.env("LC_ALL", "C.UTF-8");
                 command
             }
             Target::OwnService => {
-                let mut command = start("systemctl");
+                let mut command = self.start("systemctl");
                 command.args(["--user", "restart", name]);
                 command
             }
@@ -362,7 +365,7 @@ impl Server {
             ));
         };
         let compose = |last: &[&str]| {
-            let mut command = start("docker");
+            let mut command = self.start("docker");
             command.args(["compose", "-p", &project]);
             if let Some(folder) = label("project.working_dir") {
                 command.args(["--project-directory", &folder]);
@@ -379,7 +382,7 @@ impl Server {
     }
 
     fn command(&self, call: &Call) -> Result<String, String> {
-        let mut command = start("sh");
+        let mut command = self.start("sh");
         command.args(["-c", text(&call.card, "command")]);
         self.program(&call.key, &mut command, &call.input)
     }
@@ -462,7 +465,7 @@ impl Server {
         // The Agents plugin keeps answers by id for good. Runs are numbered from 1 again if their
         // database is lost, so the id also says what was asked.
         request["id"] = json!(format!("{}-{}", call.key, version(&request.to_string())));
-        let mut command = start(&self.agents);
+        let mut command = self.start(&self.agents);
         let output = self.program(
             &call.key,
             command.arg("step"),
@@ -491,7 +494,7 @@ impl Server {
 impl Steps for Server {
     fn missing(&self, card: &CardType) -> Option<String> {
         let needs = |program: &str, name: &str| {
-            (!on_path(program)).then(|| format!("{name} is not installed on this server"))
+            (!self.on_path(program)).then(|| format!("{name} is not installed on this server"))
         };
         match card.name {
             "embed" => {
@@ -778,11 +781,152 @@ mod tests {
     #[test]
     fn programs_find_the_persons_own_services() {
         let place = format!("/run/user/{}", Uid::current());
-        let given = start("sh")
+        let given = Server::new(&temp_dir())
+            .start("sh")
             .get_envs()
             .any(|(name, value)| name == "XDG_RUNTIME_DIR" && value == Some(place.as_ref()));
         let there = Path::new(&place).is_dir() && env::var_os("XDG_RUNTIME_DIR").is_none();
         assert_eq!(given, there);
+    }
+
+    /// A server with stand-ins for these programs. They write down how they were called.
+    fn with_programs(programs: &[(&str, &str)]) -> (Server, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let home = temp_dir();
+        let bin = home.join("bin");
+        fs::create_dir(&bin).unwrap();
+        let log = home.join("log");
+        for (name, script) in programs {
+            let text = format!(
+                "#!/bin/sh\necho \"{name} $*\" >> '{}'\n{script}\n",
+                log.display()
+            );
+            fs::write(bin.join(name), text).unwrap();
+            fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut server = Server::new(&home);
+        server.path = format!("{}:/usr/bin:/bin", bin.display()).into();
+        (server, log)
+    }
+
+    /// What was called to change something, without the questions before it.
+    fn called(log: &Path) -> Vec<String> {
+        let text = fs::read_to_string(log).unwrap_or_default();
+        let asks = |line: &str| line.contains(" inspect ") || line.contains(" show ");
+        let lines = text.lines().filter(|line| !asks(line)).map(String::from);
+        let lines = lines.collect();
+        let _ = fs::remove_file(log);
+        lines
+    }
+
+    const DOCKER: &str = r#"case "$*" in
+  *other*) exit 1 ;;
+  *working_dir*) echo /srv/web ;;
+  *config_files*) echo /srv/web/a.yaml,/srv/web/b.yaml ;;
+  *compose.project*plain*) echo "<no value>" ;;
+  *compose.project*) echo site ;;
+  *compose.service*) echo front ;;
+  *State*) echo "running healthy" ;;
+  *) echo "did it" ;;
+esac"#;
+
+    #[test]
+    fn containers_get_exactly_these_commands() {
+        let (server, log) = with_programs(&[("docker", DOCKER), ("systemctl", "exit 1")]);
+        let run = |kind: &str, on: &str, settings: Value| {
+            let mut call = call(kind, settings);
+            call.card.runs_on = on.into();
+            let outcome = server.run(&call);
+            (outcome, called(&log))
+        };
+        let (outcome, calls) = run("restart", "web", json!({}));
+        assert_eq!(outcome, Outcome::Done("web was restarted".into()));
+        assert_eq!(calls, ["docker restart web"]);
+
+        let (outcome, calls) = run("logs", "web", json!({ "lines": 7 }));
+        assert_eq!(outcome, Outcome::Done("did it\n".into()));
+        assert_eq!(calls, ["docker logs --timestamps --tail 7 web"]);
+
+        let (outcome, calls) = run("update", "web", json!({}));
+        assert_eq!(
+            outcome,
+            Outcome::Done("did it\ndid it\nweb was updated".into())
+        );
+        let files = "-f /srv/web/a.yaml -f /srv/web/b.yaml";
+        let compose = format!("docker compose -p site --project-directory /srv/web {files}");
+        assert_eq!(
+            calls,
+            [
+                format!("{compose} pull front"),
+                format!("{compose} up -d --no-deps front")
+            ]
+        );
+        let (outcome, calls) = run("update", "plain", json!({}));
+        assert!(matches!(outcome, Outcome::Failed(why) if why.contains("not made with")));
+        assert!(calls.is_empty());
+
+        let (outcome, calls) = run("restart", "other", json!({}));
+        assert!(matches!(outcome, Outcome::Failed(why) if why.contains("no container or service")));
+        assert!(calls.is_empty());
+
+        let settings = json!({ "image": "node:22", "command": "npm test" });
+        let (outcome, calls) = run("test", "", settings);
+        assert_eq!(outcome, Outcome::Done("did it\n".into()));
+        assert_eq!(calls, ["docker run --rm --init node:22 sh -c npm test"]);
+        let (outcome, calls) = run("test", "", json!({ "image": "-v/:/x", "command": "ls" }));
+        assert!(matches!(outcome, Outcome::Failed(why) if why.contains("not a name")));
+        assert!(calls.is_empty());
+        assert_eq!(server.health("web"), Some(Health::Fine));
+    }
+
+    #[test]
+    fn services_and_snapshots_get_exactly_these_commands() {
+        // "mine" is a service of the person, the others belong to the server
+        let systemctl = r#"case "$*" in
+  "--user show"*LoadState*mine) echo loaded ;;
+  *LoadState*mine) echo not-found ;;
+  *LoadState*) echo loaded ;;
+  "--user show"*ActiveState*) echo active ;;
+  *ActiveState*) echo failed ;;
+esac"#;
+        let (server, log) = with_programs(&[
+            ("docker", "exit 1"),
+            ("systemctl", systemctl),
+            ("journalctl", "echo a line"),
+            ("zfs", ""),
+        ]);
+        let run = |kind: &str, on: &str| {
+            let mut call = call(kind, json!({}));
+            call.card.runs_on = on.into();
+            assert!(matches!(server.run(&call), Outcome::Done(_)), "{kind} {on}");
+            called(&log).join("; ")
+        };
+        assert_eq!(
+            run("restart", "web"),
+            "systemctl restart --no-ask-password web"
+        );
+        assert_eq!(run("restart", "mine"), "systemctl --user restart mine");
+        let journal = "journalctl --no-pager -o short-iso -n 200";
+        assert_eq!(run("logs", "web"), format!("{journal} --unit web"));
+        assert_eq!(run("logs", "mine"), format!("{journal} --user-unit mine"));
+        assert_eq!(
+            run("snapshot", "tank/a"),
+            "zfs snapshot tank/a@workflow-1-a-1"
+        );
+        assert_eq!(server.health("web"), Some(Health::Stopped));
+        assert_eq!(server.health("mine"), Some(Health::Fine));
+        let mut call = call("snapshot", json!({}));
+        call.card.runs_on = "-r tank".into();
+        assert!(matches!(server.run(&call), Outcome::Failed(_)));
+        assert!(called(&log).is_empty());
+    }
+
+    #[test]
+    fn a_program_that_is_missing_is_named() {
+        let (mut server, _) = with_programs(&[]);
+        server.path = "/no/such/folder".into();
+        let failed = server.check(&call("check", json!({ "address": "http://localhost/" })));
+        assert_eq!(failed.unwrap_err(), "curl is not installed");
     }
 
     #[test]
@@ -828,6 +972,6 @@ mod tests {
         }
         server.agents = "/bin/sh".into();
         assert_eq!(missing(&server, "plan"), None);
-        assert!(on_path("sh") && !on_path("no-such-program"));
+        assert!(server.on_path("sh") && !server.on_path("no-such-program"));
     }
 }

@@ -599,6 +599,34 @@ cards:
 ";
 
     #[test]
+    fn the_tile_shows_who_waits_first() {
+        let b = bench();
+        let start = |name: &str| {
+            let text = format!("name: {name}\ncards:\n  - {{type: approve, name: Allow it}}\n");
+            let made = b.good(json!({ "do": "create", "text": text }));
+            json!({ "do": "run", "id": made["id"], "version": made["version"] })
+        };
+        let (one, two) = (start("One"), start("Two"));
+        let first = b.good(one.clone())["run"]["id"].clone();
+        b.wait(&first, "needs_you");
+        assert_eq!(b.good(one)["run"]["state"], "queued");
+        let last = b.good(two)["run"]["id"].clone();
+        b.wait(&last, "needs_you");
+
+        let tile = |only: &str| {
+            let tile = b.good(json!({ "tile": "state", "settings": { "workflow": only } }));
+            let title = |one: &Value| format!("{} {}", one["title"], one["status"]);
+            let more = tile["tasks"].as_array().cloned().unwrap_or_default();
+            let all: Vec<_> = std::iter::once(&tile).chain(&more).map(title).collect();
+            all.join(", ").replace('"', "")
+        };
+        assert_eq!(tile(""), "One blocked, Two blocked, One queued");
+        assert_eq!(tile("ONE"), "One blocked, One queued", "by its name");
+        assert_eq!(tile("two"), "Two blocked", "by its file");
+        assert_eq!(tile("three"), "null null");
+    }
+
+    #[test]
     fn a_workflow_from_first_to_last() {
         let b = bench();
         let list = b.good(json!({ "list": {} }));

@@ -303,6 +303,146 @@ mod tests {
     }
 
     #[test]
+    fn cards_keep_a_space_around_them() {
+        let one = Area {
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 50,
+        };
+        for (x, y, touches) in [
+            (123, 0, true),
+            (124, 0, false),
+            (-123, 0, true),
+            (-124, 0, false),
+            (0, 73, true),
+            (0, 74, false),
+            (0, -73, true),
+            (0, -74, false),
+        ] {
+            let other = Area { x, y, ..one };
+            assert_eq!(one.touches(&other), touches, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn a_card_is_in_a_group_when_its_middle_is() {
+        let group = Area {
+            x: 100,
+            y: 200,
+            w: 300,
+            h: 200,
+        };
+        for (x, y, is_in) in [
+            (50, 270, true),
+            (49, 270, false),
+            (349, 270, true),
+            (350, 270, false),
+            (200, 170, true),
+            (200, 169, false),
+            (200, 369, true),
+            (200, 370, false),
+        ] {
+            let card = Area {
+                x,
+                y,
+                w: 100,
+                h: 60,
+            };
+            assert_eq!(group.middle_of(&card), is_in, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn it_goes_the_shortest_way_out() {
+        let mut made = flow("a:text");
+        made.cards[0].at = Some([0, 0]);
+        let from = |x, y| {
+            free(
+                &made,
+                Area {
+                    x,
+                    y,
+                    w: 190,
+                    h: 60,
+                },
+            )
+        };
+        assert_eq!(from(0, 0), [0, 120], "down");
+        assert_eq!(from(180, 0), [220, 0], "right");
+        assert_eq!(from(0, -70), [0, -110], "up");
+        assert_eq!(from(-180, 0), [-220, 0], "left");
+    }
+
+    #[test]
+    fn heights_add_up() {
+        let mut made = flow("a:ask>t,u t:text>b u:text b:ask c:ask");
+        let height = |made: &Workflow, id: &str| size(made, made.card(id).unwrap())[1];
+        assert_eq!(height(&made, "c"), 46 + 20 + 28);
+        assert_eq!(height(&made, "b"), 94 + (22 + 29) + 16, "one input");
+        assert_eq!(height(&made, "a"), 94 + (22 + 2 * 29) + 16, "two outputs");
+        made.cards[3].to = vec!["u".into()];
+        assert_eq!(height(&made, "b"), 94 + 2 * (22 + 29) + 16, "one of each");
+        assert_eq!(height(&made, "t"), 46 + 20);
+        made.cards[1].description = "x".repeat(20);
+        assert_eq!(height(&made, "t"), 46 + 20 + 2 * 18);
+        made.cards[4].controls = vec!["Read-only".into(), "Keep a record".into()];
+        assert_eq!(height(&made, "c"), 94 + 16 + 2 * 29);
+        made.cards[4].description = "x".repeat(28);
+        assert_eq!(height(&made, "c"), 94 + 16 + 2 * 29 + 2 * 18);
+    }
+
+    #[test]
+    fn new_places_are_exact() {
+        let mut made = flow("a:ask>b,t b:logs t:text>c c:ask x:chat");
+        made.cards[0].at = Some([100, 100]);
+        made.cards[1].at = Some([420, 100]);
+        fill(&mut made);
+        assert_eq!(at(&made, "t"), [190, 100 + 161 + 32]);
+        assert_eq!(at(&made, "c"), [190 + 190 + 70, 293]);
+        assert_eq!(at(&made, "x"), [100, 293 + 161 + 60]);
+
+        let mut made = flow("a:ask>b b:ask t:text>u u:text");
+        made.cards[0].at = Some([0, 0]);
+        made.cards[2].at = Some([0, 900]);
+        fill(&mut made);
+        assert_eq!(at(&made, "b"), [250 + 70, 0], "a step goes to the right");
+        assert_eq!(at(&made, "u"), [190 + 70, 900], "so does data after data");
+    }
+
+    #[test]
+    fn columns_are_exact() {
+        let mut made = flow("a:ask>t,u t:text>b u:text b:logs>d d:ask c:command n:note m:note");
+        made.card_mut("n").unwrap().size = Some([100, 90]);
+        fill(&mut made);
+        let places = ["a", "t", "u", "c", "b", "d", "n", "m"].map(|id| at(&made, id));
+        assert_eq!(
+            places,
+            [
+                [0, 220],
+                [90, 220 + 190 + 34],
+                [90, 444 + 66 + 16],
+                [0, 526 + 66 + 16 + 40],
+                [410, 120],
+                [820, 220],
+                [0, -80],
+                [124, -80],
+            ]
+        );
+    }
+
+    #[test]
+    fn data_of_a_step_in_a_group_gets_a_column() {
+        let mut made = flow("g:group a:ask>t t:text");
+        made.cards[0].at = Some([0, 0]);
+        made.cards[0].size = Some([400, 300]);
+        made.cards[1].at = Some([50, 50]);
+        tidy(&mut made);
+        assert_eq!(at(&made, "a"), [50, 50]);
+        assert_eq!(at(&made, "t"), [410, 360]);
+    }
+
+    #[test]
     fn a_card_grows_with_what_it_shows() {
         let made = flow("a:ask>t t:text>b b:ask c:ask n:note g:group");
         let height = |id: &str| size(&made, made.card(id).unwrap())[1];
