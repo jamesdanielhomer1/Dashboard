@@ -41,6 +41,10 @@ case "$prompt" in
   *fail*) end success true "API Error: 401" ;;
   *limit*) end error_max_budget_usd true "" ;;
   *word.txt*) text "$(cat word.txt)"; end success false ok ;;
+  *hesitate*)
+    trap 'echo stop >>"$here/stops"' INT; text "Waiting"
+    while [ ! -e "$here/stops" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done
+    for _ in {1..125}; do sleep 0.02; done; end error_during_execution true Interrupted ;;
   *stubborn*) trap '' INT; text "Waiting"; while kill -0 $PPID 2>/dev/null; do sleep 0.02; done ;;
   *several*)
     stop='{"type":"stream_event","event":{"type":"content_block_stop"}}'
@@ -534,6 +538,16 @@ fn only_the_time_it_works_counts_for_the_limit() {
     assert!(place.texts(&id)[1].contains("its time limit"));
     let more = after["worked"].as_u64().unwrap() - agent["worked"].as_u64().unwrap();
     assert!(more >= 1000 && more.is_multiple_of(1000), "{more}");
+}
+
+#[test]
+fn a_program_is_asked_to_stop_only_once() {
+    let place = Place::new();
+    let id = place.start("hesitate", false);
+    place.works(&id);
+    place.office.desk(&id).unwrap().lock().agent.minutes = 0;
+    assert_eq!(place.is(&id, "paused")["cost"], 0.1);
+    assert_eq!(place.file("stops"), "stop\n");
 }
 
 #[test]
