@@ -1,0 +1,17 @@
+id: workflow
+name: Workflow
+about: Connected cards that the server runs in order, with steps for AI, for you and for the server
+version: 0.1.0
+api: 1
+tab: true
+page: index.html
+program: mainlib-workflow
+always: true      # schedules and alerts
+network: true     # web checks, containers and AI steps
+permissions: [tiles, notify]
+tiles:
+  - type: state
+    name: Workflow
+    about: The run that is going on, and what waits for you
+    every: 5
+    settings: [workflow]

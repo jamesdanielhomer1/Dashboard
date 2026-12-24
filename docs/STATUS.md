@@ -14,6 +14,9 @@ storage, each from its own source. Number and chart tiles, 24 hours of history.
 folder. The page edits them by dragging, with forms, or as text. A session process that runs as
 the person reads and writes them.
 
+**The Workflow plugin.** Workflows as YAML files, a canvas to edit them, and a program that runs them
+with approvals, limits, schedules and alerts. Its README lists what is not there yet.
+
 ## Next
 
 Milestone 4: containers, services, storage health, logs, Your services, and search.
@@ -26,10 +29,15 @@ Milestone 4: containers, services, storage health, logs, Your services, and sear
   cable, a stopped service, a mistake in the settings, and a tile made to crash.
 - Milestone 3 in a real browser: moving, splitting, resizing, tabs, undo, YAML with mistakes, a file
   changed elsewhere while editing, a stopped session process, only the keyboard, and phone width.
+- The Workflow plugin in a real browser, inside the dashboard: building, running, approving, undo,
+  YAML with mistakes, a file changed by hand meanwhile, both themes, and 1440, 1024 and 390 wide.
+- Workflow steps on a real Docker container: logs, tests, restart, health check, update, and an
+  alert when it stops.
 - Memory matched `free`, and storage matches `df` (a test compares it).
 
 ## Not checked
 
+- Workflow steps against real system services, ZFS or an AI agent, only against stand-ins.
 - Temperature against `sensors`, and processor use against `top`.
 - ZFS on a real pool. A test covers the adding up.
 - A real server. Everything ran in containers.
