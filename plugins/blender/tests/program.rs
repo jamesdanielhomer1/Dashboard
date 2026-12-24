@@ -96,6 +96,41 @@ fn the_page_and_agents_reach_the_same_program() {
     assert!(!wrong.status.success(), "{wrong:?}");
 }
 
+/// `mainlib-blender step` with this on its standard input, as Workflow calls it.
+fn step(program: &Program, text: &str) -> (bool, Value) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mainlib-blender"))
+        .arg("step")
+        .env("HOME", &program.home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(text.as_bytes()).unwrap();
+    drop(input);
+    let done = child.wait_with_output().unwrap();
+    let said = serde_json::from_slice(&done.stdout).unwrap();
+    (done.status.success(), said)
+}
+
+#[test]
+fn a_workflow_is_told_why_a_render_failed() {
+    let program = Program::start("step");
+    let (good, said) = step(&program, "not json");
+    assert!(!good);
+    assert_eq!(said["status"], "failed");
+    let error = said["error"].as_str().unwrap();
+    assert!(error.contains("could not be read"), "{error}");
+    let (good, said) = step(
+        &program,
+        &json!({ "id": "w1", "project": "nope" }).to_string(),
+    );
+    assert!(!good);
+    assert_eq!(said["status"], "failed", "{said}");
+    let error = said["error"].as_str().unwrap();
+    assert!(error.contains("no project named nope"), "{error}");
+}
+
 #[test]
 fn without_the_program_a_command_says_so() {
     let name = format!("mainlib-blender-alone-{}", std::process::id());
