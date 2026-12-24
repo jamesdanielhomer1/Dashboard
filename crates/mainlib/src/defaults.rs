@@ -59,6 +59,8 @@ pub const STORE_RETRY_MS: u64 = 30_000;
 pub const PLUGIN_SETTINGS: &str = "/etc/mainlib/plugins";
 pub const PLUGIN_FILES: &str = "/usr/local/lib/mainlib/plugins";
 pub const PLUGIN_PROGRAMS: &str = "/usr/local/bin";
+/// Folders that locked-away jobs of plugins may write in, one for each plugin and person.
+pub const PLUGIN_WORK: &str = "/var/lib/dashboard-plugins";
 pub const PLUGIN_SOCKETS: &str = "/run/mainlib-plugin";
 pub const UNITS: &str = "/etc/systemd/system";
 /// Longest time the program of a plugin may take for one answer.
