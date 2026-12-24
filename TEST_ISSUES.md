@@ -21,3 +21,19 @@ does nothing wrong: something did answer.
 **Proposal.** After closing the server, wait until nothing answers, for at most five seconds, and
 fail if something still does. What the tests check stays the same. Tried in a separate copy: 75 runs
 of all tests without a failure.
+
+## One sign-in test fails now and then
+
+Open since 24 December 2026.
+
+- `a_session_process_is_ended_even_if_nobody_waited_for_the_sign_in` in `crates/mainlib/src/web/tests.rs`
+
+**What happens.** The test gives up on a sign-in that takes 0.3 seconds, waits 0.6 seconds, and then
+expects it to be finished behind the scenes. It failed once on GitHub, while the same commit passed
+in another run. 144 runs of only this test on another computer all passed.
+
+**Likely cause.** On a busy computer the sign-in takes longer than the fixed wait. The dashboard
+itself does nothing wrong.
+
+**Proposal.** Look every few milliseconds whether the sign-in is finished, for at most five seconds,
+and fail if it is not. The same for the wait at the end of the test. What it checks stays the same.
