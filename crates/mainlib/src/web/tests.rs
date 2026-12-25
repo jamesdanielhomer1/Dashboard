@@ -186,7 +186,6 @@ async fn nothing_but_the_page_itself_is_open_without_signing_in() {
         ("GET", "/api/log"),
         ("GET", "/api/metrics?name=cpu&from=0&to=1"),
         ("GET", "/api/days?name=cpu"),
-        ("GET", "/api/shares/files"),
         ("GET", "/api/states?of=containers&from=0"),
         ("POST", "/api/active"),
         ("POST", "/api/logout-all"),
@@ -422,54 +421,6 @@ async fn what_ran_when_is_written_down() {
     );
     let path = "/api/states?of=people&from=0";
     assert_eq!(site.status("GET", path, &cookie).await, 404);
-}
-
-/// Names of open files can say a lot about someone, so not everybody sees them.
-#[tokio::test]
-async fn open_files_are_for_people_who_manage_the_server() {
-    let site = Site::new();
-    let cookie = site.cookie("alex").await;
-    let answer_rights = |listener: UnixListener, sure: bool| async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let answer = json!({ "answer": "rights", "root": false, "docker": false, "no_sudo": null,
-            "sudo_is_sure": sure });
-        let mut line = String::new();
-        BufReader::new(&mut stream)
-            .read_line(&mut line)
-            .await
-            .unwrap();
-        stream
-            .write_all(answer.to_string().as_bytes())
-            .await
-            .unwrap();
-    };
-    let act = site.dir.join("7-act.sock");
-    let ask = || site.send(request("GET", "/api/shares/files", &cookie, ""));
-    let (_, (parts, _)) = tokio::join!(
-        answer_rights(UnixListener::bind(&act).unwrap(), false),
-        ask()
-    );
-    assert_eq!(parts.status, StatusCode::FORBIDDEN);
-    fs::remove_file(&act).unwrap();
-    let watcher = UnixListener::bind(site.dir.join("watch.sock")).unwrap();
-    let watch = async {
-        let (mut stream, _) = watcher.accept().await.unwrap();
-        let mut line = String::new();
-        BufReader::new(&mut stream)
-            .read_line(&mut line)
-            .await
-            .unwrap();
-        assert_eq!(line.trim(), r#"{"look":"open_files"}"#);
-        let answer = json!({ "answer": "found", "details": { "films": ["a.mkv"] } });
-        stream
-            .write_all(format!("{answer}\n").as_bytes())
-            .await
-            .unwrap();
-    };
-    let rights = answer_rights(UnixListener::bind(&act).unwrap(), true);
-    let (_, (), (parts, body)) = tokio::join!(rights, watch, ask());
-    assert_eq!(parts.status, StatusCode::OK);
-    assert_eq!(body["files"], json!({ "films": ["a.mkv"] }));
 }
 
 #[tokio::test]

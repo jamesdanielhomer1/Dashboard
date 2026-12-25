@@ -1,4 +1,4 @@
-# Pools, drives, file systems and shared folders.
+# Pools, drives and file systems.
 # Change it here or with Edit on the page: both change this file, and your comments stay.
 # Tiles for things this server does not have are left out.
 version: 1
@@ -16,10 +16,7 @@ layout:
           type: drives
     - size: 44
       rows:
-        - size: 34
-          type: shares
-        - size: 66
-          tabs:
+        - tabs:
             - type: chart
               title: Disk throughput
               metrics: [rd, wr]

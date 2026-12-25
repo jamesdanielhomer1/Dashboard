@@ -151,11 +151,6 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/cursor.js", JS, include_bytes!("../../../web/cursor.js")),
     ("/facts.js", JS, include_bytes!("../../../web/facts.js")),
     (
-        "/tiles/gpu/tile.js",
-        JS,
-        include_bytes!("../../../web/tiles/gpu/tile.js"),
-    ),
-    (
         "/tiles/script/tile.js",
         "text/javascript",
         include_bytes!("../../../web/tiles/script/tile.js"),
@@ -176,11 +171,6 @@ const FILES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../../../web/tiles/processes/tile.js"),
     ),
     (
-        "/tiles/shares/tile.js",
-        JS,
-        include_bytes!("../../../web/tiles/shares/tile.js"),
-    ),
-    (
         "/tiles/timeline/states.js",
         JS,
         include_bytes!("../../../web/tiles/timeline/states.js"),
@@ -189,11 +179,6 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/tiles/timeline/tile.js",
         JS,
         include_bytes!("../../../web/tiles/timeline/tile.js"),
-    ),
-    (
-        "/tiles/ups/tile.js",
-        JS,
-        include_bytes!("../../../web/tiles/ups/tile.js"),
     ),
     (
         "/tiles/drives/tile.js",

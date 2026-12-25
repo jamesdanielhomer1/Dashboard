@@ -10,7 +10,6 @@ mod load;
 mod memory;
 mod network;
 mod temperature;
-mod ups;
 
 use std::{
     fs,
@@ -23,8 +22,8 @@ use serde_json::Value;
 use crate::defaults;
 
 /// Every metric that can be charted, by the name used in YAML, commands and the page.
-pub const METRICS: [&str; 13] = [
-    "cpu", "memp", "disk", "temp", "load", "rx", "tx", "rd", "wr", "gpu", "gput", "upsb", "upsl",
+pub const METRICS: [&str; 9] = [
+    "cpu", "memp", "disk", "temp", "load", "rx", "tx", "rd", "wr",
 ];
 
 /// One answer from a source.
@@ -72,7 +71,6 @@ pub fn all(root: &Path) -> Vec<Box<dyn Source>> {
         Box::new(network::Network::new(root)),
         Box::new(disk_io::DiskIo::new(root)),
         Box::new(filesystems::Filesystems::new(root)),
-        Box::new(ups::UpsSource::new()),
     ]
 }
 
@@ -155,7 +153,6 @@ mod tests {
             "network",
             "disk_io",
             "filesystems",
-            "ups",
         ];
         assert_eq!(names, expected);
     }

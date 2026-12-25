@@ -1,4 +1,4 @@
-//! The watcher: looks at containers, pools, drives, graphics cards and shares as root, and changes nothing. systemd
+//! The watcher: looks at containers, pools and drives as root, and changes nothing. systemd
 //! starts one for each connection of the web service. It takes no commands: a request only
 //! names one of the things below, and the answer is what is there now.
 //!
@@ -7,9 +7,7 @@
 
 pub mod docker;
 pub mod drives;
-pub mod gpu;
 pub mod pools;
-pub mod shares;
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -37,10 +35,6 @@ pub enum Look {
     Containers,
     Pools,
     Drives,
-    Gpus,
-    Shares,
-    /// The names of the files that are open in shares.
-    OpenFiles,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -81,9 +75,6 @@ fn looker(look: Look) -> Box<dyn Looker> {
         Look::Containers => Box::new(docker::Containers::new(root)),
         Look::Pools => Box::new(pools::Pools::new(root)),
         Look::Drives => Box::new(drives::Drives::new(root)),
-        Look::Gpus => Box::new(gpu::Gpus::new(root)),
-        Look::Shares => Box::new(shares::Shares::new(root)),
-        Look::OpenFiles => Box::new(shares::OpenFiles(shares::Shares::new(root))),
     }
 }
 

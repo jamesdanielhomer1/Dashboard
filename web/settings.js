@@ -11,11 +11,7 @@ export const METRICS = {
   tx: { name: "Out", line: "Network out", unit: "B/s" },
   rd: { name: "Read", line: "Disk read", unit: "B/s" },
   wr: { name: "Written", line: "Disk write", unit: "B/s" },
-  gpu: { name: "Graphics card", line: "GPU", unit: "%", max: 100, warning: 85, critical: 97 },
-  gput: { name: "Graphics card temperature", line: "GPU temperature", unit: "°C", max: 100, warning: 80, critical: 92 },
   // For this one, little is bad.
-  upsb: { name: "UPS battery", unit: "%", max: 100, warning: 50, critical: 20, low: true },
-  upsl: { name: "UPS load", unit: "%", max: 100, warning: 70, critical: 90 },
 };
 
 /** Sources that are lists instead of numbers. Tiles name them the way they name metrics. */
@@ -27,9 +23,6 @@ export const SOURCES = {
   drives: "Drives",
   updates: "Updates",
   processes: "Processes",
-  shares: "Shares",
-  gpus: "Graphics card",
-  ups: "UPS",
 };
 
 const MINUTE = 60_000;

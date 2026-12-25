@@ -19,7 +19,7 @@ use serde_json::Value;
 use crate::{
     defaults,
     sources::Source,
-    watch::{Look, Watched, gpu},
+    watch::{Look, Watched},
 };
 
 /// What was seen last, for the launcher, which builds on the others.
@@ -53,7 +53,6 @@ pub fn all(
         };
         Watched::new(name, look, every, watcher.into(), tell)
     };
-    let gpus = watched("gpus", Look::Gpus, defaults::GPU_EVERY);
     vec![
         Box::new(services::Services::new(root, seen.clone())),
         Box::new(watched(
@@ -66,8 +65,6 @@ pub fn all(
         Box::new(launcher::Launcher::new(file, seen.clone())),
         Box::new(updates::Updates::new(root)),
         Box::new(processes::Processes::new(root)),
-        Box::new(watched("shares", Look::Shares, defaults::POOLS_EVERY)),
-        Box::new(gpus.with(&["gpu", "gput"], gpu::values)),
         Box::new(images::Images::new(seen, Box::new(check_images))),
     ]
 }
@@ -97,17 +94,11 @@ mod tests {
                 "launcher",
                 "updates",
                 "processes",
-                "shares",
-                "gpus",
                 "images"
             ]
         );
         for source in &all {
-            let expected: &[&str] = match source.name() {
-                "gpus" => &["gpu", "gput"],
-                _ => &[],
-            };
-            assert_eq!(source.metrics(), expected, "{}", source.name());
+            assert!(source.metrics().is_empty(), "{}", source.name());
             assert!(source.every() >= defaults::LAUNCHER_EVERY);
             assert!(source.retry() >= defaults::READ_EVERY);
         }

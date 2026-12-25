@@ -32,7 +32,7 @@ with small lines, the Action log with a filter, all the hotkeys. Style, security
 open in a panel beside the tiles. The account menu says what you may do. Who may sign in, terminals, the
 time until signing out and plugins have switches that run `mainlib set` and `mainlib plugin` with sudo.
 
-**The look of the mock-up, third part.** Tiles for processes, shares, graphics cards, a UPS, usage by day and
+**The look of the mock-up, third part.** Tiles for processes, usage by day and
 states over time, with 30 days of history. Scrubs of pools, tests and sleep of drives, and what SMART says.
 Whether a container's image has a newer version. A tile that shows what a script of the person says.
 
@@ -117,7 +117,6 @@ The rest of the mock-up: alerts, Live Tiles, virtual machines and adding plugins
   Private ones that need a password are left out.
 - **An update of an image is only shown.** How a container was made is not known here, so making it again could lose
   something.
-- **Who uses an NFS share is only known while a file is open**, because the server keeps no list.
 - **The Updates screen changes nothing**, not even the lists: it shows the command to type. So there is no
   button to check again. It looks at the lists that the server fetched itself.
 - **What changes with a package comes from the internet**, from the servers of its makers, and only when

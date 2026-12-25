@@ -4,7 +4,7 @@ use super::*;
 use crate::{hub::Health, logs::Log, sources};
 
 /// Sources whose details are a list of things, by the word that asks for them.
-const LISTS: [(&str, &str, &str); 11] = [
+const LISTS: [(&str, &str, &str); 9] = [
     ("container", "containers", ""),
     ("service", "services", "services"),
     ("timer", "services", "timers"),
@@ -14,8 +14,6 @@ const LISTS: [(&str, &str, &str); 11] = [
     ("launcher", "launcher", "list"),
     ("update", "updates", "packages"),
     ("process", "processes", ""),
-    ("share", "shares", ""),
-    ("gpu", "gpus", "cards"),
 ];
 
 /// All things of a kind, or why they are not known.

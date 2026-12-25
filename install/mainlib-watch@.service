@@ -1,5 +1,5 @@
-# The watcher. It has to be root to look at Docker, at the health of drives and at who uses
-# shared folders. It changes nothing, cannot reach the network, and ends when the web service hangs up.
+# The watcher. It has to be root to look at Docker and at the health of drives. It changes
+# nothing, cannot reach the network, and ends when the web service hangs up.
 [Unit]
 Description=Dashboard watcher
 CollectMode=inactive-or-failed
@@ -17,8 +17,6 @@ UMask=0077
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SYS_RAWIO CAP_SYS_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=strict
-# The program that says who uses Samba's shares takes a lock there, even to look.
-ReadWritePaths=-/run/samba -/var/lib/samba/lock -/var/cache/samba
 ProtectHome=read-only
 PrivateTmp=yes
 PrivateNetwork=yes
