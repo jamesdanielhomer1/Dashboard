@@ -447,6 +447,7 @@ a { color: var(--link); }
 td { white-space: nowrap; vertical-align: middle; }
 td.name { width: 99%; min-width: 100px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 td.about-cell { max-width: 30cqw; overflow: hidden; text-overflow: ellipsis; }
+dl.about { margin: 12px 0; }
 @container (max-width: 680px) { .has-table .wide { display: none; } }
 @container (max-width: 540px) { .has-table .third { display: none; } }
 @container (max-width: 400px) { .has-table .fourth { display: none; } }
@@ -510,7 +511,7 @@ th button:hover { color: var(--text); }
 .service-row small a + a { margin-left: 8px; }
 .service-row .name { color: inherit; font-weight: 500; text-decoration: none; }
 .service-row .name:hover { text-decoration: underline; }
-.service-row .button { display: flex; min-height: 0; padding: 6px 4px; color: inherit; text-decoration: none; }
+.service-row .button { display: flex; width: 100%; min-height: 0; padding: 6px 4px; color: inherit; text-decoration: none; }
 .service-row .go small { text-align: center; }
 .speed { display: flex; gap: 8px; align-items: center; justify-content: flex-end; width: 100%; white-space: nowrap; font-weight: 400; text-align: right; }
 .speed.critical, .speed.off { color: var(--critical); }

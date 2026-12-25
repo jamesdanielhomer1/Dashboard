@@ -5,9 +5,12 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use plugin_kit::Caller;
 
 use super::*;
-use crate::plugins::{
-    client,
-    manifest::{Manifest, Permission, is_file_name},
+use crate::{
+    act,
+    plugins::{
+        client,
+        manifest::{Manifest, Permission, is_file_name},
+    },
 };
 
 /// A page of a plugin gets no cookies, no network, and no way to reach the page around it
@@ -19,6 +22,8 @@ const PAGE_POLICY: &str = "sandbox allow-scripts allow-forms; default-src 'none'
 pub fn router() -> Router<Arc<App>> {
     Router::new()
         .route("/api/plugins", get(list))
+        .route("/api/plugins/review", post(review))
+        .route("/api/plugins/agree", post(agree))
         .route("/api/plugins/{id}/ask", post(ask))
         .route("/api/plugins/{id}/tile", post(tile))
         .route("/api/plugins/{id}/events", any(events))
@@ -32,6 +37,101 @@ async fn list(State(app): State<Arc<App>>, headers: HeaderMap) -> Answer {
     let (_, session) = app.session(&headers, false)?;
     let plugins = app.plugins.list_for(&session.user);
     Ok(Json(json!({ "ok": true, "plugins": plugins })))
+}
+
+/// What people agreed to, by their number and the folder: the permissions and the mark of what
+/// they read. A plugin is only added with it.
+#[derive(Default)]
+pub struct Agreed(Mutex<HashMap<(u32, String), (u64, String)>>);
+
+impl Agreed {
+    fn put(&self, uid: u32, folder: &str, what: String) {
+        let mut all = self.0.lock().unwrap();
+        all.retain(|_, (at, _)| now() < *at + defaults::ACTIONS_KEPT_MS);
+        all.insert((uid, folder.into()), (now(), what));
+    }
+
+    /// It stays for a while, because sudo may still ask for a password.
+    pub fn take(&self, uid: u32, folder: &str) -> Option<String> {
+        let all = self.0.lock().unwrap();
+        let (at, what) = all.get(&(uid, folder.to_string()))?;
+        (now() < at + defaults::ACTIONS_KEPT_MS).then(|| what.clone())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    folder: String,
+}
+
+async fn look_at(
+    app: &App,
+    uid: u32,
+    folder: String,
+) -> Result<(String, Manifest, String), ApiError> {
+    let cannot = |error: &str| {
+        ApiError::new(StatusCode::BAD_REQUEST, "This folder cannot be added.")
+            .field("folder")
+            .hint(error)
+    };
+    match app.act.ask(uid, &act::Request::Plugin { folder }).await {
+        Ok(act::Answer::Plugin {
+            folder,
+            manifest,
+            mark,
+        }) => Ok((folder, *manifest, mark)),
+        Ok(act::Answer::Failed { error }) => Err(cannot(&error)),
+        Ok(_) => Err(cannot("your own process answered something else")),
+        Err(error) => Err(cannot(&error)),
+    }
+}
+
+/// What a plugin says about itself, for a person to read. Changes nothing.
+async fn review(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(wanted): Json<Review>,
+) -> Answer {
+    let (_, session) = app.session(&headers, true)?;
+    let (folder, manifest, mark) = look_at(&app, session.uid, wanted.folder).await?;
+    let here = app.plugins.has(&manifest.id);
+    let suggested = app.plugins.suggested(&manifest);
+    Ok(Json(
+        json!({ "ok": true, "folder": folder, "plugin": manifest, "mark": mark, "here": here,
+            "suggested": suggested }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Agree {
+    folder: String,
+    mark: String,
+    allowed: Vec<Permission>,
+}
+
+/// Remembers what a person allows. The action plugin.add then needs their sudo.
+async fn agree(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(wanted): Json<Agree>,
+) -> Answer {
+    let (_, session) = app.session(&headers, true)?;
+    let (folder, _, mark) = look_at(&app, session.uid, wanted.folder).await?;
+    if mark != wanted.mark {
+        let words = "Its plugin.yaml changed after you read it.";
+        return Err(ApiError::new(StatusCode::CONFLICT, words).hint("Look at it again."));
+    }
+    let names: Vec<_> = wanted.allowed.iter().map(|p| p.name()).collect();
+    let names = if names.is_empty() {
+        "none".into()
+    } else {
+        names.join(",")
+    };
+    app.agreed
+        .put(session.uid, &folder, format!("{names} {mark}"));
+    Ok(Json(json!({ "ok": true })))
 }
 
 fn not_yours() -> ApiError {

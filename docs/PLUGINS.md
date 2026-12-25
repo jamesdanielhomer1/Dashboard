@@ -13,8 +13,9 @@ sudo mainlib plugin people agent-tasks alex sam
 sudo mainlib plugin remove agent-tasks
 ```
 
-`add` on a newer folder updates it and asks only about what is new. There is no way to add one
-from the web page: a plugin is a program that affects everyone on the server.
+`add` on a newer folder updates it and asks only about what is new. On the page, Add a plugin in the panel Plugins does
+the same with a folder on this server: it shows what the plugin asks for, then runs this command with your
+sudo. The web service cannot do it by itself, and an agent cannot do it at all.
 
 ## The folder of a plugin
 

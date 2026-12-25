@@ -22,12 +22,16 @@ use nix::{
         socket::{setsockopt, sockopt::ReceiveTimeout},
         time::{TimeVal, TimeValLike},
     },
-    unistd::{AccessFlags, Group, access, getegid, geteuid, getgroups},
+    unistd::{AccessFlags, Group, User, access, getegid, geteuid, getgroups},
 };
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::{actions, command, defaults, script, terminal};
+use crate::{
+    actions, command, defaults,
+    plugins::{install, manifest::Manifest},
+    script, terminal,
+};
 
 /// Everything an act process can be asked to do. The actions never take a command to run.
 #[derive(Deserialize, Serialize)]
@@ -48,6 +52,8 @@ pub enum Request {
     },
     /// A script for a tile, which the person approved.
     Script { script: String },
+    /// What the plugin in a folder says about itself, read with the rights of the person.
+    Plugin { folder: String },
     /// A terminal, until the connection closes.
     Terminal(terminal::Wanted),
 }
@@ -95,6 +101,13 @@ fn is_in(group: &str) -> bool {
 pub enum Answer {
     Rights(Rights),
     Ran(script::Ran),
+    Plugin {
+        /// Without `~`.
+        folder: String,
+        manifest: Box<Manifest>,
+        /// See `install::mark`.
+        mark: String,
+    },
     Done {
         /// Whether sudo asked for the password and took it.
         #[serde(default)]
@@ -241,6 +254,26 @@ fn enough(op: &actions::Op, target: &str, rights: &Rights) -> bool {
     rights.are_enough(op.kind) || op.kind == actions::Kind::Process && own()
 }
 
+fn look_at(folder: &str) -> Result<Answer, String> {
+    let home = || {
+        let me = User::from_uid(geteuid()).ok().flatten();
+        me.map(|me| me.dir).ok_or("this user has no account")
+    };
+    let folder = match folder.trim().trim_end_matches('/').split_once("~/") {
+        Some(("", rest)) => home()?.join(rest),
+        _ => folder.trim().trim_end_matches('/').into(),
+    };
+    if !folder.is_absolute() {
+        return Err("give the whole path of the folder, such as /home/you/plugins/notes".into());
+    }
+    let (manifest, text) = install::package(&folder)?;
+    Ok(Answer::Plugin {
+        folder: folder.to_string_lossy().into_owned(),
+        manifest: Box::new(manifest),
+        mark: install::mark(&text),
+    })
+}
+
 fn answer(request: Request, known: &Known) -> Answer {
     match request {
         Request::Rights {} => Answer::Rights(known.rights()),
@@ -267,6 +300,10 @@ fn answer(request: Request, known: &Known) -> Answer {
         }
         Request::Script { script } => match script::run(&script) {
             Ok(ran) => Answer::Ran(ran),
+            Err(error) => failed(error),
+        },
+        Request::Plugin { folder } => match look_at(&folder) {
+            Ok(answer) => answer,
             Err(error) => failed(error),
         },
         Request::Terminal(_) => failed("a terminal is not a single answer"),
@@ -524,6 +561,29 @@ mod tests {
         let mine = Group::from_gid(getegid()).unwrap().unwrap();
         assert!(is_in(&mine.name));
         assert!(!is_in("there-is-no-such-group"));
+    }
+
+    #[test]
+    fn a_plugin_is_read_before_it_is_added() {
+        let folder = temp_dir();
+        let path = folder.to_str().unwrap();
+        assert!(look_at("plugins/notes").unwrap_err().contains("whole path"));
+        assert!(look_at(path).unwrap_err().contains("plugin.yaml"));
+        let text = "id: notes\nname: Notes\nabout: Keeps notes\nversion: 1.0.0\napi: 1\n";
+        std::fs::write(folder.join("plugin.yaml"), text).unwrap();
+        let Ok(Answer::Plugin {
+            folder,
+            manifest,
+            mark,
+        }) = look_at(&format!(" {path}/ "))
+        else {
+            panic!("it was not read");
+        };
+        assert_eq!((&*folder, &*manifest.name), (path, "Notes"));
+        assert_eq!(mark, install::mark(text));
+        let home = User::from_uid(geteuid()).unwrap().unwrap().dir;
+        let error = look_at("~/there-is-no-such-plugin").unwrap_err();
+        assert!(error.starts_with(home.to_str().unwrap()), "{error}");
     }
 
     #[test]

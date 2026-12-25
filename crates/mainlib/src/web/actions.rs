@@ -119,7 +119,7 @@ pub fn thing(app: &App, kind: Kind, name: &str) -> Option<Value> {
 fn hindrance(app: &App, op: &Op, target: &str) -> Option<ApiError> {
     match op.kind {
         Kind::Server | Kind::Person | Kind::Setting => return None,
-        Kind::Plugin if app.plugins.has(target) => return None,
+        Kind::Plugin if op.name == "plugin.add" || app.plugins.has(target) => return None,
         _ => {}
     }
     let Some(thing) = thing(app, op.kind, target) else {
@@ -206,7 +206,9 @@ pub async fn offers(app: &App, uid: u32, kind: Kind, target: &str) -> Result<Val
     let rights = rights(app, uid).await;
     let own = kind == Kind::Process
         && thing(app, kind, target).is_some_and(|process| process["uid"] == uid);
-    let offers = OPS.iter().filter(|op| op.kind == kind).map(|op| {
+    // Adding a plugin is about a folder, and the others are about a plugin that is here.
+    let fits = |op: &&Op| op.kind == kind && (op.name != "plugin.add" || op.takes(target));
+    let offers = OPS.iter().filter(fits).map(|op| {
         let direct = rights.as_ref().is_ok_and(|r| own || r.are_enough(kind));
         let no_rights = match &rights {
             Err(error) => error.body["hint"].as_str().map(str::to_string),
@@ -430,6 +432,13 @@ async fn run(
             // It ended while the person was reading the question.
             None => return (Outcome::Done { state: None }, Password::NotChecked),
         },
+        Kind::Plugin if op.name == "plugin.add" => match app.agreed.take(asker.uid, target) {
+            Some(agreed) => format!("{} {agreed} {target}", asker.user),
+            None => {
+                let words = "nobody read what it asks for; use Add a plugin in the panel Plugins";
+                return (Outcome::Failed(words.into()), Password::NotChecked);
+            }
+        },
         _ => target.clone(),
     };
     let request = act::Request::Do {
@@ -447,7 +456,7 @@ async fn run(
         Ok(act::Answer::WrongPassword {}) => return doubtful(Outcome::WrongPassword),
         // Perhaps sudo did not take the password and says so in its own way.
         Ok(act::Answer::Failed { error }) => return doubtful(Outcome::Failed(error)),
-        Ok(act::Answer::Rights(_) | act::Answer::Ran(_)) => {
+        Ok(act::Answer::Rights(_) | act::Answer::Ran(_) | act::Answer::Plugin { .. }) => {
             return doubtful(Outcome::Failed("it answered something else".into()));
         }
         Err(error) => return doubtful(Outcome::Failed(error)),

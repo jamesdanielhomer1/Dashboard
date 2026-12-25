@@ -97,7 +97,7 @@ export function showDashboards(root, server, ended) {
       server.terminal && { name: "Terminal", icon: "terminal", key: "T", run: () => openTerminal() },
       { name: "Style", icon: "brush", disabled: Boolean(unreachable), run: themes },
       { name: "Dashboard as YAML", icon: "code", disabled: Boolean(unreachable) || !here, run: showYaml },
-      { name: "Plugins", icon: "plug", key: "P", run: showPlugins },
+      { name: "Plugins", icon: "plug", key: "P", run: () => showPlugins() },
       { name: "Commands", icon: "bolt", key: "C", run: () => openCommands(feed.desk) },
     ].filter(Boolean),
   });
@@ -283,8 +283,9 @@ export function showDashboards(root, server, ended) {
       { name: "New dashboard", icon: "grid", run: create },
       { name: "Add one from a file", icon: "file", run: upload },
       { name: "Put back what came with the program", icon: "undo", about: "Only the dashboards that are missing", run: putBack },
+      { name: "Add a plugin", icon: "plug", run: () => showPlugins(true) },
       null,
-      { name: "Plugins", icon: "plug", key: "P", run: showPlugins },
+      { name: "Manage plugins", icon: "gear", key: "P", run: () => showPlugins() },
     ], { name: "Add" });
   }
 
@@ -535,11 +536,11 @@ export function showDashboards(root, server, ended) {
     openThemes(list, server.user, (answer) => (answer ? take(answer) : refresh()));
   }
 
-  const showPlugins = () =>
+  const showPlugins = (adding = false) =>
     openPlugins(page, refresh, async (type) => {
       await goEdit();
       editor?.add(type).catch(fail);
-    });
+    }, adding);
 
   async function showYaml() {
     await goEdit();
@@ -599,7 +600,8 @@ export function showDashboards(root, server, ended) {
       { name: "My action log", about: "account", icon: "list", run: openMyLog },
       { name: "Log of everything", about: "log", icon: "log", run: () => openThing("all") },
       { name: "Log of the kernel", about: "log", icon: "log", run: () => openThing("kernel") },
-      { name: "Plugins", key: "P", icon: "plug", run: showPlugins },
+      { name: "Plugins", key: "P", icon: "plug", run: () => showPlugins() },
+      { name: "Add a plugin", about: "system", icon: "plug", run: () => showPlugins(true) },
       { name: "Commands", key: "C", icon: "bolt", run: () => openCommands(feed.desk) },
       { name: "Hotkeys", key: "?", icon: "keys", run: showKeys },
       ...view.names.map(([one, name]) => ({ name: `View: ${name}`, about: "view", key: one === "wall" && "W", icon: "screen", run: () => leaveEditing().then((fine) => fine && view.choose(one)) })),

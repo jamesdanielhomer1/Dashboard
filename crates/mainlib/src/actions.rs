@@ -91,7 +91,7 @@ const MAINLIB: &str = "/usr/local/bin/mainlib";
 pub const LIBVIRT: &str = "qemu:///system";
 
 #[rustfmt::skip]
-pub const OPS: [Op; 33] = [
+pub const OPS: [Op; 34] = [
     op("container.start", Container, ["Start", "started"], &["docker", "start"], OFF, false),
     op("container.stop", Container, ["Stop", "stopped"], &["docker", "stop"], ON, true),
     op("container.restart", Container, ["Restart", "restarted"], &["docker", "restart"], ON, true),
@@ -119,6 +119,7 @@ pub const OPS: [Op; 33] = [
     op("server.reboot", Server, ["Restart the server", "restarted"], &["systemctl", "reboot"], &[], true),
     op("server.shutdown", Server, ["Shut down", "shut down"], &["systemctl", "poweroff"], &[], true),
     op("process.kill", Process, ["Kill", "ended"], &[MAINLIB, "end"], &[], true),
+    op("plugin.add", Plugin, ["Add plugin", "added"], &[MAINLIB, "plugin", "add"], &[], false),
     op("plugin.on", Plugin, ["Switch on", "switched on"], &[MAINLIB, "plugin", "on"], &[], false),
     op("plugin.off", Plugin, ["Switch off", "switched off"], &[MAINLIB, "plugin", "off"], &[], true),
     op("plugin.remove", Plugin, ["Remove", "removed"], &[MAINLIB, "plugin", "remove"], &[], true),
@@ -175,6 +176,7 @@ impl Op {
             "drive.sleep" => format!("{target} spins down."),
             "drive.wake" => format!("{target} is awake."),
             // The machine does it by itself, and takes its time.
+            "plugin.add" => "The plugin was added.".into(),
             "vm.shutdown" => format!("{target} was asked to shut down."),
             "vm.reboot" => format!("{target} was asked to restart."),
             _ => return None,
@@ -198,6 +200,10 @@ impl Op {
         match self.kind {
             Server => target.is_empty(),
             Person => rules::is_user_name(target),
+            Plugin if self.name == "plugin.add" => {
+                let short = target.len() <= 1000 && !target.chars().any(char::is_control);
+                target.starts_with('/') && short
+            }
             // Btrfs pools are called what people like, or where they are mounted.
             Pool => is_free_name(target),
             // A number would mean another machine to virsh: the one it started as that number.
@@ -215,8 +221,36 @@ impl Op {
         }
     }
 
+    /// Adding a plugin needs more than its folder: who it is for, what it may do, and the mark
+    /// of what the person read, each followed by a space.
+    fn adding(&self, target: &str) -> Option<Vec<String>> {
+        let [person, allowed, mark, folder] =
+            target.splitn(4, ' ').collect::<Vec<_>>().try_into().ok()?;
+        let plain = |text: &str| {
+            !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == ',')
+        };
+        if !rules::is_user_name(person) || !plain(allowed) || !plain(mark) || !self.takes(folder) {
+            return None;
+        }
+        let words = [
+            folder,
+            "--for",
+            person,
+            "--allow",
+            allowed,
+            "--reviewed",
+            mark,
+            "--yes",
+        ];
+        let all = self.command.iter().chain(&words);
+        Some(all.map(|word| word.to_string()).collect())
+    }
+
     /// The program and its arguments. Nothing for a name that is not one.
     pub fn command(&self, target: &str) -> Option<Vec<String>> {
+        if self.name == "plugin.add" {
+            return self.adding(target);
+        }
         if !self.takes(target) {
             return None;
         }
@@ -397,6 +431,11 @@ mod tests {
                 "/usr/local/bin/mainlib end 4821 77",
             ),
             (
+                "plugin.add",
+                "alex tiles,notify 0ab1 /home/alex/my plugins/notes",
+                "/usr/local/bin/mainlib plugin add /home/alex/my plugins/notes --for alex --allow tiles,notify --reviewed 0ab1 --yes",
+            ),
+            (
                 "plugin.off",
                 "notes",
                 "/usr/local/bin/mainlib plugin off notes",
@@ -436,6 +475,12 @@ mod tests {
             ("process.kill", "-1:77"),
             ("process.kill", "4821:x"),
             ("process.kill", "4821\n:7"),
+            ("plugin.add", "/home/alex/notes"),
+            ("plugin.add", "alex none 0ab1 notes"),
+            ("plugin.add", "alex none -x /notes"),
+            ("plugin.add", "alex -x 0ab1 /notes"),
+            ("plugin.add", "--yes none 0ab1 /notes"),
+            ("plugin.add", "alex none 0ab1 /a\nb"),
             ("plugin.off", "--all"),
             ("person.allow", "a b"),
             ("setting.terminal", "maybe"),

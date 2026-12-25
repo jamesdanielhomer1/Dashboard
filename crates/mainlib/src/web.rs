@@ -109,6 +109,7 @@ pub struct App {
     /// The certificate in use, for the page.
     pub certificate: OnceLock<cert::About>,
     pub plugins: Plugins,
+    pub agreed: plugins::Agreed,
     /// How many pages each person has open of each plugin.
     pub plugin_pages: Mutex<HashMap<(String, u32), Arc<Semaphore>>>,
 }
@@ -149,6 +150,7 @@ impl App {
             listen_problems: Mutex::default(),
             certificate: OnceLock::new(),
             plugins,
+            agreed: plugins::Agreed::default(),
             plugin_pages: Mutex::default(),
         })
     }

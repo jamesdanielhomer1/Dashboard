@@ -101,6 +101,16 @@ impl Doing {
                     return json!({ "answer": "rights", "root": false, "docker": uid == 7, "no_sudo": no_sudo, "sudo_is_sure": uid == 7 });
                 }
                 asked.lock().unwrap().push(request.clone());
+                if request["request"] == "plugin" {
+                    let mark = if ran.load(SeqCst) == 0 { "aa1" } else { "bb2" };
+                    let manifest = json!({ "id": "notes", "name": "Notes", "about": "Keeps notes",
+                        "version": "1", "api": 1, "permissions": ["tiles", "notify"] });
+                    return if request["folder"] == "/notes" {
+                        json!({ "answer": "plugin", "folder": "/notes", "manifest": manifest, "mark": mark })
+                    } else {
+                        json!({ "answer": "failed", "error": "no such file" })
+                    };
+                }
                 if request["request"] == "script" {
                     ran.fetch_add(1, SeqCst);
                     let text = match request["script"].as_str() {
@@ -1120,6 +1130,59 @@ async fn virtual_machines_do_what_fits_them_now() {
     assert!(
         warning.ends_with(" Running now: 3 containers and 1 virtual machine."),
         "{warning}"
+    );
+}
+
+#[tokio::test]
+async fn a_plugin_is_added_after_its_person_read_it() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let (alex, sam) = (
+        doing.site.cookie("alex").await,
+        doing.site.cookie("sam").await,
+    );
+    let add = |id: &str| json!({ "id": id, "op": "plugin.add", "target": "/notes" });
+    let (status, answer) = doing.post(&alex, "/api/actions", add("unread-one")).await;
+    assert_eq!(status, 422);
+    assert!(answer["hint"].as_str().unwrap().contains("nobody read"));
+
+    let folder = json!({ "folder": "/notes" });
+    let (_, seen) = doing.post(&alex, "/api/plugins/review", folder).await;
+    assert_eq!(
+        (&seen["plugin"]["name"], &seen["mark"], &seen["here"]),
+        (&"Notes".into(), &"aa1".into(), &false.into())
+    );
+    assert_eq!(seen["suggested"], json!(["tiles", "notify"]));
+    let other = json!({ "folder": "/other" });
+    let (status, answer) = doing.post(&alex, "/api/plugins/review", other).await;
+    assert_eq!((status, &answer["hint"]), (400, &"no such file".into()));
+
+    let agree = |mark: &str| json!({ "folder": "/notes", "mark": mark, "allowed": ["notify"] });
+    let path = "/api/plugins/agree";
+    for cookie in ["", "__Host-mainlib=guess"] {
+        assert_eq!(doing.post(cookie, path, agree("aa1")).await.0, 401);
+    }
+    assert_eq!(doing.post(&alex, path, agree("old")).await.0, 409);
+    assert_eq!(doing.post(&alex, path, agree("aa1")).await.0, 200);
+    // What one person agreed to is not for another.
+    let (status, _) = doing.post(&sam, "/api/actions", add("by-another")).await;
+    assert_eq!((status, doing.ran()), (422, 0));
+    let (status, answer) = doing.post(&alex, "/api/actions", add("the-real-one")).await;
+    assert_eq!(
+        (status, &answer["text"]),
+        (200, &"The plugin was added.".into())
+    );
+    let asked = doing.asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(asked["target"], "alex notify aa1 /notes");
+    // Only for a folder is there something to add.
+    let ops = async |of: &str| {
+        let path = format!("/api/actions?of={of}");
+        let (_, offers) = doing.site.send(request("GET", &path, &alex, "")).await;
+        let all = offers["actions"].as_array().unwrap().clone();
+        all.iter().filter(|one| one["op"] == "plugin.add").count()
+    };
+    assert_eq!(
+        (ops("plugin:notes").await, ops("plugin:/notes").await),
+        (0, 1)
     );
 }
 
