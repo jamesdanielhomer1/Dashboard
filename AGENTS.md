@@ -17,12 +17,15 @@ web files and no web libraries.
 | `.../act.rs` | The act process: runs actions and terminals with the rights of the signed-in person, and asks sudo for more |
 | `.../actions.rs`, `web/actions.rs` | The one list of actions and the command behind each; running one exactly once |
 | `.../terminal.rs`, `web/terminal.rs` | A shell and its screen size; joining it to a page |
+| `.../care.rs` | `mainlib pool` and `mainlib drive`: scrubs, drive tests and sleep, as root and only for what is there |
+| `.../script.rs`, `web/scripts.rs` | Runs a script of a person in their act process, and only one that they approved |
 | `.../agents.rs`, `web/keys.rs` | Agents and their keys, in `/etc/mainlib/agents.yaml` and `agent-keys/` |
 | `.../web/commands.rs`, `commands/` | The commands that people type and agents send |
 | `.../web/desk.rs` | Requests of agents that wait for a person, their changes, and notes |
 | `.../tool.rs` | `mainlib run` and `mainlib mcp`, for agents on this server |
 | `.../watch.rs`, `watch/` | The watcher: looks at Docker, pools and drives as root, and changes nothing |
 | `.../runs.rs`, `runs/` | What runs here: services and timers, web pages, and the list for Your services |
+| `.../runs/images.rs` | Asks the registries whether an image of a container has a newer version |
 | `.../runs/updates.rs`, `updates/` | The updates that wait, one file for each package manager |
 | `.../web/updates.rs` | Fetches what changes with a package when someone looks at it |
 | `.../logs.rs`, `web/logs.rs` | One line of a log, whatever wrote it; following a log for a page |
@@ -43,7 +46,7 @@ web files and no web libraries.
 | `plugins/workflow/` | The Workflow plugin. Its `README.md` says where things are in it |
 | `.../sources/` | One file for each data source |
 | `.../hub.rs` | Runs the sources apart from each other and keeps one hour of readings |
-| `.../store.rs` | The database: 24 hours of history, and the action log |
+| `.../store.rs` | The database: 24 hours by the minute, 30 days by the quarter of an hour, states, approved scripts, and the action log |
 | `web/settings.js` | Metric names, units, limits and times |
 | `web/tiles/` | One folder for each tile type |
 | `web/tiles/frame.js` | Runs one tile, and keeps its errors inside it |

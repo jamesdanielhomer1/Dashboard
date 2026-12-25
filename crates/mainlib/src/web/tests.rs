@@ -185,6 +185,8 @@ async fn nothing_but_the_page_itself_is_open_without_signing_in() {
         ("GET", "/api/sessions"),
         ("GET", "/api/log"),
         ("GET", "/api/metrics?name=cpu&from=0&to=1"),
+        ("GET", "/api/days?name=cpu"),
+        ("GET", "/api/states?of=containers&from=0"),
         ("POST", "/api/active"),
         ("POST", "/api/logout-all"),
         ("DELETE", "/api/sessions/x"),
@@ -364,6 +366,61 @@ async fn history_joins_saved_minutes_and_recent_readings() {
     let (parts, body) = site.send(request("GET", path, &cookie, "")).await;
     assert_eq!(parts.status, StatusCode::NOT_FOUND);
     assert_eq!(body["field"], "name");
+}
+
+#[tokio::test]
+async fn long_history_comes_by_quarters_and_by_days() {
+    const HOUR: u64 = 3_600_000;
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    let get = async |path: &str| {
+        let (parts, body) = site.send(request("GET", path, &cookie, "")).await;
+        (parts.status, body)
+    };
+    let start = now() / (24 * HOUR) * 24 * HOUR - 48 * HOUR;
+    let mut one = crate::hub::Values::default();
+    for (at, value) in [(0, 10.0), (60_000, 20.0), (47 * HOUR, 40.0)] {
+        one[0] = Some(value);
+        site.app.store.add_minute(start + at, one).await.unwrap();
+    }
+    let end = start + 48 * HOUR;
+    let path = |from| format!("/api/metrics?name=cpu&from={from}&to={end}");
+    let last = json!([start + 47 * HOUR, 40.0]);
+    let (_, body) = get(&path(start)).await;
+    assert_eq!(body["points"], json!([[start, 15.0], last]));
+    // For a day there are minutes
+    site.app.hub.collect(end - 1000);
+    let (_, body) = get(&path(start + 24 * HOUR)).await;
+    assert_eq!(body["points"], json!([last, [end - 1000, null]]));
+    let day = start / (24 * HOUR);
+    let (_, body) = get("/api/days?name=cpu").await;
+    assert_eq!(body["points"], json!([[day, 15.0], [day + 1, 40.0]]));
+    let (_, body) = get(&format!("/api/days?name=cpu&ahead={}", 2 * HOUR)).await;
+    assert_eq!(body["points"], json!([[day, 15.0], [day + 2, 40.0]]));
+    assert_eq!(get("/api/days?name=x").await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn what_ran_when_is_written_down() {
+    let site = Site::new();
+    let cookie = site.cookie("alex").await;
+    let films = |state: &str| vec![("films".to_string(), state.to_string())];
+    for (at, state) in [(1000, "running"), (2000, "failed"), (3000, "running")] {
+        let store = &site.app.store;
+        store
+            .add_states("containers", at, films(state))
+            .await
+            .unwrap();
+    }
+    let path = "/api/states?of=containers&from=2500";
+    let (_, body) = site.send(request("GET", path, &cookie, "")).await;
+    let changes = json!([[2000, "failed"], [3000, "running"]]);
+    assert_eq!(
+        body["things"],
+        json!([{ "name": "films", "changes": changes }])
+    );
+    let path = "/api/states?of=people&from=0";
+    assert_eq!(site.status("GET", path, &cookie).await, 404);
 }
 
 #[tokio::test]

@@ -12,7 +12,11 @@ pub enum Kind {
     Container,
     Service,
     Timer,
+    Pool,
+    Drive,
     Server,
+    /// `COMMAND:PID`, as `runs/processes.rs` names it.
+    Process,
     /// A plugin of the dashboard, by its id.
     Plugin,
     /// Someone who may sign in to the dashboard, or not.
@@ -73,13 +77,13 @@ const fn op(
     }
 }
 
-use Kind::{Container, Person, Plugin, Server, Service, Setting, Timer};
+use Kind::{Container, Drive, Person, Plugin, Pool, Process, Server, Service, Setting, Timer};
 
 /// With its path, because sudo looks for programs in its own places.
 const MAINLIB: &str = "/usr/local/bin/mainlib";
 
 #[rustfmt::skip]
-pub const OPS: [Op; 20] = [
+pub const OPS: [Op; 29] = [
     op("container.start", Container, ["Start", "started"], &["docker", "start"], OFF, false),
     op("container.stop", Container, ["Stop", "stopped"], &["docker", "stop"], ON, true),
     op("container.restart", Container, ["Restart", "restarted"], &["docker", "restart"], ON, true),
@@ -92,8 +96,17 @@ pub const OPS: [Op; 20] = [
     op("service.disable", Service, ["Do not start with the server", "switched off"], &["systemctl", "disable"], &["enabled"], true),
     // The work can take hours, so nothing waits for its end.
     op("timer.run", Timer, ["Run now", "started"], &["systemctl", "start", "--no-block"], &[], false),
+    op("pool.scrub", Pool, ["Scrub", "checked"], &[MAINLIB, "pool", "scrub"], &[], true),
+    op("pool.pause", Pool, ["Pause scrub", "paused"], &[MAINLIB, "pool", "pause"], &[], false),
+    op("pool.resume", Pool, ["Resume scrub", "checked"], &[MAINLIB, "pool", "resume"], &[], false),
+    op("pool.cancel", Pool, ["Cancel scrub", "left alone"], &[MAINLIB, "pool", "cancel"], &[], true),
+    op("drive.short", Drive, ["Short SMART test", "tested"], &[MAINLIB, "drive", "short"], &[], false),
+    op("drive.long", Drive, ["Long SMART test", "tested"], &[MAINLIB, "drive", "long"], &[], false),
+    op("drive.sleep", Drive, ["Spin down", "put to sleep"], &[MAINLIB, "drive", "sleep"], &[], true),
+    op("drive.wake", Drive, ["Wake", "woken up"], &[MAINLIB, "drive", "wake"], &[], false),
     op("server.reboot", Server, ["Restart the server", "restarted"], &["systemctl", "reboot"], &[], true),
     op("server.shutdown", Server, ["Shut down", "shut down"], &["systemctl", "poweroff"], &[], true),
+    op("process.kill", Process, ["Kill", "ended"], &[MAINLIB, "end"], &[], true),
     op("plugin.on", Plugin, ["Switch on", "switched on"], &[MAINLIB, "plugin", "on"], &[], false),
     op("plugin.off", Plugin, ["Switch off", "switched off"], &[MAINLIB, "plugin", "off"], &[], true),
     op("plugin.remove", Plugin, ["Remove", "removed"], &[MAINLIB, "plugin", "remove"], &[], true),
@@ -118,13 +131,34 @@ impl Op {
     /// Turns the server off, if only for a moment, or changes the dashboard for everyone.
     /// A person always decides this.
     pub fn is_grave(&self) -> bool {
-        !matches!(self.kind, Container | Service | Timer)
+        !matches!(self.kind, Container | Service | Timer | Pool | Drive)
     }
 
     /// Whether a dashboard may have it behind a button or a click. Who may sign in is not for
     /// a button that someone else can have put there under another name.
     pub fn in_dashboards(&self) -> bool {
-        matches!(self.kind, Container | Service | Timer | Server)
+        self.kind == Server || !self.is_grave()
+    }
+
+    /// The word after the dot, such as "scrub".
+    pub fn verb(&self) -> &'static str {
+        self.name
+            .split_once('.')
+            .map_or(self.name, |(_, verb)| verb)
+    }
+
+    /// What there is to say when it went well, for what goes on after the command ended.
+    pub fn done(&self, target: &str) -> Option<String> {
+        Some(match self.name {
+            "pool.scrub" => format!("The scrub of {target} has started."),
+            "pool.pause" => format!("The scrub of {target} waits."),
+            "pool.resume" => format!("The scrub of {target} goes on."),
+            "pool.cancel" => format!("The scrub of {target} was cancelled."),
+            "drive.short" | "drive.long" => format!("The test of {target} has started."),
+            "drive.sleep" => format!("{target} spins down."),
+            "drive.wake" => format!("{target} is awake."),
+            _ => return None,
+        })
     }
 
     /// Whether `target` could be the name of such a thing. The server alone has none.
@@ -132,6 +166,16 @@ impl Op {
         match self.kind {
             Server => target.is_empty(),
             Person => rules::is_user_name(target),
+            // Btrfs pools are called what people like, or where they are mounted.
+            Pool => {
+                let fine = !target.is_empty() && target.len() <= 255 && !target.starts_with('-');
+                fine && !target.chars().any(char::is_control)
+            }
+            Process => {
+                let short = target.len() <= 255 && !target.chars().any(char::is_control);
+                let number = target.rsplit_once(':').map(|(_, number)| number);
+                short && number.is_some_and(|n| n.parse::<u64>().is_ok())
+            }
             Setting if self.name == "setting.terminal" => matches!(target, "on" | "off"),
             Setting => target
                 .parse()
@@ -148,7 +192,14 @@ impl Op {
         let mut words: Vec<_> = self.command.iter().map(|word| word.to_string()).collect();
         match self.kind {
             Server => {}
-            Container | Plugin | Person | Setting => words.push(target.into()),
+            // Here the target is the number of the process and when it started, because the
+            // number alone may mean another one by now.
+            Process => {
+                let (number, started) = target.rsplit_once(':')?;
+                number.parse::<u32>().ok()?;
+                words.extend([number.into(), started.into()]);
+            }
+            Container | Pool | Drive | Plugin | Person | Setting => words.push(target.into()),
             // A timer can start other things than services, and those come with their full name.
             Timer if UNITS.iter().any(|kind| target.ends_with(kind)) => words.push(target.into()),
             Service | Timer => words.push(format!("{target}.service")),
@@ -164,6 +215,14 @@ impl Op {
             return Some(
                 "This is the dashboard itself, so it cannot see how this ends. Use a terminal over SSH.".into(),
             );
+        }
+        if self.kind == Process {
+            let (command, number) = target.rsplit_once(':').unwrap_or_default();
+            return match (command, number) {
+                (_, "1") => Some("Everything on this server hangs on this process.".into()),
+                ("mainlib", _) => Some("This is the dashboard itself.".into()),
+                _ => None,
+            };
         }
         if self.fits.is_empty() {
             return None;
@@ -201,6 +260,17 @@ impl Op {
             "container.pause" => format!("{target} freezes until someone lets it go on."),
             "service.disable" => {
                 format!("{target} keeps running now, but does not start with the server any more.")
+            }
+            "pool.scrub" => {
+                format!("It reads every block on {target}. The drives are busier until it ends.")
+            }
+            "pool.cancel" => format!("What the scrub of {target} did so far is lost."),
+            "drive.sleep" => format!(
+                "{target} stops spinning. The next reading takes about 10 seconds while it wakes."
+            ),
+            "process.kill" => {
+                let (command, number) = target.rsplit_once(':').unwrap_or((target, "?"));
+                format!("{command} (PID {number}) ends at once. What it had not saved is lost.")
             }
             "plugin.off" => format!("{target} stops for everyone on this server. Its data stays."),
             "plugin.remove" => format!(
@@ -261,6 +331,11 @@ mod tests {
             ("server.reboot", "", "systemctl reboot"),
             ("server.shutdown", "", "systemctl poweroff"),
             (
+                "process.kill",
+                "4821:77",
+                "/usr/local/bin/mainlib end 4821 77",
+            ),
+            (
                 "plugin.off",
                 "notes",
                 "/usr/local/bin/mainlib plugin off notes",
@@ -291,6 +366,11 @@ mod tests {
             ("service.stop", "a;id"),
             ("server.reboot", "now"),
             ("server.explode", ""),
+            ("process.kill", "4821"),
+            ("process.kill", "python3 a.py:4821"),
+            ("process.kill", "-1:77"),
+            ("process.kill", "4821:x"),
+            ("process.kill", "4821\n:7"),
             ("plugin.off", "--all"),
             ("person.allow", "a b"),
             ("setting.terminal", "maybe"),
@@ -359,6 +439,27 @@ mod tests {
         assert_eq!(own("service.stop", "mainliberty"), None);
         assert_eq!(own("service.disable", "mainlib"), None);
         assert_eq!(own("container.stop", "mainlib"), None);
+        assert!(own("process.kill", "mainlib:12").is_some());
+        assert!(own("process.kill", "systemd:1").unwrap().contains("hangs"));
+        assert_eq!(own("process.kill", "sleep:11"), None);
+    }
+
+    #[test]
+    fn a_process_is_named_by_its_command_and_number() {
+        let kill = find("process.kill").unwrap();
+        for (target, takes) in [
+            ("python3 a.py:4821", true),
+            ("nginx: worker:7", true),
+            ("nginx", false),
+            ("nginx:x", false),
+            ("a\nb:7", false),
+        ] {
+            assert_eq!(kill.takes(target), takes, "{target:?}");
+        }
+        assert!(!kill.takes(&format!("{}:7", "x".repeat(254))));
+        let words = kill.warning("python3 a.py:4821").unwrap();
+        assert!(words.starts_with("python3 a.py (PID 4821) ends"));
+        assert!(kill.is_grave() && !kill.in_dashboards());
     }
 
     #[test]
@@ -410,5 +511,23 @@ mod tests {
         let terminal = find("setting.terminal").unwrap();
         assert!(terminal.warning("off").unwrap().contains("closes now"));
         assert_eq!(terminal.warning("on"), None);
+    }
+
+    #[test]
+    fn what_goes_on_after_the_command_is_told() {
+        let said = |name: &str| find(name).unwrap().done("sda");
+        for (name, expected) in [
+            ("pool.scrub", "The scrub of sda has started."),
+            ("pool.pause", "The scrub of sda waits."),
+            ("pool.resume", "The scrub of sda goes on."),
+            ("pool.cancel", "The scrub of sda was cancelled."),
+            ("drive.short", "The test of sda has started."),
+            ("drive.long", "The test of sda has started."),
+            ("drive.sleep", "sda spins down."),
+            ("drive.wake", "sda is awake."),
+        ] {
+            assert_eq!(said(name).as_deref(), Some(expected));
+        }
+        assert_eq!(said("container.stop"), None);
     }
 }

@@ -4,7 +4,7 @@ use super::*;
 use crate::{hub::Health, logs::Log, sources};
 
 /// Sources whose details are a list of things, by the word that asks for them.
-const LISTS: [(&str, &str, &str); 8] = [
+const LISTS: [(&str, &str, &str); 9] = [
     ("container", "containers", ""),
     ("service", "services", "services"),
     ("timer", "services", "timers"),
@@ -13,11 +13,15 @@ const LISTS: [(&str, &str, &str); 8] = [
     ("filesystem", "filesystems", "list"),
     ("launcher", "launcher", "list"),
     ("update", "updates", "packages"),
+    ("process", "processes", ""),
 ];
 
 /// All things of a kind, or why they are not known.
 fn things(app: &App, kind: &str) -> Result<Vec<Value>, ApiError> {
-    let single = kind.trim_end_matches('s');
+    let single = match kind {
+        "process" | "processes" => "process",
+        kind => kind.trim_end_matches('s'),
+    };
     let Some((_, source, part)) = LISTS.iter().find(|(name, _, _)| *name == single) else {
         let kinds = LISTS.map(|(name, _, _)| name).join(", ");
         return Err(wrong("There is no such kind.")
@@ -150,7 +154,7 @@ pub async fn logs(app: &App, caller: &Caller, line: &Line) -> Answer {
 
 pub async fn history(app: &App, line: &Line) -> Answer {
     const MOST_POINTS: usize = 240;
-    let hours = line.number("hours", 1, 24)?;
+    let hours = line.number("hours", 1, 30 * 24)?;
     let to = now() + 1;
     let points = points(app, line.word(0), to - hours * 3_600_000, to).await?;
     // Fewer points say the same, and an agent reads them faster.

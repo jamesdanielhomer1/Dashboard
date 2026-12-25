@@ -41,6 +41,7 @@ export function join([number, unit]) {
 /** "ok", "warning" or "critical". A tile can have limits of its own. */
 export function level(name, value, { warning, critical } = METRICS[name]) {
   if (value === null || value === undefined) return "ok";
+  if (METRICS[name].low) return value <= critical ? "critical" : value <= warning ? "warning" : "ok";
   return value >= critical ? "critical" : value >= warning ? "warning" : "ok";
 }
 
@@ -58,9 +59,12 @@ export function clock(at, seconds = false) {
   return `${two(d.getHours())}:${two(d.getMinutes())}${seconds ? `:${two(d.getSeconds())}` : ""}`;
 }
 
+/** "24 Dec" */
+export const dayOf = (at) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
 /** The time, with the day in front if it was not today. */
 export function moment(at, now = Date.now()) {
   const day = new Date(at);
   if (day.toDateString() === new Date(now).toDateString()) return clock(at);
-  return `${day.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${clock(at)}`;
+  return `${dayOf(at)} ${clock(at)}`;
 }

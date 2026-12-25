@@ -15,12 +15,13 @@ layout:
         - size: 60
           type: drives
     - size: 44
-      tabs:
-        - type: chart
-          title: Disk throughput
-          metrics: [rd, wr]
-          history: 1 hour
-        - type: chart
-          title: Usage, 24 hours
-          metrics: [disk]
-          history: 24 hours
+      rows:
+        - tabs:
+            - type: chart
+              title: Disk throughput
+              metrics: [rd, wr]
+              history: 1 hour
+            - type: chart
+              title: Usage, 30 days
+              metrics: [disk]
+              history: 30 days

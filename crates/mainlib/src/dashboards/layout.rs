@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::yaml::{Data, Item, Key, Mistake};
-use crate::{actions, logs, logs::Log, sources::METRICS};
+use crate::{actions, defaults, logs, logs::Log, sources::METRICS};
 
 /// What a setting accepts.
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -29,6 +29,10 @@ pub enum Accepts {
     Unit,
     /// What a click on the tile does. See `click()`.
     Click,
+    /// Several lines for a program such as `sh`.
+    Script,
+    /// How many seconds from one run to the next.
+    Seconds,
     /// Actions with what they are done to, such as `container.restart films`.
     Buttons,
 }
@@ -66,7 +70,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 18] = [
+pub const TILE_TYPES: [TileType; 22] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -102,6 +106,21 @@ pub const TILE_TYPES: [TileType; 18] = [
             setting("history", Accepts::History),
             setting("min", Accepts::Number),
             setting("max", Accepts::Number),
+        ],
+    },
+    TileType {
+        name: "heatmap",
+        label: "Heat map",
+        about: "One reading by day, over the last 12 months",
+        settings: &[required("metric", Accepts::Metric)],
+    },
+    TileType {
+        name: "timeline",
+        label: "State timeline",
+        about: "When containers or services ran, stopped or failed",
+        settings: &[
+            setting("show", Accepts::Show),
+            setting("history", Accepts::History),
         ],
     },
     TileType {
@@ -141,6 +160,12 @@ pub const TILE_TYPES: [TileType; 18] = [
         settings: &[],
     },
     TileType {
+        name: "processes",
+        label: "Processes",
+        about: "What runs, how busy it is, and a way to end it",
+        settings: &[],
+    },
+    TileType {
         name: "status",
         label: "Status",
         about: "One small box for each container or service",
@@ -177,6 +202,15 @@ pub const TILE_TYPES: [TileType; 18] = [
         settings: &[setting("buttons", Accepts::Buttons)],
     },
     TileType {
+        name: "script",
+        label: "Custom script",
+        about: "What your own script says, run again and again",
+        settings: &[
+            setting("script", Accepts::Script),
+            setting("every", Accepts::Seconds),
+        ],
+    },
+    TileType {
         name: "terminal",
         label: "Terminal",
         about: "A shell on this server, or inside a container",
@@ -203,7 +237,9 @@ pub const COMMON: [Setting; 3] = [
 ];
 
 /// The page knows how long each one is.
-pub const HISTORY: [&str; 5] = ["5 min", "15 min", "1 hour", "6 hours", "24 hours"];
+pub const HISTORY: [&str; 7] = [
+    "5 min", "15 min", "1 hour", "6 hours", "24 hours", "7 days", "30 days",
+];
 
 /// Other ways to show a reading than the usual one.
 pub const UNITS: [(&str, &[&str]); 5] = [
@@ -466,6 +502,34 @@ fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
             Ok(name.into())
         }
         Accepts::Unit => text(key, item, 10).map(Value::String),
+        Accepts::Script => {
+            let longest = defaults::LONGEST_SCRIPT;
+            let odd = |c: char| c.is_control() && !matches!(c, '\n' | '\t');
+            match plain(item) {
+                Some(Value::String(text))
+                    if text.chars().count() <= longest && !text.contains(odd) =>
+                {
+                    Ok(text.clone().into())
+                }
+                _ => {
+                    let words = format!(
+                        "{}: use lines of text after a |, at most {longest} letters",
+                        key.name
+                    );
+                    Err(Mistake::new(item.line, words))
+                }
+            }
+        }
+        Accepts::Seconds => {
+            let range = defaults::SCRIPT_EVERY;
+            let seconds = plain(item).and_then(Value::as_i64);
+            let seconds = seconds.filter(|seconds| range.contains(seconds));
+            seconds.map(Value::from).ok_or_else(|| {
+                let (least, most) = range.into_inner();
+                let words = format!("{}: use {least} to {most} seconds", key.name);
+                Mistake::new(item.line, words)
+            })
+        }
         Accepts::Click => click(key, item),
         Accepts::Buttons => buttons(key, item),
         Accepts::Metrics => match &item.data {
@@ -660,6 +724,11 @@ pub fn schema() -> Value {
             "type": "string", "pattern": "^(selected|all|kernel|(container|service):.+)$",
         }),
         Accepts::Container => json!({ "type": "string" }),
+        Accepts::Script => json!({ "type": "string", "maxLength": defaults::LONGEST_SCRIPT }),
+        Accepts::Seconds => json!({
+            "type": "integer", "minimum": defaults::SCRIPT_EVERY.start(),
+            "maximum": defaults::SCRIPT_EVERY.end(),
+        }),
         Accepts::Unit => {
             let units: std::collections::BTreeSet<_> =
                 UNITS.iter().flat_map(|(_, units)| units.iter()).collect();
@@ -667,13 +736,13 @@ pub fn schema() -> Value {
         }
         Accepts::Click => json!({
             "type": "string",
-            "pattern": "^(zoom|terminal|updates|(dashboard|container|service|pool|drive):.+|https?://.+|server\\.(reboot|shutdown)|(container|service|timer)\\.[a-z]+ .+)$",
+            "pattern": "^(zoom|terminal|updates|(dashboard|container|service|pool|drive):.+|https?://.+|server\\.(reboot|shutdown)|(container|service|timer|pool|drive)\\.[a-z]+ .+)$",
         }),
         Accepts::Buttons => json!({
             "type": "array", "minItems": 1, "maxItems": MOST_BUTTONS,
             "items": {
                 "type": "string",
-                "pattern": "^(server\\.(reboot|shutdown)|(container|service|timer)\\.[a-z]+ .+)$",
+                "pattern": "^(server\\.(reboot|shutdown)|(container|service|timer|pool|drive)\\.[a-z]+ .+)$",
             },
         }),
         Accepts::Metrics => json!({

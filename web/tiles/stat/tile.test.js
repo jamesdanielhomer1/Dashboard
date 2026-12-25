@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describe, marksOf, stepsOf } from "./tile.js";
+import { describe, limitsOf, marksOf, stepsOf } from "./tile.js";
 
 const feed = (details, load = null) => ({ source: () => ({ details }), value: () => load });
 

@@ -144,6 +144,7 @@ fn serve(
 }
 
 type Tell = Box<dyn Fn(Result<&Value, &str>) + Send>;
+type Values = fn(&Value) -> Vec<(&'static str, f64)>;
 
 /// The web service's side: a source that asks the watcher.
 pub struct Watched {
@@ -152,6 +153,9 @@ pub struct Watched {
     every: Duration,
     socket: PathBuf,
     connection: Option<BufReader<UnixStream>>,
+    /// The metrics in it, and how to find them. Most have none.
+    metrics: &'static [&'static str],
+    values: Values,
     /// Gets each new answer or failure, for sources that build on this one.
     tell: Tell,
 }
@@ -170,8 +174,16 @@ impl Watched {
             every,
             socket,
             connection: None,
+            metrics: &[],
+            values: |_| Vec::new(),
             tell: Box::new(tell),
         }
+    }
+
+    /// The same, with numbers for charts in its answer.
+    pub fn with(mut self, metrics: &'static [&'static str], values: Values) -> Self {
+        (self.metrics, self.values) = (metrics, values);
+        self
     }
 
     fn ask(&mut self) -> std::io::Result<Answer> {
@@ -202,7 +214,7 @@ impl Source for Watched {
     }
 
     fn metrics(&self) -> &'static [&'static str] {
-        &[]
+        self.metrics
     }
 
     fn every(&self) -> Duration {
@@ -227,7 +239,7 @@ impl Source for Watched {
             Answer::Found { details } => {
                 (self.tell)(Ok(&details));
                 Ok(Reading::Ready {
-                    values: Vec::new(),
+                    values: (self.values)(&details),
                     details,
                 })
             }

@@ -93,6 +93,13 @@ export class Feed {
     return found ?? { state: "starting", details: null };
   }
 
+  /** The reading at a time in the last hour, or null if there is none close to it. */
+  near(name, at) {
+    const i = this.at.findIndex((t) => t >= at);
+    const time = this.at[i];
+    return i < 0 || time - at > STALE_AFTER ? null : this.values[name][i];
+  }
+
   points(name, from) {
     const start = this.at.findIndex((t) => t >= from);
     if (start < 0) return [];

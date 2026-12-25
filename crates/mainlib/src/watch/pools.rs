@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::Looker;
-use crate::{command, defaults, runs::times};
+use crate::{command, defaults, runs::times, sources::filesystems::on_devices};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Pool {
@@ -27,12 +27,21 @@ pub struct Pool {
     pub free: Option<u64>,
     /// The check of all data that is running, or the last one.
     pub check: Option<Check>,
+    /// What can be done with a check of all data now: scrub, pause, resume, cancel.
+    pub can: Vec<&'static str>,
+    /// Where it is mounted, for the kinds that are known by that.
+    #[serde(skip)]
+    pub place: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Check {
     /// What is being done: check, repair or rebuild. Nothing if it is over.
     pub doing: Option<&'static str>,
+    /// It waits until someone lets it go on.
+    pub paused: bool,
+    /// The last one filled a new drive, and did not check everything.
+    pub rebuilt: bool,
     pub percent: Option<f64>,
     /// When it ended, or began if it is running.
     pub at: Option<u64>,
@@ -52,8 +61,9 @@ impl Pools {
     }
 }
 
-impl Looker for Pools {
-    fn look(&mut self) -> Result<Option<Value>, String> {
+impl Pools {
+    /// Every pool, in the order of their names.
+    pub fn all(&self) -> Vec<Pool> {
         let mut pools = raids(&self.root);
         pools.extend(btrfs(&self.root));
         if self.root.join("proc/spl/kstat/zfs").exists() {
@@ -69,6 +79,13 @@ impl Looker for Pools {
             }));
         }
         pools.sort_by(|a, b| a.name.cmp(&b.name));
+        pools
+    }
+}
+
+impl Looker for Pools {
+    fn look(&mut self) -> Result<Option<Value>, String> {
+        let pools = self.all();
         Ok((!pools.is_empty()).then(|| json!(pools)))
     }
 }
@@ -105,9 +122,13 @@ fn date(text: &str) -> Option<u64> {
 fn raids(root: &Path) -> Vec<Pool> {
     let blocks = root.join("sys/block");
     let names = names(&blocks).into_iter().filter(|n| n.starts_with("md"));
+    let spaces = on_devices(root);
     names
         .filter_map(|name| {
             let device = blocks.join(&name);
+            // Known if there is one file system right on it.
+            let place = format!("/dev/{name}");
+            let space = spaces.iter().find(|(device, _, _)| *device == place);
             let md = device.join("md");
             let read = |file: &str| text(md.join(file));
             let array = read("array_state")?;
@@ -149,15 +170,27 @@ fn raids(root: &Path) -> Vec<Pool> {
             } else {
                 ("healthy", None)
             };
+            // The other levels have no second copy to compare with.
+            let copies = read("sync_action").is_some();
+            let can = match read("sync_action").as_deref() {
+                Some("idle") if state == "healthy" && copies => vec!["scrub"],
+                Some("check") => vec!["cancel"],
+                _ => vec![],
+            };
             Some(Pool {
                 name,
+                can,
                 kind: "Linux RAID",
                 level: read("level").unwrap_or_default(),
                 state,
                 why,
                 size: size_of(&device),
+                used: space.map(|(_, used, _)| *used),
+                free: space.map(|(_, _, free)| *free),
                 check: (doing.is_some() || differences > 0).then(|| Check {
                     doing,
+                    paused: false,
+                    rebuilt: false,
                     percent: percent.filter(|_| doing.is_some()),
                     at: None,
                     found: (differences > 0).then(|| format!("{differences} differences")),
@@ -228,8 +261,21 @@ fn btrfs(root: &Path) -> Vec<Pool> {
         let sizes = devices
             .iter()
             .map(|d| size_of(&one.join("devices").join(d)).unwrap_or(0));
+        let check = place.as_ref().and_then(|place| {
+            let args = ["scrub", "status", place];
+            let output = command::run("btrfs", &args, defaults::COMMAND_TIME);
+            scrub(&output.ok()??.text)
+        });
         Pool {
-            name: label.or(place.clone()).unwrap_or("Btrfs".into()),
+            can: match &check {
+                _ if place.is_none() => vec![],
+                Some(check) if check.paused => vec!["resume", "scrub"],
+                Some(check) if check.doing.is_some() => vec!["pause"],
+                _ => vec!["scrub"],
+            },
+            check,
+            place: place.clone(),
+            name: label.or(place).unwrap_or("Btrfs".into()),
             kind: "Btrfs",
             level: level.cloned().unwrap_or_default(),
             state,
@@ -241,11 +287,6 @@ fn btrfs(root: &Path) -> Vec<Pool> {
                 .filter(|size| *size > 0),
             used: space.map(|(_, used, _)| used),
             free: space.map(|(_, _, free)| free),
-            check: place.and_then(|place| {
-                let args = ["scrub", "status", &place];
-                let output = command::run("btrfs", &args, defaults::COMMAND_TIME);
-                scrub(&output.ok()??.text)
-            }),
         }
     })
     .collect()
@@ -264,9 +305,13 @@ fn scrub(text: &str) -> Option<Check> {
         let (_, percent) = text.split_once('(')?;
         percent.split_once('%')?.0.parse().ok()
     });
-    let running = status == "running";
+    // Btrfs keeps the place where it was cancelled, so that is a pause.
+    let paused = matches!(status, "aborted" | "interrupted");
+    let running = status == "running" || paused;
     Some(Check {
         doing: running.then_some("check"),
+        paused,
+        rebuilt: false,
         percent: percent.filter(|_| running),
         at: get("Scrub started").or(get("Scrub resumed")).and_then(date),
         found: match (status, get("Error summary")) {
@@ -321,8 +366,18 @@ fn read_zfs(list: &str, status: &str) -> Vec<Pool> {
             let kind = kinds.iter().any(|kind| name.starts_with(kind));
             kind.then(|| name.split('-').next().unwrap_or(name).to_string())
         });
+        let check = get("scan").and_then(|scan| zfs_scan(&scan));
         Some(Pool {
             name: name.into(),
+            can: match &check {
+                _ if state == "failed" => vec![],
+                Some(check) if check.paused => vec!["resume", "cancel"],
+                Some(check) if check.doing == Some("check") => vec!["pause", "cancel"],
+                Some(check) if check.doing.is_some() => vec![],
+                _ => vec!["scrub"],
+            },
+            check,
+            place: None,
             kind: "ZFS",
             level: level.unwrap_or("single".into()),
             state,
@@ -331,7 +386,6 @@ fn read_zfs(list: &str, status: &str) -> Vec<Pool> {
             size: size.parse().ok(),
             used: used.parse().ok(),
             free: free.parse().ok(),
-            check: get("scan").and_then(|scan| zfs_scan(&scan)),
         })
     });
     pools.collect()
@@ -339,13 +393,17 @@ fn read_zfs(list: &str, status: &str) -> Vec<Pool> {
 
 fn zfs_scan(scan: &str) -> Option<Check> {
     let rebuild = scan.starts_with("resilver");
-    if let Some((_, since)) = scan.split_once(" in progress since ") {
+    let paused = scan.contains(" paused since ");
+    let since = scan.split_once(" in progress since ");
+    if let Some((_, since)) = since.or(scan.split_once("started on ").filter(|_| paused)) {
         let since: Vec<_> = since.split(' ').filter(|w| !w.is_empty()).take(5).collect();
         let percent = scan
             .split_once("% done")
             .and_then(|(before, _)| before.rsplit(' ').next()?.parse().ok());
         return Some(Check {
             doing: Some(if rebuild { "rebuild" } else { "check" }),
+            paused,
+            rebuilt: false,
             percent,
             at: date(&since.join(" ")),
             found: None,
@@ -355,6 +413,8 @@ fn zfs_scan(scan: &str) -> Option<Check> {
     let errors = found.rsplit_once(" with ").map(|(_, errors)| errors);
     Some(Check {
         doing: None,
+        paused: false,
+        rebuilt: rebuild,
         percent: None,
         at: date(at),
         found: errors.or(Some(found)).map(str::to_string),
@@ -401,6 +461,11 @@ mod tests {
             ("md0", "raid1", "healthy")
         );
         assert_eq!((pool.size, pool.check), (Some(1_048_576), None));
+        assert_eq!(raids(&root)[0].used, None);
+        let mount = format!("36 35 9:0 / {} rw - ext4 /dev/md0 rw", root.display());
+        put(&root, "proc/self/mountinfo", &mount);
+        let pool = raids(&root).remove(0);
+        assert!(pool.used > Some(0) && pool.free > Some(0));
         put(&root, "sys/block/md0/md/degraded", "1\n");
         put(&root, "sys/block/md0/md/sync_action", "recover\n");
         put(&root, "sys/block/md0/md/sync_completed", "25 / 200\n");
@@ -507,6 +572,8 @@ mod tests {
         assert_eq!((check.doing, check.percent), (Some("check"), Some(41.5)));
         let stopped = scrub(&text.replace("finished", "aborted")).unwrap();
         assert_eq!(stopped.found.unwrap(), "aborted");
+        assert!(stopped.paused && !check.paused);
+        assert_eq!(stopped.doing, Some("check"));
         assert_eq!(scrub("UUID: 1\n\tno stats available\n"), None);
     }
 
@@ -582,5 +649,50 @@ errors: No known data errors
             Some("faulted")
         );
         assert_eq!(zfs_scan("none requested"), None);
+    }
+
+    #[test]
+    fn a_check_can_be_started_paused_and_cancelled() {
+        let list = "tank\t1000\t400\t600\tONLINE\n";
+        let with = |scan: &str| {
+            let status = format!("  pool: tank\n state: ONLINE\n  scan: {scan}\nconfig:\n");
+            read_zfs(list, &status).remove(0)
+        };
+        assert_eq!(with("none requested").can, ["scrub"]);
+        let running = with(
+            "scrub in progress since Thu Dec 24 03:00:00 2026\n\t1G scanned, 40.00% done, 1 days to go",
+        );
+        assert_eq!(running.can, ["pause", "cancel"]);
+        assert!(!running.check.unwrap().paused);
+        let paused = with(
+            "scrub paused since Thu Dec 24 04:00:00 2026\n\tscrub started on Thu Dec 24 03:00:00 2026\n\t1G scanned, 40.00% done",
+        );
+        assert_eq!(paused.can, ["resume", "cancel"]);
+        let check = paused.check.unwrap();
+        assert_eq!(
+            (check.paused, check.percent, check.at),
+            (true, Some(40.0), Some(1_798_081_200_000))
+        );
+        let rebuild = with("resilver in progress since Thu Dec 24 03:00:00 2026\n\t1.00% done");
+        assert!(rebuild.can.is_empty());
+        let after = with("resilvered 400G in 02:10:00 with 0 errors on Sun Dec 20 03:00:00 2026");
+        assert!(after.check.unwrap().rebuilt);
+        let after = with("scrub repaired 0B in 02:10:00 with 0 errors on Sun Dec 20 03:00:00 2026");
+        assert!(!after.check.unwrap().rebuilt);
+
+        let root = temp_dir();
+        put(&root, "sys/block/md0/md/array_state", "clean");
+        assert!(raids(&root)[0].can.is_empty(), "nothing to compare with");
+        for (now, can) in [
+            ("idle", vec!["scrub"]),
+            ("check", vec!["cancel"]),
+            ("recover", vec![]),
+        ] {
+            put(&root, "sys/block/md0/md/sync_action", now);
+            assert_eq!(raids(&root)[0].can, can);
+        }
+        put(&root, "sys/block/md0/md/degraded", "1");
+        put(&root, "sys/block/md0/md/sync_action", "idle");
+        assert!(raids(&root)[0].can.is_empty(), "a drive is missing");
     }
 }

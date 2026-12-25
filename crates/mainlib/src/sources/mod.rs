@@ -5,7 +5,7 @@
 
 mod cpu;
 mod disk_io;
-mod filesystems;
+pub mod filesystems;
 mod load;
 mod memory;
 mod network;
@@ -159,8 +159,10 @@ mod tests {
 
     #[test]
     fn every_metric_has_one_source() {
-        let mut names: Vec<_> = all(Path::new("/"))
+        let (root, none) = (Path::new("/"), Path::new("/nonexistent"));
+        let mut names: Vec<_> = all(root)
             .iter()
+            .chain(&crate::runs::all(root, none, none, || false))
             .flat_map(|s| s.metrics().to_vec())
             .collect();
         let mut expected = METRICS.to_vec();

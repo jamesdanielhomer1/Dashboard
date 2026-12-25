@@ -9,7 +9,9 @@ mod events;
 mod keys;
 mod logs;
 mod plugins;
+mod scripts;
 mod sign_in;
+mod states;
 mod terminal;
 mod updates;
 
@@ -71,7 +73,7 @@ pub struct Ways {
 }
 
 pub struct App {
-    pub config: LiveConfig,
+    pub config: Arc<LiveConfig>,
     pub sessions: Sessions,
     pub store: Store,
     pub hub: Arc<Hub>,
@@ -79,6 +81,8 @@ pub struct App {
     /// Does things as a person. It listens beside their session process.
     pub act: ActClient,
     pub attempts: actions::Attempts,
+    /// What the scripts in tiles said last.
+    pub scripts: scripts::Scripts,
     pub desk: desk::Desk,
     pub keys: keys::Keys,
     /// Room for terminals.
@@ -106,7 +110,7 @@ pub struct App {
 
 impl App {
     pub fn new(
-        config: LiveConfig,
+        config: impl Into<Arc<LiveConfig>>,
         store: Store,
         hub: Arc<Hub>,
         ways: Ways,
@@ -114,7 +118,7 @@ impl App {
         plugins: Plugins,
     ) -> Arc<Self> {
         Arc::new(Self {
-            config,
+            config: config.into(),
             sessions: Sessions::default(),
             store,
             hub,
@@ -122,6 +126,7 @@ impl App {
                 folder: ways.files.folder.clone(),
             },
             attempts: actions::Attempts::default(),
+            scripts: scripts::Scripts::default(),
             desk: desk::Desk::default(),
             keys: keys::Keys::default(),
             terminals: Arc::new(Semaphore::new(defaults::TERMINALS_AT_ONCE)),
@@ -319,6 +324,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/active", post(active))
         .route("/api/capabilities", get(capabilities))
         .route("/api/metrics", get(metrics))
+        .route("/api/days", get(days))
+        .route("/api/states", get(states::list))
+        .route("/api/scripts", post(scripts::run))
+        .route("/api/scripts/approve", post(scripts::approve))
         .route("/api/log", get(log))
         .route("/api/account", get(account::account))
         .route("/api/events", any(events::connect))
@@ -375,7 +384,7 @@ struct MetricsQuery {
 }
 
 /// History of one metric as `[time, value]` pairs: every reading for the last hour, and
-/// averages by the minute before that.
+/// averages by the minute before that. For more than a day, averages by the quarter of an hour.
 async fn metrics(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -386,6 +395,45 @@ async fn metrics(
     Ok(Json(json!({ "ok": true, "points": points })))
 }
 
+fn metric_of(name: &str) -> Result<usize, ApiError> {
+    METRICS.iter().position(|m| *m == name).ok_or_else(|| {
+        ApiError::new(StatusCode::NOT_FOUND, "There is no metric with this name.")
+            .field("name")
+            .hint(&format!("Use one of: {}.", METRICS.join(", ")))
+    })
+}
+
+fn no_history(error: String) -> ApiError {
+    let words = "The history could not be read.";
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, words).hint(&error)
+}
+
+#[derive(Deserialize)]
+struct DaysQuery {
+    name: String,
+    /// Milliseconds that the clock of the person is ahead of UTC.
+    #[serde(default)]
+    ahead: i64,
+}
+
+/// The average of one metric on each day of the last year, as `[day, value]` pairs. The day is
+/// counted from 1970.
+async fn days(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(query): Query<DaysQuery>,
+) -> Result<Json<Value>, ApiError> {
+    app.session(&headers, false)?;
+    let name = METRICS[metric_of(&query.name)?];
+    const DAY: i64 = 24 * 3_600_000;
+    let ahead = query.ahead.clamp(-DAY, DAY);
+    // Whole weeks before this one, whatever day it begins with.
+    let from = now().saturating_sub(defaults::QUARTERS_KEPT_MS);
+    let points = app.store.days(name, from, ahead).await;
+    let points = points.map_err(no_history)?;
+    Ok(Json(json!({ "ok": true, "points": points })))
+}
+
 /// The points of one metric between two times, oldest first.
 async fn points(
     app: &App,
@@ -393,13 +441,7 @@ async fn points(
     from: u64,
     to: u64,
 ) -> Result<Vec<(u64, Option<f64>)>, ApiError> {
-    let Some(index) = METRICS.iter().position(|m| *m == name) else {
-        return Err(
-            ApiError::new(StatusCode::NOT_FOUND, "There is no metric with this name.")
-                .field("name")
-                .hint(&format!("Use one of: {}.", METRICS.join(", "))),
-        );
-    };
+    let index = metric_of(name)?;
     let fine: VecDeque<_> = app
         .hub
         .lines_after(from.saturating_sub(1))
@@ -409,14 +451,15 @@ async fn points(
     let fine_from = fine.front().map_or(to, |line| line.at);
     let mut points: Vec<(u64, Option<f64>)> = Vec::new();
     if from < fine_from {
-        let stored = app.store.history(METRICS[index], from, fine_from).await;
-        let stored = stored.map_err(|error| {
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The history could not be read.",
-            )
-            .hint(&error)
-        })?;
+        // The minutes are kept for a day, and a page may ask for a little more than that.
+        let stored = if to - from > defaults::HISTORY_KEPT_MS + defaults::QUARTER_MS {
+            app.store
+                .long_history(METRICS[index], from, fine_from)
+                .await
+        } else {
+            app.store.history(METRICS[index], from, fine_from).await
+        };
+        let stored = stored.map_err(no_history)?;
         points.extend(stored.into_iter().map(|(at, value)| (at, Some(value))));
     }
     points.extend(fine.iter().map(|line| (line.at, line.values[index])));
@@ -536,6 +579,7 @@ async fn save_minute(app: &App, saved_to: u64, time: u64) -> u64 {
 /// Takes a reading every two seconds, saves an average every minute, and notices changes to
 /// the settings file. The two run apart, so a slow drive never delays a reading.
 pub async fn keep_time(app: Arc<App>) {
+    tokio::spawn(states::keep(app.clone()));
     let saver = app.clone();
     tokio::spawn(async move {
         let mut saved_to = minute(now());

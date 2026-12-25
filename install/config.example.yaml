@@ -22,3 +22,7 @@ names: []
 
 # Whether people who sign in can open a terminal. It has the same rights as they have over SSH.
 terminal: true
+
+# Whether to ask Docker Hub, and wherever else images came from, now and then if there are newer
+# ones. Nothing is downloaded.
+check_images: true

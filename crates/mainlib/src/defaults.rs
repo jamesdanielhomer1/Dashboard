@@ -40,6 +40,8 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SIGN_INS_AT_ONCE: usize = 8;
 
 pub const MAX_REQUEST: usize = 16 * 1024;
+/// The longest answer of a person's act process: what a script said, with all letters written out.
+pub const MAX_ACT_ANSWER: usize = 512 * 1024;
 /// A dashboard as text and as a layout, and room to spare.
 pub const MAX_FILE_REQUEST: usize = 1024 * 1024;
 pub const SESSION_ANSWER_TIME: Duration = Duration::from_secs(10);
@@ -77,8 +79,34 @@ pub const READ_EVERY: Duration = Duration::from_secs(2);
 pub const SERVICES_EVERY: Duration = Duration::from_secs(3);
 pub const POOLS_EVERY: Duration = Duration::from_secs(10);
 pub const DRIVES_ASKED_EVERY: Duration = Duration::from_secs(300);
+/// While a drive tests itself, someone may be watching how far it is.
+pub const TESTED_DRIVES_ASKED_EVERY: Duration = Duration::from_secs(20);
+/// Written when something was done to a drive, so that all of them are asked again.
+pub const DRIVES_CHANGED: &str = "/run/mainlib-drives";
 /// How old the details of a service or container may get while nothing seems to change.
 pub const DETAILS_EVERY: Duration = Duration::from_secs(20);
+pub const PROCESSES_EVERY: Duration = Duration::from_secs(3);
+/// Processes that are shown, and letters of a command.
+pub const MOST_PROCESSES: usize = 300;
+pub const LONGEST_COMMAND: usize = 60;
+/// How long a process may take to end by itself before it is ended.
+pub const END_TIME: Duration = Duration::from_secs(3);
+/// How often to see whether there are images to ask about, how long an answer is good, and how
+/// long to wait after a failure. Docker Hub does not count these as downloads.
+pub const IMAGES_EVERY: Duration = Duration::from_secs(60);
+pub const IMAGE_ASKED_EVERY: Duration = Duration::from_secs(12 * 3600);
+pub const IMAGE_ASKED_AGAIN: Duration = Duration::from_secs(3600);
+pub const REGISTRY_TIME: Duration = Duration::from_secs(15);
+/// For scripts in tiles: how long they and what they say may be, how long one may run, and how
+/// long the last answer is kept.
+pub const LONGEST_SCRIPT: usize = 4000;
+pub const LONGEST_SCRIPT_ANSWER: usize = 20_000;
+pub const SCRIPT_TIME: Duration = Duration::from_secs(60);
+pub const SCRIPTS_KEPT_MS: u64 = 3_600_000;
+/// How often a script tile may run, in seconds.
+pub const SCRIPT_EVERY: std::ops::RangeInclusive<i64> = 5..=86_400;
+/// Of the tests that a drive did.
+pub const MOST_TESTS: usize = 20;
 /// Time for one answer about all services, which a small or busy server needs longer for.
 pub const SERVICES_TIME: Duration = Duration::from_secs(40);
 /// Time for one program such as `systemctl`, and for one answer of Docker.
@@ -136,6 +164,12 @@ pub const LONGEST_RETRY: Duration = Duration::from_secs(60);
 /// One hour of readings.
 pub const READINGS_KEPT: usize = 1800;
 pub const HISTORY_KEPT_MS: u64 = 24 * 3_600_000;
+/// After a day, averages of a quarter of an hour stay for a little more than a year.
+pub const QUARTER_MS: u64 = 15 * 60_000;
+pub const QUARTERS_KEPT_MS: u64 = 400 * 24 * 3_600_000;
+/// When containers and services ran, stopped or failed, and how often that is looked at.
+pub const STATES_KEPT_MS: u64 = 31 * 24 * 3_600_000;
+pub const STATES_EVERY: Duration = Duration::from_secs(2);
 pub const LOG_KEPT_MS: u64 = 365 * 24 * 3_600_000;
 pub const STORE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const STORE_RETRY_MS: u64 = 30_000;

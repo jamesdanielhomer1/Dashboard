@@ -11,6 +11,7 @@ export const METRICS = {
   tx: { name: "Out", line: "Network out", unit: "B/s" },
   rd: { name: "Read", line: "Disk read", unit: "B/s" },
   wr: { name: "Written", line: "Disk write", unit: "B/s" },
+  // For this one, little is bad.
 };
 
 /** Sources that are lists instead of numbers. Tiles name them the way they name metrics. */
@@ -21,9 +22,13 @@ export const SOURCES = {
   pools: "Pools",
   drives: "Drives",
   updates: "Updates",
+  processes: "Processes",
 };
 
 const MINUTE = 60_000;
+
+/** From how many °C a drive is warm, and from how many too hot. */
+export const DRIVE_HEAT = { "hard disk": [46, 51], SSD: [60, 70], NVMe: [65, 75] };
 
 /** Lengths of history a chart can show. */
 export const HISTORY = {
@@ -32,10 +37,15 @@ export const HISTORY = {
   "1 hour": 60 * MINUTE,
   "6 hours": 360 * MINUTE,
   "24 hours": 1440 * MINUTE,
+  "7 days": 7 * 1440 * MINUTE,
+  "30 days": 30 * 1440 * MINUTE,
 };
 
 /** The page keeps this much itself. Longer history is asked from the server. */
 export const KEPT_HERE = 60 * MINUTE;
+
+/** Averages by the minute reach back this far. Before that there are averages of a quarter of an hour. */
+export const BY_THE_MINUTE = 1440 * MINUTE;
 
 /** So many readings of each container are kept for the small lines in Details. */
 export const TRAIL = 60;

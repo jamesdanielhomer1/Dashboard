@@ -244,6 +244,7 @@ async fn schema(State(app): State<Arc<App>>, headers: HeaderMap) -> Answer {
         "history": layout::HISTORY,
         "units": layout::UNITS.iter().copied().collect::<std::collections::BTreeMap<_, _>>(),
         "actions": crate::actions::for_dashboards().collect::<Vec<_>>(),
+        "script": crate::script::USUAL,
         "dashboard": layout::schema(),
         "theme": theme::schema(),
     })))

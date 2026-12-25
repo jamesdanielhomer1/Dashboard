@@ -12,10 +12,10 @@ use axum_server::tls_rustls::RustlsConfig;
 use mainlib::{
     act,
     agents::{self, Agents},
-    cert, change,
+    care, cert, change,
     config::{Config, LiveConfig},
     dashboards::{self, files::Kind},
-    defaults,
+    defaults, end,
     helper::{self, HelperClient},
     hub::Hub,
     people,
@@ -52,6 +52,8 @@ const HELP: &str = "Dashboard for one Linux server.
   mainlib check-dashboard FILE...  say whether dashboard files are right
   mainlib plugin              add, change or remove plugins; it explains itself
   mainlib set                 change a setting, such as who may sign in; it explains itself
+  mainlib pool VERB NAME      scrub a pool, or pause, resume or cancel that, as root
+  mainlib drive VERB NAME     test a drive (short, long), or send it to sleep or wake it, as root
   mainlib version
 
 Options, all with a default:
@@ -121,6 +123,12 @@ fn main() -> ExitCode {
     }
     if role == "plugin" {
         return finish(install::run(&args.collect::<Vec<_>>()));
+    }
+    if role == "end" {
+        return finish(end::run(&args.collect::<Vec<_>>()));
+    }
+    if matches!(role.as_str(), "pool" | "drive") {
+        return finish(care::run(&role, &args.collect::<Vec<_>>()));
     }
     let result = options(args).and_then(|options| match role.as_str() {
         "web" => run_web(options),
@@ -263,7 +271,7 @@ fn check_dashboards(files: &[String]) -> Result<(), String> {
 
 fn run_web(options: Options) -> Result<(), String> {
     let data = options.data.unwrap_or(defaults::DATA_DIR.into());
-    let config = LiveConfig::load(&options.config, &data)?;
+    let config = Arc::new(LiveConfig::load(&options.config, &data)?);
     let tls = RustlsConfig::from_config(cert::server_config(&options.tls)?);
     let root = Path::new("/");
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -272,7 +280,10 @@ fn run_web(options: Options) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let mut sources = sources::all(root);
-    sources.extend(runs::all(root, &options.watcher, &options.services));
+    let settings = config.clone();
+    let check_images = move || settings.current().check_images;
+    let (watcher, services) = (&options.watcher, &options.services);
+    sources.extend(runs::all(root, watcher, services, check_images));
     runtime
         .block_on(async {
             let listen = config.current().listen.clone();

@@ -736,6 +736,27 @@ layout:
     }
 
     #[test]
+    fn a_script_of_several_lines_stays_as_it_is() {
+        let text = "name: A\nlayout:\n  rows:\n    # mine\n    - type: script\n      every: 30\n      script: |\n        #!/bin/sh\n        # a: comment\n        - no list\n        echo \"Up=$(ls | wc -l)\"\n    - type: audit\n";
+        let mut new = layout(text);
+        let script = new["rows"][0]["script"].as_str().unwrap().to_string();
+        assert_eq!(script.lines().count(), 4);
+        // It moves without a change.
+        new["rows"].as_array_mut().unwrap().swap(0, 1);
+        let moved = rewrite(text, "A", &new).unwrap();
+        assert!(
+            moved.contains("        # a: comment\n        - no list\n"),
+            "{moved}"
+        );
+        assert_eq!(layout(&moved)["rows"][1]["script"], script);
+        let changed = "one\n  two: \"3\" # four\n";
+        new["rows"][1]["script"] = changed.into();
+        let text = rewrite(&moved, "A", &new).unwrap();
+        assert_eq!(layout(&text)["rows"][1]["script"], changed);
+        assert!(text.contains("# mine"));
+    }
+
+    #[test]
     fn settings_come_and_go() {
         let lines = changed(|l| {
             let tile = l["rows"][1]["tabs"][0].as_object_mut().unwrap();

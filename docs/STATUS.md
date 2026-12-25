@@ -32,6 +32,10 @@ with small lines, the Action log with a filter, all the hotkeys. Style, security
 open in a panel beside the tiles. The account menu says what you may do. Who may sign in, terminals, the
 time until signing out and plugins have switches that run `mainlib set` and `mainlib plugin` with sudo.
 
+**The look of the mock-up, third part.** Tiles for processes, usage by day and
+states over time, with 30 days of history. Scrubs of pools, tests and sleep of drives, and what SMART says.
+Whether a container's image has a newer version. A tile that shows what a script of the person says.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -53,8 +57,7 @@ it and adds the others with "Put back what came with the program" in the menu be
 
 ## Next
 
-The rest of the mock-up: tables and buttons, style, keys, more tiles (processes, shares, graphics card,
-history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only comes when someone adds it.
+The rest of the mock-up: alerts, Live Tiles, virtual machines and adding plugins on the page.
 
 ## How it was checked
 
@@ -94,6 +97,8 @@ history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only 
 - Updates with dnf 4 inside the installed service on Red Hat 9, and with dnf 5 under the same locks.
 - One part taken away at a time: the watcher, the root helper, `apt-get`, good settings, and the web
   service itself. Only what needed it was missing, and it came back by itself.
+- Pools and drives on that virtual server: starting, pausing and cancelling a scrub of ZFS and of a RAID, a
+  short drive test, sleep and waking up.
 - With nobody looking, the web service used 0.2% of one core and 15 MB.
 - Plugins in a real browser: what the sandbox stops, a plugin switched off while it is open, a
   tile, and only the keyboard.
@@ -118,6 +123,12 @@ history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only 
 
 ## Decisions
 
+- **A script runs only after its person approved exactly this text**, on the page. So a dashboard from someone
+  else, or from an agent, cannot run anything.
+- **The registries of images are asked for the newest version and told nothing but the name of the image.**
+  Private ones that need a password are left out.
+- **An update of an image is only shown.** How a container was made is not known here, so making it again could lose
+  something.
 - **The Updates screen changes nothing**, not even the lists: it shows the command to type. So there is no
   button to check again. It looks at the lists that the server fetched itself.
 - **What changes with a package comes from the internet**, from the servers of its makers, and only when

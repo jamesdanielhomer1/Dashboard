@@ -20,16 +20,17 @@ export function sorted(items, by, down) {
  * columns: [{ name, class, of(item), by(item) }], where `of` gives text or elements. With `by`
  * the heading sorts. `falls` starts with the highest.
  * kind: rows can be selected as things of this kind, and have a menu.
+ * still: rows keep their places while the pointer is over them.
  * texts: gives what a typed word is looked for in; without it there is no filter.
  * Returns { show(items, empty) }.
  */
-export function createTable(body, page, { label, columns, kind, texts }) {
+export function createTable(body, page, { label, columns, kind, texts, still }) {
   const rows = h("tbody");
   /** { i, down }, or null for the order that the tile gives. */
   let order = null;
   const heads = columns.map((column, i) => h("th", { class: column.class, "aria-sort": column.by && "none" }, column.by ? h("button", { onclick: () => sort(i) }, column.name) : column.name));
   const words = `Filter ${label.toLowerCase()}`;
-  const filter = texts && h("input", { class: "input filter", type: "search", placeholder: words, "aria-label": words, oninput: () => draw() });
+  const filter = texts && h("input", { class: "input filter", type: "search", placeholder: words, "aria-label": words, oninput: () => draw(true) });
   const note = h("p", { class: "note", role: "status" });
   const table = h("table", {}, h("thead", {}, h("tr", {}, heads)), rows);
   body.classList.add("has-table");
@@ -49,7 +50,7 @@ export function createTable(body, page, { label, columns, kind, texts }) {
       head.setAttribute("aria-sort", !on ? "none" : order.down ? "descending" : "ascending");
       head.firstChild.textContent = `${columns[at].name}${!on ? "" : order.down ? " ↓" : " ↑"}`;
     });
-    draw();
+    draw(true);
   }
 
   function fill(row, item) {
@@ -64,10 +65,15 @@ export function createTable(body, page, { label, columns, kind, texts }) {
     if (at >= 0) row.querySelectorAll("a, button, input")[at]?.focus({ preventScroll: true });
   }
 
-  function draw() {
+  /** `asked` is whether the person just sorted or filtered. */
+  function draw(asked = false) {
     const [items, empty] = last;
     const found = texts && filter.value ? items.filter((item) => fits(filter.value, ...texts(item))) : items;
-    const list = order ? sorted(found, columns[order.i].by, order.down) : found;
+    let list = order ? sorted(found, columns[order.i].by, order.down) : found;
+    if (still && !asked && body.matches(":hover")) {
+      const places = new Map([...shown.keys()].map((name) => [name, [...rows.children].indexOf(shown.get(name).row)]));
+      list = list.toSorted((a, b) => (places.get(a.name) ?? Infinity) - (places.get(b.name) ?? Infinity) || 0);
+    }
     const names = new Set(list.map((item) => item.name));
     for (const [name, { row }] of shown) {
       if (names.has(name)) continue;

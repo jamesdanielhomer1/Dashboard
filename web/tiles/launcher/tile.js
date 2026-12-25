@@ -5,7 +5,7 @@ import { h, setText } from "../../dom.js";
 import { duration, join, memory } from "../../format.js";
 import { spark } from "../../plot.js";
 import { emptyWords } from "../../table.js";
-import { addressOf, find, launcherOf, levelOf, pageLink } from "../../things.js";
+import { addressOf, find, launcherOf, levelOf, newerImage, pageLink } from "../../things.js";
 
 const FILE = "/etc/mainlib/services.yaml";
 
@@ -82,7 +82,8 @@ function row(item, page) {
     el,
     update(now, feed, at) {
       setText(doing, doingOf(now, feed));
-      setText(time, timeOf(now, feed, at));
+      const newer = kind === "container" && newerImage(feed, find(feed, thing) ?? {});
+      setText(time, [timeOf(now, feed, at), newer && "update available"].filter(Boolean).join(", "));
       if (!speed) return;
       const { ms: last, recent } = mainPage(now);
       setText(ms, `${last} ms`);

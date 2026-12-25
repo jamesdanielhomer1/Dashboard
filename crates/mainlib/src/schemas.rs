@@ -46,6 +46,7 @@ pub fn settings() -> Value {
                 "description": "Minutes without activity before people are signed out" },
             "names": texts(),
             "terminal": { "type": "boolean", "default": true },
+            "check_images": { "type": "boolean", "default": true },
         }),
     )
 }
@@ -116,7 +117,7 @@ mod tests {
         let text = every_name(
             &settings(),
             json!({ "version": 1, "listen": ["127.0.0.1:8443"], "allowed_users": ["alex"],
-                "session_timeout_minutes": 5, "names": ["dash"], "terminal": false }),
+                "session_timeout_minutes": 5, "names": ["dash"], "terminal": false, "check_images": false }),
         );
         assert_eq!(Config::parse(&text).unwrap().names, ["dash"]);
         assert_eq!(settings()["properties"]["names"]["type"], "array");

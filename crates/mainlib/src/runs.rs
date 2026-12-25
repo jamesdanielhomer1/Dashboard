@@ -1,8 +1,10 @@
-//! What runs on this server: services, containers, pools and drives, and the services a person
-//! uses. Each is a source of its own, like those in `sources/`.
+//! What runs on this server: services, containers, processes, pools and drives, and the services
+//! a person uses. Each is a source of its own, like those in `sources/`.
 
+pub mod images;
 pub mod launcher;
 pub mod probe;
+pub mod processes;
 pub mod services;
 pub mod times;
 pub mod updates;
@@ -31,7 +33,13 @@ pub struct Seen {
 }
 
 /// All of them. `watcher` is the socket of the watcher, and `file` is `services.yaml`.
-pub fn all(root: &Path, watcher: &Path, file: &Path) -> Vec<Box<dyn Source>> {
+/// `check_images` says whether to look for newer images.
+pub fn all(
+    root: &Path,
+    watcher: &Path,
+    file: &Path,
+    check_images: impl Fn() -> bool + Send + 'static,
+) -> Vec<Box<dyn Source>> {
     let seen = Arc::new(Seen::default());
     let watched = |name, look, every| {
         let seen = seen.clone();
@@ -43,15 +51,21 @@ pub fn all(root: &Path, watcher: &Path, file: &Path) -> Vec<Box<dyn Source>> {
                 }
             }
         };
-        Box::new(Watched::new(name, look, every, watcher.into(), tell))
+        Watched::new(name, look, every, watcher.into(), tell)
     };
     vec![
         Box::new(services::Services::new(root, seen.clone())),
-        watched("containers", Look::Containers, defaults::READ_EVERY),
-        watched("pools", Look::Pools, defaults::POOLS_EVERY),
-        watched("drives", Look::Drives, defaults::POOLS_EVERY),
+        Box::new(watched(
+            "containers",
+            Look::Containers,
+            defaults::READ_EVERY,
+        )),
+        Box::new(watched("pools", Look::Pools, defaults::POOLS_EVERY)),
+        Box::new(watched("drives", Look::Drives, defaults::POOLS_EVERY)),
         Box::new(launcher::Launcher::new(file, seen.clone())),
         Box::new(updates::Updates::new(root)),
+        Box::new(processes::Processes::new(root)),
+        Box::new(images::Images::new(seen, Box::new(check_images))),
     ]
 }
 
@@ -63,7 +77,12 @@ mod tests {
     #[test]
     fn each_source_has_a_name_a_pace_and_no_numbers() {
         let dir = crate::testing::temp_dir();
-        let mut all = all(&dir, &dir.join("watch.sock"), &dir.join("services.yaml"));
+        let mut all = all(
+            &dir,
+            &dir.join("watch.sock"),
+            &dir.join("services.yaml"),
+            || false,
+        );
         let names: Vec<_> = all.iter().map(|source| source.name()).collect();
         assert_eq!(
             names,
@@ -73,7 +92,9 @@ mod tests {
                 "pools",
                 "drives",
                 "launcher",
-                "updates"
+                "updates",
+                "processes",
+                "images"
             ]
         );
         for source in &all {
