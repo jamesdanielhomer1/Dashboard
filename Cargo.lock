@@ -737,6 +737,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainlib-blender"
+version = "0.1.0"
+dependencies = [
+ "mainlib",
+ "nix",
+ "plugin-kit",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "yaml-edit",
+]
+
+[[package]]
 name = "mainlib-workflow"
 version = "0.1.0"
 dependencies = [

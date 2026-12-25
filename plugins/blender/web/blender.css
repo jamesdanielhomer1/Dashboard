@@ -1,0 +1,123 @@
+/* The Blender page. Colours, buttons and fields come from the dashboard's own style.css. All
+   names here begin with bl-, because that file may get new names at any time. */
+.bl-page { height: 100%; display: grid; grid-template: auto auto minmax(260px, 1fr) minmax(190px, 34%) / minmax(0, 1fr) 372px; grid-template-areas: "notice notice" "cards cards" "stage side" "bottom side"; gap: 4px; padding: 0 8px 8px; }
+.bl-page .button { min-height: 36px; padding: 4px 13px; }
+.bl-page .button.square { width: 36px; padding: 0; }
+.bl-page .input { padding: 7px 9px; }
+.bl-page select { min-height: 36px; max-width: 100%; }
+.bl-page progress::-webkit-progress-value { transition: width 0.4s; }
+.bl-page h3 { margin-top: 8px; }
+.bl-page code { overflow-wrap: anywhere; }
+
+.bl-notice { grid-area: notice; padding: 9px 14px; background: var(--card); border-left: 4px solid var(--warning); border-radius: var(--corners); overflow-wrap: anywhere; }
+.bl-cards { grid-area: cards; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.bl-card, .bl-stage, .bl-bottom, .bl-side { background: var(--card); border-radius: var(--corners); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, var(--card)); }
+.bl-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; padding: 9px 17px; }
+.bl-card h2 { grid-column: 1 / -1; }
+.bl-card strong { grid-row: span 2; font-weight: 400; font-size: 34px; line-height: 1.2; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
+.bl-what, .bl-detail { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.bl-detail { min-height: 1.45em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bl-card progress { grid-column: 1 / -1; margin-top: 6px; }
+.bl-scale { grid-column: 1 / -1; display: flex; justify-content: space-between; min-height: 18px; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.bl-scale small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.bl-stage { grid-area: stage; display: flex; flex-direction: column; padding: 4px; }
+.bl-view { position: relative; flex: 1; min-height: 0; background: var(--press); border-radius: var(--corners); overflow: hidden; }
+.bl-canvas, .bl-picture { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bl-canvas { touch-action: none; outline-offset: -2px; }
+.bl-picture { object-fit: contain; }
+.bl-frame { position: absolute; border: 1px solid var(--text); opacity: 0.55; pointer-events: none; }
+.bl-tools { position: absolute; z-index: 1; inset: 8px 8px auto; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.bl-tools > * { pointer-events: auto; }
+.bl-tools .bl-gap { flex: 1; pointer-events: none; }
+.bl-pick { max-width: 180px; }
+.bl-strip { display: inline-flex; }
+.bl-strip .button { border-radius: 0; }
+.bl-strip .button + .button { border-left: 0; }
+.bl-strip .button:first-child { border-radius: var(--corners) 0 0 var(--corners); }
+.bl-strip .button:last-child { border-radius: 0 var(--corners) var(--corners) 0; }
+.bl-tools .button:disabled { opacity: 1; color: color-mix(in srgb, var(--text) 45%, var(--button)); }
+.bl-caption { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 4px 10px; background: var(--card); border: 1px solid var(--edge); border-radius: var(--corners); font-size: 13px; pointer-events: none; overflow-wrap: anywhere; }
+.bl-nothing { position: absolute; inset: 52px 0 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+.bl-nothing > * { pointer-events: auto; }
+.bl-time { display: flex; align-items: center; gap: 12px; padding: 8px 10px 5px; }
+.bl-track { position: relative; flex: 1; display: grid; }
+.bl-track input { width: 100%; margin: 0; accent-color: var(--accent); }
+.bl-keys { position: absolute; left: 8px; bottom: -5px; width: calc(100% - 16px); height: 6px; overflow: visible; fill: var(--accent); pointer-events: none; }
+.bl-at { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-at .input { width: 72px; }
+
+.bl-bottom { grid-area: bottom; display: flex; flex-direction: column; padding: 4px 17px 12px; }
+.bl-side { grid-area: side; display: flex; flex-direction: column; padding-top: 4px; overflow: hidden; }
+.bl-side .bl-tabs { margin: 0 17px; }
+.bl-tabs { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; }
+.bl-tabs button { flex: none; padding: 8px 0 6px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); outline-offset: -2px; }
+.bl-tabs [aria-selected="true"] { color: var(--text); font-weight: 500; border-color: color-mix(in srgb, var(--text) 32%, var(--card)); }
+.bl-count { margin-left: 6px; padding: 0 6px; background: var(--press); border-radius: 9px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.bl-inside { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 10px 17px 17px; overflow-y: auto; outline-offset: -2px; }
+.bl-inside > * { flex: none; }
+.bl-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+
+.bl-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.bl-buttons > select, .bl-buttons > .input { flex: 1 1 130px; }
+.bl-pane .bl-buttons > select { flex: 0 1 280px; }
+.bl-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; overflow-wrap: anywhere; }
+.bl-over { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.bl-last { justify-content: space-between; margin-top: 8px; }
+.bl-field { display: grid; align-content: start; gap: 3px; }
+.bl-field > span, .bl-three legend { color: var(--muted); }
+.bl-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; padding: 0; border: 0; }
+.bl-three legend { padding: 0 0 3px; }
+.bl-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bl-pair input[type="color"] { width: 100%; height: 36px; }
+.bl-about { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+.bl-list { max-height: 42%; overflow-y: auto; }
+.bl-list li { display: flex; border-bottom: 1px solid var(--line); }
+.bl-list li:last-child { border: 0; }
+.bl-row { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px; border: 0; background: none; text-align: left; outline-offset: -2px; }
+.bl-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-row small { color: var(--muted); font-size: 13px; }
+.bl-row .icon, .bl-quiet .icon { width: 17px; height: 17px; color: var(--muted); }
+.bl-row:hover { background: color-mix(in srgb, var(--text) 5%, var(--card)); }
+.bl-row[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 10%, var(--card)); box-shadow: inset 3px 0 var(--accent); }
+.bl-hidden .bl-row { color: var(--muted); }
+.bl-quiet { flex: none; width: 36px; display: grid; place-items: center; border: 0; background: none; outline-offset: -2px; }
+.bl-quiet:hover { background: var(--tint); }
+
+.bl-job { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.bl-job:first-child { padding-top: 2px; }
+.bl-job[data-status="asking"] { padding: 12px; border: 1px solid var(--warning); border-radius: var(--corners); }
+.bl-job .button { min-height: 30px; padding: 2px 10px; }
+
+.bl-paper { min-height: 90px; }
+.bl-log, .bl-said, .bl-yaml, .bl-command { font: 13px/1.55 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+.bl-log, .bl-said { flex: 1; min-height: 0; margin: 0; padding: 8px 10px; background: var(--plot); border: 1px solid var(--line); border-radius: var(--corners); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; outline-offset: -2px; }
+.bl-said pre { margin: 0 0 10px; font: inherit; white-space: pre-wrap; }
+.bl-command { flex: none; resize: none; }
+.bl-yaml { resize: vertical; white-space: pre; }
+
+@media (max-width: 1100px) {
+  .bl-page { grid-template-columns: minmax(0, 1fr) 330px; }
+  .bl-card { padding-inline: 12px; }
+}
+@media (max-width: 900px) {
+  .bl-page { height: auto; display: flex; flex-direction: column; }
+  .bl-cards { grid-template-columns: 1fr 1fr; }
+  .bl-card strong { font-size: 28px; }
+  .bl-view { flex: none; height: 62vh; min-height: 320px; }
+  .bl-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+  .bl-tools > * { flex: none; }
+  .bl-tools .bl-gap { display: none; }
+  .bl-list { max-height: 300px; }
+  .bl-pane { min-height: 280px; }
+  .bl-log, .bl-said { max-height: 50vh; }
+}
+@media (pointer: coarse) {
+  .bl-page .button, .bl-page select, .bl-row, .bl-job .button { min-height: 42px; }
+  .bl-page .button.square, .bl-quiet { width: 42px; }
+  .bl-page .input, .bl-page select, .bl-paper { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bl-page progress::-webkit-progress-value { transition: none; }
+}

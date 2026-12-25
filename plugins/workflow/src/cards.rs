@@ -294,7 +294,13 @@ pub static TYPES: [CardType; 41] = [
         "Sends a job to the Blender queue",
     )
     .gives("image")
-    .with(&[needed("project", "Project", Accepts::Text)]),
+    .with(&[
+        needed("project", "Project", Accepts::Text),
+        setting("frames", "Frames, such as 1-48", Accepts::Text),
+        setting("engine", "Engine", Accepts::OneOf(&["cycles", "eevee"])),
+        setting("samples", "Samples", Accepts::Number(1, 65_536)),
+        setting("size", "Size, such as 1920x1080", Accepts::Text),
+    ]),
     card("text", Data, "Text", "Text", "Plain text"),
     card("log", Data, "Log lines", "Log lines", "Output with times"),
     card("doc", Data, "Document", "Document", "A file or draft"),

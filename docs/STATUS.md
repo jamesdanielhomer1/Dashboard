@@ -39,6 +39,10 @@ dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLU
 and permissions, a queue, a branch for each agent, past chats, Claude's models and local ones. It
 is in `plugins/agent-tasks/`.
 
+**The Blender plugin.** Blender without a display: a 3D view to move and change objects, scripts, a
+render queue and undo. Each job runs locked away from the person's other files and the network. Its
+`AGENTS.md` explains it.
+
 **The Workflow plugin.** Workflows as YAML files, a canvas to edit them, and a program that runs them
 with approvals, limits, schedules and alerts. Its README lists what is not there yet.
 
@@ -74,6 +78,12 @@ history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only 
   alert when it stops.
 - Both plugins installed on a virtual Ubuntu 24.04 with its own kernel: system services and a
   person's own, their logs and alerts, a ZFS snapshot, a schedule, and a power cut during a run.
+- The Blender plugin with the real Blender 5.3.1 and its locked-away service, in containers with
+  Ubuntu 22.04, 24.04 and 26.04, AlmaLinux 9 and Fedora 43: a new project, a render, and a script
+  that tried to reach the home folder, the network, other programs and root, and could not.
+- The same on Ubuntu 24.04 in a real browser: editing, scripts, animation, undo, 3,000 objects, both
+  themes, phone width, and a workflow that renders. Also the program killed during a render, a script
+  without an end, too little memory, a crash of Blender and a broken file.
 - Workflow's AI steps through the Agents plugin and Claude's own program with a small local model
   (Qwen2.5 1.5B in llama.cpp): a summary, and a step that wrote a file.
 - Memory matched `free`, processor use matched `top`, and storage matches `df` (a test compares it).
@@ -96,6 +106,8 @@ history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only 
 
 ## Not checked
 
+- Blender on a graphics card, `mainlib-blender get` against the real download site, and any Blender
+  other than 5.3.1. The oldest it accepts is 4.2.
 - An agent with one of Claude's models. That needs a key.
 - Temperature of the processor against `sensors`. Virtual servers have none.
 - Pools and drives on real hardware. The disks above were virtual.
@@ -125,6 +137,9 @@ history by day), alerts, Live Tiles and virtual machines. A tile for a UPS only 
 - **A permission waits in the run for ten minutes.** After that the run ends, and the answer
   starts a new one. So an answer can also come days later.
 - **An agent goes on by itself after a restart**, but not twice within ten minutes.
+- **Blender's jobs run as the person, but locked away**, instead of as a user of their own, so that
+  projects stay ordinary files of the person. A job works on a copy.
+- **Scripts of agents in Blender wait for a person** unless the settings say otherwise.
 - **An agent key does not reach plugins yet.** Such an agent can use the dashboard, but not the page Agents.
 - **aws-lc-rs for encryption**, because the older choice, ring, is no longer recommended by
   rustls and has no post-quantum key exchange.

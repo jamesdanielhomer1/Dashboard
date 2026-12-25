@@ -81,7 +81,7 @@ seconds. Check the file first with `mainlib-workflow check`.
 
 ## Not there yet
 
-- AI steps need the Agents plugin, and render needs the Blender plugin. Their cards say so.
+- AI steps need the Agents plugin, and render needs the Blender plugin. Their cards say so if it is not there.
 - AI steps cannot run commands.
 - Chat, webhooks, and searching by meaning (embed).
 - The controls Role-based access, Local network only and Dry run first. A run with one is refused.

@@ -13,7 +13,7 @@ use super::{
     live::Places,
     manifest::{Manifest, Permission, Settings},
 };
-use crate::{config::save, helper::uid_of};
+use crate::{config::save, defaults, helper::uid_of};
 
 const HELP: &str = "Plugins of the dashboard. Run these with sudo.
 
@@ -157,6 +157,15 @@ fn review(manifest: &Manifest, people: &[String], update_of: Option<&Manifest>) 
                 "cannot use"
             }
         ));
+        if manifest.jobs > 0 {
+            lines.push(format!(
+                "  It has up to {} locked-away jobs at a time. They reach the graphics card and one \
+                 folder in {}/{}, and no home folders and no network",
+                manifest.jobs,
+                defaults::PLUGIN_WORK,
+                manifest.id
+            ));
+        }
         if update_of.is_some() {
             lines.push("  The program starts again now, which interrupts what it is doing".into());
         }
@@ -265,6 +274,15 @@ fn add(
         && old.program != manifest.program
     {
         take_program(old, places, outside)?;
+    } else if let Some((old, _)) = &before
+        && old.jobs > manifest.jobs
+    {
+        take_units(
+            id,
+            &stems(old)[1 + manifest.jobs as usize..],
+            places,
+            outside,
+        )?;
     }
     if let Some(program) = &manifest.program {
         // A running program cannot be written to, but it can be replaced.
@@ -282,7 +300,7 @@ fn add(
     save_settings(id, &settings, places)?;
     (outside.systemctl)(&["daemon-reload"])?;
     if before.is_some() && manifest.program.is_some() {
-        stop_units(id, outside)?;
+        stop_units(&stems(&manifest), outside)?;
     }
     run_for_people(&manifest, &settings, places, outside)?;
     Ok(format!(
@@ -327,8 +345,16 @@ fn save_settings(id: &str, settings: &Settings, places: &Places) -> Result<(), S
     readable(&file, 0o644).map_err(words)
 }
 
-fn unit(id: &str, kind: &str) -> String {
-    format!("mainlib-plugin-{id}@{kind}")
+fn unit(stem: &str, kind: &str) -> String {
+    format!("mainlib-plugin-{stem}@{kind}")
+}
+
+/// What its units are called: the program, and then each of its places for a job. An id has no
+/// dots, so these are never the units of another plugin.
+fn stems(manifest: &Manifest) -> Vec<String> {
+    let id = &manifest.id;
+    let jobs = (1..=manifest.jobs).map(|n| format!("{id}.job{n}"));
+    std::iter::once(id.clone()).chain(jobs).collect()
 }
 
 fn write_units(manifest: &Manifest, places: &Places) -> Result<(), String> {
@@ -336,6 +362,7 @@ fn write_units(manifest: &Manifest, places: &Places) -> Result<(), String> {
         return Ok(());
     };
     let (id, name) = (&manifest.id, &manifest.name);
+    let work = format!("{}/{id}", defaults::PLUGIN_WORK);
     let socket = format!(
         "# Where the dashboard reaches the program of the plugin {name} for one person. %i is\n\
          # their user number. Written by: mainlib plugin\n\
@@ -350,6 +377,11 @@ fn write_units(manifest: &Manifest, places: &Places) -> Result<(), String> {
     } else {
         "RestrictAddressFamilies=AF_UNIX\nIPAddressDeny=any\n"
     };
+    // The person needs their folder before the first job, to put files in it.
+    let folder = match manifest.jobs {
+        0 => String::new(),
+        _ => state_folder(id),
+    };
     // It outlives sign-out and the web service, so neither is named here.
     let service = format!(
         "# The program of the plugin {name} for one person. It runs as them, without a way to\n\
@@ -361,17 +393,82 @@ fn write_units(manifest: &Manifest, places: &Places) -> Result<(), String> {
          StandardOutput=journal\nStandardError=journal\nRestart=on-failure\nRestartSec=2\n\
          TimeoutStopSec=20\nUMask=0077\nNoNewPrivileges=yes\nProtectSystem=full\nPrivateTmp=yes\n\
          ProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\n\
-         RestrictRealtime=yes\nRestrictSUIDSGID=yes\nLockPersonality=yes\n{network}\n\
+         RestrictRealtime=yes\nRestrictSUIDSGID=yes\nLockPersonality=yes\n{network}{folder}\n\
          [Install]\nWantedBy=multi-user.target\n",
         places.programs.display()
     );
-    for (kind, text) in [(".socket", socket), (".service", service)] {
-        let file = places.units.join(unit(id, kind));
+    let mut units = vec![
+        (unit(id, ".socket"), socket),
+        (unit(id, ".service"), service),
+    ];
+    for (n, stem) in stems(manifest).iter().enumerate().skip(1) {
+        let socket = format!(
+            "# Where the program of the plugin {name} hands over a job. Only the person can.\n\
+             # Written by: mainlib plugin\n\
+             [Unit]\nDescription=Dashboard plugin {name}, job socket {n} of user %i\n\n\
+             [Socket]\nListenStream={}/{id}/%i.job{n}.sock\nSocketUser=%i\nSocketMode=0600\n\
+             DirectoryMode=0755\nRemoveOnStop=yes\n\n\
+             [Install]\nWantedBy=sockets.target\n",
+            places.sockets.display()
+        );
+        let program = places.programs.join(program);
+        let service = job_unit(name, &program, &work, &state_folder(id));
+        units.push((unit(stem, ".socket"), socket));
+        units.push((unit(stem, ".service"), service));
+    }
+    for (file, text) in units {
+        let file = places.units.join(file);
         fs::write(&file, text)
             .and_then(|()| readable(&file, 0o644))
             .map_err(|e| format!("{}: {e}", file.display()))?;
     }
     Ok(())
+}
+
+/// systemd makes the folder and gives it to the person. The folders above it stay with root, so
+/// nobody can put a link in its place.
+fn state_folder(id: &str) -> String {
+    let name = defaults::PLUGIN_WORK.trim_start_matches("/var/lib/");
+    format!("StateDirectory={name}/{id}/%i\nStateDirectoryMode=0700\n")
+}
+
+/// A service that does one job and ends, which also ends everything the job started. The job
+/// may run anything, so this says what it can reach, and all else is missing. It runs as the
+/// person, because its files are theirs: so it also must not reach their other programs.
+fn job_unit(name: &str, program: &Path, work: &str, folder: &str) -> String {
+    let program = program.display();
+    format!(
+        "# One locked-away job of the plugin {name}. Written by: mainlib plugin\n\
+         [Unit]\nDescription=Dashboard plugin {name}, a job of user %i\nStartLimitIntervalSec=0\n\
+         CollectMode=inactive-or-failed\n\n\
+         [Service]\nExecStart={program} job\nUser=%i\nStandardInput=socket\n\
+         StandardOutput=journal\nStandardError=journal\nTimeoutStopSec=5\nUMask=0077\n{folder}\
+         # Only these folders are there, and only one can be written to\n\
+         TemporaryFileSystem=/:ro\n\
+         BindReadOnlyPaths=/usr -/bin -/sbin -/lib -/lib32 -/lib64 -/opt -/nix/store\n\
+         BindReadOnlyPaths=-/etc/ld.so.cache -/etc/alternatives -/etc/fonts -/etc/passwd -/etc/group\n\
+         BindReadOnlyPaths=-/etc/nsswitch.conf -/etc/localtime -/etc/OpenCL -/etc/vulkan -/etc/glvnd\n\
+         BindReadOnlyPaths={program}\nBindPaths={work}/%i\nPrivateTmp=yes\n\
+         MountAPIVFS=yes\nProtectProc=invisible\nProtectKernelTunables=yes\n\
+         ProtectKernelModules=yes\nProtectKernelLogs=yes\nProtectControlGroups=yes\n\
+         # No network, and no way to reach other programs of the same person\n\
+         PrivateNetwork=yes\nRestrictAddressFamilies=AF_UNIX\nIPAddressDeny=any\nPrivateIPC=yes\n\
+         PrivateUsers=yes\nSystemCallArchitectures=native\n\
+         SystemCallFilter=~@mount @swap @reboot @module @clock @raw-io @debug @obsolete\n\
+         SystemCallFilter=~kill tkill tgkill rt_sigqueueinfo rt_tgsigqueueinfo\n\
+         SystemCallFilter=~pidfd_send_signal pidfd_getfd process_vm_readv process_vm_writev\n\
+         SystemCallErrorNumber=EPERM\n\
+         # No extra rights\n\
+         NoNewPrivileges=yes\nCapabilityBoundingSet=\nRestrictNamespaces=yes\n\
+         RestrictSUIDSGID=yes\nRestrictRealtime=yes\nLockPersonality=yes\nProtectClock=yes\n\
+         ProtectHostname=yes\nKeyringMode=private\n\
+         # The graphics card, and no other hardware\n\
+         DevicePolicy=closed\nDeviceAllow=char-drm rw\nDeviceAllow=char-nvidia* rw\n\
+         DeviceAllow=char-kfd rw\nDeviceAllow=/dev/kfd rw\n\
+         # The server stays usable, and a job that takes all memory ends first\n\
+         MemoryMax=80%\nMemorySwapMax=0\nTasksMax=4096\nCPUWeight=20\nIOWeight=20\n\
+         OOMScoreAdjust=500\nLimitCORE=0\nRuntimeMaxSec=8d\n"
+    )
 }
 
 /// Starts the units of the people on the list, and stops those of everyone else.
@@ -389,13 +486,24 @@ fn run_for_people(
     if settings.on {
         wanted.extend(settings.people.iter().filter_map(|n| (outside.uid_of)(n)));
     }
+    let stems = stems(manifest);
     for uid in uids_with_units(id, places) {
         if !wanted.contains(&uid) {
-            let units = [".socket", ".service"].map(|kind| unit(id, &format!("{uid}{kind}")));
-            (outside.systemctl)(&["disable", "--now", &units[0], &units[1]])?;
+            stop_for(uid, &stems, outside)?;
         }
     }
     for uid in wanted {
+        for stem in &stems {
+            // systemd counts starts, and would refuse a program after a few updates in a row.
+            // It does not know units that never ran, and says so, which is fine
+            let units = [".socket", ".service"].map(|kind| unit(stem, &format!("{uid}{kind}")));
+            let _ = (outside.systemctl)(&["reset-failed", &units[0], &units[1]]);
+        }
+        // The places for jobs come first, because the program may want one at once
+        for stem in stems[1..].iter() {
+            let socket = unit(stem, &format!("{uid}.socket"));
+            (outside.systemctl)(&["enable", "--now", &socket])?;
+        }
         let socket = unit(id, &format!("{uid}.socket"));
         (outside.systemctl)(&["enable", "--now", &socket])?;
         if manifest.always {
@@ -424,8 +532,46 @@ fn uids_with_units(id: &str, places: &Places) -> Vec<u32> {
     uids
 }
 
-fn stop_units(id: &str, outside: &Outside) -> Result<(), String> {
-    (outside.systemctl)(&["stop", &unit(id, "*.socket"), &unit(id, "*.service")])
+fn stop_units(stems: &[String], outside: &Outside) -> Result<(), String> {
+    for stem in stems {
+        (outside.systemctl)(&["stop", &unit(stem, "*.socket"), &unit(stem, "*.service")])?;
+    }
+    Ok(())
+}
+
+/// Stops the units of one person, now and after the next start of the server.
+fn stop_for(uid: u32, stems: &[String], outside: &Outside) -> Result<(), String> {
+    for stem in stems {
+        let units = [".socket", ".service"].map(|kind| unit(stem, &format!("{uid}{kind}")));
+        (outside.systemctl)(&["disable", "--now", &units[0], &units[1]])?;
+    }
+    Ok(())
+}
+
+/// Takes units away for everyone.
+fn take_units(
+    id: &str,
+    stems: &[String],
+    places: &Places,
+    outside: &Outside,
+) -> Result<(), String> {
+    for uid in uids_with_units(id, places) {
+        stop_for(uid, stems, outside)?;
+    }
+    stop_units(stems, outside)?;
+    for stem in stems {
+        for kind in [".socket", ".service"] {
+            take_file(&places.units.join(unit(stem, kind)))?;
+        }
+    }
+    Ok(())
+}
+
+fn take_file(file: &Path) -> Result<(), String> {
+    match fs::remove_file(file) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{}: {e}", file.display())),
+        _ => Ok(()),
+    }
 }
 
 fn change(
@@ -453,25 +599,8 @@ fn take_program(manifest: &Manifest, places: &Places, outside: &Outside) -> Resu
     let Some(program) = &manifest.program else {
         return Ok(());
     };
-    let id = &manifest.id;
-    for uid in uids_with_units(id, places) {
-        let units = [".socket", ".service"].map(|kind| unit(id, &format!("{uid}{kind}")));
-        (outside.systemctl)(&["disable", "--now", &units[0], &units[1]])?;
-    }
-    stop_units(id, outside)?;
-    for file in [
-        places.units.join(unit(id, ".socket")),
-        places.units.join(unit(id, ".service")),
-        places.programs.join(program),
-    ] {
-        match fs::remove_file(&file) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                return Err(format!("{}: {e}", file.display()));
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    take_units(&manifest.id, &stems(manifest), places, outside)?;
+    take_file(&places.programs.join(program))
 }
 
 fn remove(id: &str, places: &Places, outside: &Outside) -> Result<String, String> {
@@ -480,21 +609,28 @@ fn remove(id: &str, places: &Places, outside: &Outside) -> Result<String, String
     }
     // Its own file may have a mistake, and it must be possible to remove it all the same.
     let text = fs::read_to_string(places.manifest_of(id)).unwrap_or_default();
-    match Manifest::parse(&text) {
-        Ok(manifest) => take_program(&manifest, places, outside)?,
+    let has_work = match Manifest::parse(&text) {
+        Ok(manifest) => {
+            take_program(&manifest, places, outside)?;
+            manifest.jobs > 0
+        }
         Err(_) => {
             return Err(format!(
                 "{} has a mistake, so what to remove is not known. Add the plugin again, then remove it",
                 places.manifest_of(id).display()
             ));
         }
-    }
+    };
     let words = |e: io::Error| format!("could not remove everything: {e}");
     fs::remove_file(places.settings_of(id)).map_err(words)?;
     fs::remove_dir_all(places.files.join(id)).map_err(words)?;
     (outside.systemctl)(&["daemon-reload"])?;
     Ok(format!(
-        "{id} is gone. What people made with it stays in their home folders."
+        "{id} is gone. What people made with it stays in {}.",
+        match has_work {
+            true => format!("their home folders and in {}/{id}", defaults::PLUGIN_WORK),
+            false => "their home folders".into(),
+        }
     ))
 }
 
@@ -628,6 +764,60 @@ mod tests {
     }
 
     #[test]
+    fn places_for_jobs_come_and_go_with_the_plugin() {
+        let server = Server::new();
+        let with = |jobs: u8| GOOD.replace("tab: true", &format!("tab: true\njobs: {jobs}"));
+        server.package(&with(2));
+        server.run("add PACKAGE").unwrap();
+        let units = &server.places.units;
+        for n in [1, 2] {
+            let name = format!("mainlib-plugin-notes.job{n}@");
+            assert!(server.told(&format!("enable --now {name}1000.socket")));
+            let read = |kind: &str| fs::read_to_string(units.join(format!("{name}.{kind}")));
+            let socket = read("socket").unwrap();
+            assert!(socket.contains(&format!("/run/notes/%i.job{n}.sock\nSocketUser=%i\n")));
+            assert!(socket.contains("SocketMode=0600"));
+            let service = read("service").unwrap();
+            assert!(service.contains("bin/mainlib-notes job\nUser=%i\n"));
+            for locked in [
+                "TemporaryFileSystem=/:ro\n",
+                "BindPaths=/var/lib/dashboard-plugins/notes/%i\n",
+                "StateDirectory=dashboard-plugins/notes/%i\n",
+                "PrivateNetwork=yes\n",
+                "PrivateUsers=yes\n",
+                "NoNewPrivileges=yes\n",
+                "CapabilityBoundingSet=\n",
+            ] {
+                assert!(service.contains(locked), "{locked}");
+            }
+            assert!(!service.contains("/home"));
+        }
+        // The program itself gets the folder too
+        let program = fs::read_to_string(units.join("mainlib-plugin-notes@.service")).unwrap();
+        assert!(program.contains("StateDirectory=dashboard-plugins/notes/%i\n"));
+
+        // An update with fewer places takes away what is left over, and only that
+        server.package(&with(1));
+        server.run("add PACKAGE").unwrap();
+        assert!(units.join("mainlib-plugin-notes.job1@.socket").exists());
+        assert!(!units.join("mainlib-plugin-notes.job2@.socket").exists());
+        assert!(!units.join("mainlib-plugin-notes.job2@.service").exists());
+        assert!(server.told(
+            "disable --now mainlib-plugin-notes.job2@1000.socket mainlib-plugin-notes.job2@1000.service"
+        ));
+        assert!(server.told("enable --now mainlib-plugin-notes.job1@1000.socket"));
+
+        server.run("people notes sam").unwrap();
+        assert!(server.told(
+            "disable --now mainlib-plugin-notes.job1@1000.socket mainlib-plugin-notes.job1@1000.service"
+        ));
+        assert!(server.told("enable --now mainlib-plugin-notes.job1@1001.socket"));
+        let gone = server.run("remove notes").unwrap();
+        assert!(gone.contains("/var/lib/dashboard-plugins/notes"), "{gone}");
+        assert_eq!(fs::read_dir(units).unwrap().count(), 1);
+    }
+
+    #[test]
     fn nothing_changes_without_a_yes() {
         let mut server = Server::new();
         server.refuses = "Go on";
@@ -654,6 +844,9 @@ mod tests {
         assert_eq!(server.settings().allowed, [Permission::Notify]);
         assert_eq!(server.settings().people, ["alex", "sam"]);
         assert!(server.told("stop mainlib-plugin-notes@*.socket mainlib-plugin-notes@*.service"));
+        assert!(server.told(
+            "reset-failed mainlib-plugin-notes@1001.socket mainlib-plugin-notes@1001.service"
+        ));
         assert!(server.told("enable --now mainlib-plugin-notes@1001.service"));
         let unit = server.places.units.join("mainlib-plugin-notes@.service");
         assert!(!fs::read_to_string(unit).unwrap().contains("IPAddressDeny"));
@@ -816,6 +1009,17 @@ mod tests {
             &["Adds the tile notes/last", "Runs the program mainlib-notes"],
         );
         has(&text, &["from its first use", "cannot use the network"]);
+        assert!(!text.contains("locked-away"));
+        let jobs = GOOD.replace("tab: true", "jobs: 2");
+        let text = review(&Manifest::parse(&jobs).unwrap(), &people, None);
+        has(
+            &text,
+            &[
+                "2 locked-away jobs",
+                "dashboard-plugins/notes",
+                "no home folders",
+            ],
+        );
         assert!(!text.contains("starts again"));
 
         let new = GOOD.replace(

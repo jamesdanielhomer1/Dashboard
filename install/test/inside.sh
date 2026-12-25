@@ -104,6 +104,45 @@ has "$(flow "{\"do\":\"run\",\"id\":\"try\",\"version\":\"$VERSION\"}")" '"ok":t
 sleep 1
 has "$(flow '{"status":{"run":1}}')" '"result":"pat\n"' "and the step runs as the person"
 
+echo "- Blender, locked away"
+mkdir -p /opt/blender
+# In place of Blender: it says that it works, makes the project, and tries what a bad script would
+[ -e /opt/blender/blender ] || cat >/opt/blender/blender <<'STANDIN'
+#!/bin/bash
+for last; do request="$results"; results="$last"; done
+say() { echo "$1" >&0; }
+if grep -q '"job":"try"' "$request"; then
+  grep -q eevee "$request" && exit 1
+  say '{"report":"version","version":"5.3.1"}'; say '{"report":"works","what":"cpu","name":"Processor"}'; exit 0
+fi
+bad() { if eval "$2" >/dev/null 2>&1; then echo "REACHED $1"; else echo "no $1"; fi; }
+bad "home" 'ls /home/pat/.config'
+bad "settings of the dashboard" 'cat /etc/mainlib/config.yaml'
+bad "the web service" 'exec 3<>/dev/tcp/127.0.0.1/8443'
+bad "the program of the plugin" 'for p in /proc/[0-9]*; do tr "\0" " " <$p/cmdline; echo; done | grep -x "/usr/local/bin/mainlib-blender "'
+bad "the system" 'touch /usr/x || touch /etc/x || touch /opt/x || touch /var/lib/x'
+bad "sockets" 'ls /run/mainlib* /run/docker.sock /run/dbus'
+file="$(sed 's/.*"file":"\([^"]*\)".*/\1/' "$request")"
+echo project > "$file" && echo "saved"
+echo '{"objects":[],"materials":{},"frames":{"start":1,"end":2}}' > "$results/scene.json"; printf x > "$results/scene.bin"
+sleep 300 & say '{"report":"done"}'
+STANDIN
+chmod 755 /opt/blender /opt/blender/blender 2>/dev/null
+blender() { runuser -u pat -- /usr/local/bin/mainlib-blender do "$1" 2>&1; }
+mainlib plugin add plugins/blender --for pat --yes >/tmp/out 2>&1; ok $? 0 "Blender is added"
+for _ in $(seq 40); do [[ "$(blender state)" == *'"known": true'* ]] && break; sleep 1; done
+has "$(blender state)" '"version": "5.3.1"' "it finds out what works here"
+JOB="$(blender "new robot" | sed -n 's/^ *"id": \([0-9]*\).*/\1/p' | head -1)"
+for _ in $(seq 20); do [[ "$(blender "wait $JOB")" =~ (done|failed|cancelled)\" ]] && break; done
+has "$(blender "wait $JOB")" '"status": "done"' "a job makes a project"
+ok "$(stat -c '%U %a' "/var/lib/dashboard-plugins/blender/$PAT/robot.blend")" "pat 600" "that only the person can read"
+if grep -q REACHED /opt/blender/blender; then
+  has "$(blender "log $JOB")" 'saved' "it can write in its own folder"
+  ok "$(blender "log $JOB" | grep -o 'REACHED[^\\]*')" "" "and reaches nothing else"
+  ok "$(pgrep -c -f 'sleep 300')" 0 "what it started ends with it"
+fi
+has "$(get capabilities)" '"ok":true' "and the dashboard goes on"
+
 echo "- What runs on this server"
 # Waits until the page is told this, for at most 15 seconds
 told() { for _ in $(seq 15); do SEEN="$(get capabilities)"; [[ "$SEEN" == *"$1"* ]] && break; sleep 1; done; has "${SEEN:0:100000}" "$1" "$2" | cut -c1-300; [[ "$SEEN" == *"$1"* ]] || FAILED=1; }
@@ -215,6 +254,7 @@ ok "$(ls /etc/mainlib/config.yaml)" /etc/mainlib/config.yaml "and keeps the sett
 bash install.sh --remove --purge >/dev/null; ok "$(ls -d /etc/mainlib /var/lib/mainlib* 2>/dev/null)" "" "or takes everything"
 ok "$(ls "$MINE")" "$MINE" "except people's own dashboards"
 ok "$(ls /usr/local/bin/mainlib-agents /usr/local/lib/mainlib 2>/dev/null)" "" "the plugins go too"
+ok "$(ls "/var/lib/dashboard-plugins/blender/$PAT/robot.blend")" "/var/lib/dashboard-plugins/blender/$PAT/robot.blend" "and Blender projects stay"
 ok "$(systemctl list-units --all --plain --no-legend 'mainlib*' | wc -l)" 0 "and nothing keeps running"
 
 if [ "$FAILED" = 1 ]; then journalctl -u 'mainlib*' -n 40 --no-pager; fi

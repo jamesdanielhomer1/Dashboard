@@ -37,6 +37,7 @@ page: index.html
 program: mainlib-notes        # the name starts with mainlib-
 always: false                 # true: runs from the start of the server, for schedules
 network: false                # true: the program may use the network
+jobs: 0                       # up to 4 locked-away jobs side by side, see below
 permissions: [tiles, notify]
 tiles:
   - type: last                # a dashboard says: type: notes/last
@@ -55,7 +56,8 @@ In this repository a program is a crate in the same folder, listed in `Cargo.tom
 | `/usr/local/lib/mainlib/plugins/ID/` | `plugin.yaml` and `web/` |
 | `/usr/local/bin/PROGRAM` | Its program |
 | `mainlib-plugin-ID@UID.socket`, `.service` | The program for one person |
-| Home folders | Everything people make with it. Removing the plugin leaves this |
+| `mainlib-plugin-ID.jobN@UID.socket`, `.service` | One of its places for a locked-away job |
+| Home folders, `/var/lib/dashboard-plugins/ID/UID/` | Everything people make with it. Removing the plugin leaves this |
 
 ## The program
 
@@ -113,6 +115,21 @@ field may be left out:
 
 `status` is `queued`, `running`, `blocked`, `done`, `failed` or `cancelled`. `open` makes the title a
 link to the plugin's tab, which is told what to open.
+
+## Locked-away jobs
+
+For work that is not to be trusted, such as a script from elsewhere. `jobs: 2` gives each person two
+places that run one job at a time each. The program connects to
+`/run/mainlib-plugin/ID/UID.jobN.sock`, with N from 1. systemd then starts `PROGRAM job` as that
+person and passes the listening socket as standard input. It accepts one connection, does the job and
+ends. What the two say to each other is up to the plugin.
+
+A job has no home folder, no network, no view of other programs and no way to more rights. It can
+read the system and use the graphics card. It can write only in `/var/lib/dashboard-plugins/ID/UID/`,
+which the program finds in `STATE_DIRECTORY`. When it ends, everything it started ends too. The
+program must not trust what it finds in that folder: a job may have put links there.
+
+The Blender plugin does all this in `runner.rs` and `work.rs`.
 
 ## The page
 

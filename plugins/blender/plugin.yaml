@@ -1,0 +1,18 @@
+id: blender
+name: Blender
+about: Your Blender projects, rendered and changed on this server without a display
+icon: cube
+version: 0.1.0
+api: 1
+tab: true
+page: index.html
+program: mainlib-blender
+always: true      # the queue goes on after a restart
+network: false
+jobs: 2           # one for renders, one for everything short
+permissions: [tiles, notify]
+tiles:
+  - type: queue
+    name: Render jobs
+    about: What Blender is doing, and what comes next
+    every: 3

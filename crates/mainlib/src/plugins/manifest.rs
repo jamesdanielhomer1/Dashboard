@@ -46,6 +46,8 @@ pub struct Tile {
     pub settings: Vec<String>,
 }
 
+const MOST_JOBS: u8 = 4;
+
 fn every() -> u32 {
     5
 }
@@ -85,6 +87,9 @@ pub struct Manifest {
     /// Whether the program may use the network.
     #[serde(default)]
     pub network: bool,
+    /// How many locked-away jobs it can run side by side, for work that is not to be trusted.
+    #[serde(default)]
+    pub jobs: u8,
     #[serde(default)]
     pub permissions: Vec<Permission>,
     #[serde(default)]
@@ -141,8 +146,11 @@ impl Manifest {
         {
             return no("program: use a file name that starts with mainlib-".into());
         }
-        if self.program.is_none() && (self.always || self.network) {
-            return no("always and network are for plugins with a program".into());
+        if self.program.is_none() && (self.always || self.network || self.jobs > 0) {
+            return no("always, network and jobs are for plugins with a program".into());
+        }
+        if self.jobs > MOST_JOBS {
+            return no(format!("jobs: use a number up to {MOST_JOBS}"));
         }
         if !self.tiles.is_empty()
             && (self.program.is_none() || !self.permissions.contains(&Permission::Tiles))
@@ -240,6 +248,7 @@ pub mod tests {
             ("tab: true", "page: ../x.html", "page:"),
             ("mainlib-notes", "bash", "program:"),
             ("mainlib-notes", "mainlib-/x", "program:"),
+            ("tab: true", "jobs: 5", "jobs: use"),
             ("program: mainlib-notes\n", "", "tiles need"),
             ("Last note}", "L, settings: [note, size]}", "\"size\""),
             ("[tiles]", "[notify]", "tiles need"),
@@ -253,6 +262,10 @@ pub mod tests {
         }
         let alone = "id: a\nname: A\nabout: B\nversion: \"1\"\napi: 1\nnetwork: true\n";
         assert!(Manifest::parse(alone).unwrap_err().contains("network"));
+        let alone = alone.replace("network: true", "jobs: 1");
+        assert!(Manifest::parse(&alone).unwrap_err().contains("jobs"));
+        let most = GOOD.replace("tab: true", "jobs: 4");
+        assert_eq!(Manifest::parse(&most).unwrap().jobs, 4);
     }
 
     #[test]
