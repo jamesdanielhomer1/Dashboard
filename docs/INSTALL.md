@@ -2,12 +2,31 @@
 
 The four steps to install are in the [README](../README.md#install). This page has the rest.
 
+- [Try it first, without installing](#try-it-first-without-installing)
 - [Open it on your network or VPN](#open-it-on-your-network-or-vpn)
 - [The warning about the certificate](#the-warning-about-the-certificate)
 - [Who may sign in, and other settings](#who-may-sign-in-and-other-settings)
 - [Update](#update)
 - [Remove](#remove)
 - [If something does not work](#if-something-does-not-work)
+
+## Try it first, without installing
+
+This runs the dashboard in a container with its own small Ubuntu. It needs only Docker, so it also works on systems
+where the installer does not, such as Unraid. Inside `dist`, as someone who may use Docker:
+
+```bash
+bash sandbox.sh
+```
+
+It says how to open it and gives you a name and password. It shows the container's own services, not those of your
+server. To open it from other computers without SSH, put the server's network address in front:
+`ADDRESS=192.0.2.10 bash sandbox.sh`. Whoever gets in with the password can use sudo in the container, and Docker
+does not lock this container down fully, so use it only on a network you trust, and remove it when you are done:
+
+```bash
+bash sandbox.sh remove
+```
 
 ## Open it on your network or VPN
 

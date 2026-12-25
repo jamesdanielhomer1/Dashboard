@@ -72,7 +72,7 @@ web files and no web libraries.
 | `web/term.js` | What a terminal shows, as plain data; tested alone |
 | `web/theme.js` | Light and dark, and themes |
 | `crates/mainlib/tests/` | The program run as systemd and the installer run it |
-| `install/` | Installer, systemd units, example settings, and `test/` to try it on other Linuxes |
+| `install/` | Installer, `sandbox.sh` to try it in a container, systemd units, example settings, and `test/` to try it on other Linuxes |
 | `docs/` | `PLAN.md` says what is planned, `STATUS.md` what is done, `PLUGINS.md` how plugins work |
 
 ## Run and check

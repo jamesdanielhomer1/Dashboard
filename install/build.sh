@@ -25,5 +25,5 @@ for from in plugins/*/; do
   program="$(sed -n 's/^program: *//p' "$from/plugin.yaml")"
   [ -z "$program" ] || cp "target/dist/release/$program" "$to"
 done
-cp install/install.sh install/*.example.yaml install/mainlib* dist/
+cp install/install.sh install/sandbox.sh install/*.example.yaml install/mainlib* dist/
 echo "Built. Copy the dist folder to the server and run: sudo ./install.sh"
