@@ -196,7 +196,8 @@ A live tile shows what you send it: text, a number, progress, a table, a chart, 
    ```
 
 curl does not know the server's own certificate. Print it on the server with `sudo cat /etc/mainlib/tls/cert.pem`,
-save it as `cert.pem` where you send from, and add `--cacert cert.pem` to the command.
+save it as `cert.pem` where you send from, and add `--cacert cert.pem` to the command. Use the server's name as `SERVER`, because an
+address that you opened later is not in the certificate.
 
 ## Scripts
 
