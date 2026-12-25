@@ -2,7 +2,7 @@
 
 import { facts, share } from "../../facts.js";
 import { h } from "../../dom.js";
-import { join, level, memory } from "../../format.js";
+import { join, level, memory, outOf } from "../../format.js";
 
 const whole = (value, unit) => (value === null ? "–" : `${value.toFixed(0)}${unit}`);
 
@@ -10,7 +10,7 @@ function card({ name, load, memory_used: used, memory: all, temperature, power }
   return [
     facts([["Card", name], ["Load", whole(load, "%")]]),
     share(load, level("gpu", load)),
-    all ? [facts([["Memory", `${used === null ? "–" : join(memory(used))} of ${join(memory(all))}`]]), share(used === null ? null : (used / all) * 100)] : [],
+    all ? [facts([["Memory", used === null ? `– of ${join(memory(all))}` : outOf(memory(used), memory(all))]]), share(used === null ? null : (used / all) * 100)] : [],
     facts([["Temperature", whole(temperature, "°C")], ["Power", whole(power, " W")]]),
   ];
 }

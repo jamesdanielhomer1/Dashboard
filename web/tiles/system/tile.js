@@ -2,7 +2,7 @@
 
 import { actionButton, offersFor } from "../../doing.js";
 import { h, setText } from "../../dom.js";
-import { duration, join, memory, metric, moment } from "../../format.js";
+import { duration, join, memory, metric, moment, outOf } from "../../format.js";
 import { levelOf, listOf } from "../../things.js";
 import { summary, updatesOf } from "../../updates.js";
 
@@ -35,7 +35,7 @@ export default {
         const total = feed.source("memp").details?.total;
         const used = feed.value("memp");
         if (!total || used === null) return "";
-        return `${memory((total * used) / 100).join(" ")} of ${memory(total).join(" ")} used`;
+        return `${outOf(memory((total * used) / 100), memory(total))} used`;
       },
       Address: () => location.hostname,
       Network: () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { duration, join, level, memory, metric, moment, storage } from "./format.js";
+import { duration, join, level, memory, metric, moment, outOf, storage } from "./format.js";
 
 test("sizes use the right steps", () => {
   assert.deepEqual(memory(8 * 1024 ** 3), ["8.00", "GiB"]);
@@ -52,4 +52,9 @@ test("a tile can show another unit", () => {
 
 test("a battery is bad when it is low", () => {
   assert.deepEqual([100, 51, 50, 21, 20, 0].map((value) => level("upsb", value)), ["ok", "ok", "warning", "warning", "critical", "critical"]);
+});
+
+test("a part of something shares the unit when it can", () => {
+  assert.equal(outOf(["2.69", "GiB"], ["15.7", "GiB"]), "2.69 of 15.7 GiB");
+  assert.equal(outOf(["900", "MiB"], ["15.7", "GiB"]), "900 MiB of 15.7 GiB");
 });

@@ -2,7 +2,7 @@
 // A thing is known by its kind and name, such as "container:films".
 
 import { h, icon } from "./dom.js";
-import { join, level, storage } from "./format.js";
+import { join, level, outOf, storage } from "./format.js";
 
 const LEVELS = {
   running: "ok",
@@ -119,7 +119,7 @@ export function spaceOf(used, free, size = used + free) {
   const share = size ? (used / size) * 100 : 0;
   const fill = h("i");
   fill.style.width = `${Math.min(100, share)}%`;
-  const words = [`${join(storage(used))} of ${join(storage(size))} used`, free !== null && `${join(storage(free))} free`];
+  const words = [`${outOf(storage(used), storage(size))} used`, free !== null && `${join(storage(free))} free`];
   return [h("div", { class: "meter thin", "data-level": level("disk", share) }, fill), h("p", { class: "muted" }, words.filter(Boolean).join(", "))];
 }
 

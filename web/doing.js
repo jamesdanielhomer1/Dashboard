@@ -9,7 +9,7 @@ import { addressOf, find, KIND_NAMES, launcherOf, split } from "./things.js";
 const ICONS = { start: "play", stop: "stop", restart: "restart", pause: "pause", unpause: "play", enable: "check", disable: "close", run: "clock", reboot: "restart", shutdown: "power", kill: "close", scrub: "disk", resume: "play", cancel: "close", short: "check", long: "check", sleep: "moon", wake: "play" };
 export const iconOf = (op) => ICONS[op.split(".")[1]];
 /** What stops something is red, and what starts it green. */
-const toneOf = (op) => ({ stop: "stops", shutdown: "stops", start: "starts", unpause: "starts" })[op.split(".")[1]] ?? "";
+const toneOf = (op) => ({ stop: "stops", shutdown: "stops", kill: "stops", start: "starts", unpause: "starts" })[op.split(".")[1]] ?? "";
 
 /** What runs right now, by action and name, so that a second click does nothing. */
 const running = new Set();
