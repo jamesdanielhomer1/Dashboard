@@ -326,6 +326,24 @@ mod tests {
     }
 
     #[test]
+    fn charts_say_what_happened() {
+        for (op, target, words) in [
+            ("container.restart", "films", Some("films restarted")),
+            ("service.stop", "web", Some("web stopped")),
+            ("service.enable", "web", None),
+            ("service.disable", "web", None),
+            ("server.reboot", "", Some("The server was restarted")),
+            ("setting.timeout", "60", None),
+        ] {
+            let said = find(op).and_then(|op| op.happened(target));
+            assert_eq!(said.as_deref(), words, "{op}");
+        }
+        let scrub = find("pool.scrub").unwrap();
+        let said = scrub.happened("tank").unwrap();
+        assert_eq!(scrub.done("tank"), Some(format!("{said}.")));
+    }
+
+    #[test]
     fn each_action_is_one_fixed_command() {
         for (name, target, command) in [
             ("container.restart", "films", "docker restart films"),
