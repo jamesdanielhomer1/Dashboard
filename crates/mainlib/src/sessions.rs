@@ -1,6 +1,9 @@
 //! Who is signed in. Sessions live in memory only, so restarting the service signs everyone out.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Mutex,
+};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::Serialize;
@@ -101,6 +104,12 @@ impl Sessions {
         let before = sessions.len();
         sessions.retain(|_, s| s.user != user);
         before - sessions.len()
+    }
+
+    /// Everyone who is signed in, once.
+    pub fn users(&self) -> BTreeSet<String> {
+        let sessions = self.by_token.lock().unwrap();
+        sessions.values().map(|s| s.user.clone()).collect()
     }
 
     pub fn any_of(&self, uid: u32) -> bool {

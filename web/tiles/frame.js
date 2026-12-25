@@ -1,6 +1,7 @@
 // Runs one tile. A tile that fails shows its own error and can be tried again; nothing
 // outside it notices.
 
+import { unseen } from "../alerts.js";
 import { h } from "../dom.js";
 import { METRICS, SOURCES } from "../settings.js";
 import { TILES } from "./index.js";
@@ -25,6 +26,8 @@ export function offered(settings, feed) {
 /** Whether the tile's `only_when` holds. While a reading is missing, the last one counts. */
 export function wanted({ only_when: when }, feed) {
   if (!when) return true;
+  if (when === "alerts") return unseen(feed).length > 0;
+  if (when === "ups") return ["on battery", "battery low"].includes(feed.source("ups").details?.state);
   const value = feed.value(when.metric) ?? feed.lastKnown(when.metric);
   if (value === null) return false;
   return when.is === "above" ? value > when.value : value < when.value;

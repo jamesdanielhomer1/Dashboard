@@ -4,7 +4,7 @@ use super::*;
 use crate::{hub::Health, logs::Log, sources};
 
 /// Sources whose details are a list of things, by the word that asks for them.
-const LISTS: [(&str, &str, &str); 9] = [
+const LISTS: [(&str, &str, &str); 11] = [
     ("container", "containers", ""),
     ("service", "services", "services"),
     ("timer", "services", "timers"),
@@ -14,6 +14,8 @@ const LISTS: [(&str, &str, &str); 9] = [
     ("launcher", "launcher", "list"),
     ("update", "updates", "packages"),
     ("process", "processes", ""),
+    ("share", "shares", ""),
+    ("gpu", "gpus", "cards"),
 ];
 
 /// All things of a kind, or why they are not known.
@@ -130,7 +132,8 @@ pub fn state(app: &App, caller: &Caller) -> Answer {
         "you": { "user": asker.user, "agent": caller.name(),
             "rights": caller.agent.as_ref().map(|agent| agent.rights),
             "may": caller.agent.as_ref().map(|agent| &agent.may) },
-        "readings": readings, "updates": updates, "problems": problems, "notices": app.notices(),
+        "readings": readings, "updates": updates, "problems": problems,
+        "alerts": app.alerts.view(&asker.user)["alerts"], "notices": app.notices(),
         "waiting_requests": app.desk.requests(asker.uid, caller.name()).iter()
             .filter(|r| r.state == desk::Stage::Waiting).count(),
     }))
@@ -233,6 +236,39 @@ pub async fn open(app: &App, caller: &Caller, name: &str) -> Answer {
         Some(open),
     );
     Ok(json!({ "offered": name }))
+}
+
+/// Tells the person what an agent changed about their alerts.
+fn tell(app: &App, caller: &Caller, text: &str) {
+    if let Some(agent) = &caller.asker.agent {
+        app.desk
+            .note(caller.asker.uid, Some(agent.clone()), text, None);
+    }
+}
+
+pub async fn acknowledge(app: &App, caller: &Caller, key: &str) -> Answer {
+    let text = alerts::acknowledge(app, &caller.asker.user, key).await?;
+    tell(app, caller, &format!("marked as seen: {text}"));
+    Ok(json!({ "text": text }))
+}
+
+pub async fn alert_rule(app: &App, caller: &Caller, line: &Line) -> Answer {
+    let on = match line.word(1) {
+        "" => None,
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => return Err(wrong("Say on or off.").hint("For example: alert-rule cpu off")),
+    };
+    let above = match line.setting("above") {
+        None => None,
+        Some(text) => Some(
+            text.parse()
+                .map_err(|_| wrong("above must be a number.").field("above"))?,
+        ),
+    };
+    let rule = alerts::set_rule(app, &caller.asker.user, line.word(0), on, above).await?;
+    tell(app, caller, &format!("changed a rule for alerts. {rule}"));
+    Ok(json!({ "rule": rule }))
 }
 
 pub fn notify(app: &App, caller: &Caller, line: &Line) -> Answer {

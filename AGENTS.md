@@ -27,6 +27,7 @@ web files and no web libraries.
 | `.../runs.rs`, `runs/` | What runs here: services and timers, web pages, and the list for Your services |
 | `.../runs/images.rs` | Asks the registries whether an image of a container has a newer version |
 | `.../runs/updates.rs`, `updates/` | The updates that wait, one file for each package manager |
+| `.../web/alerts.rs` | The rules, what needs attention for each person, and what happened for the marks on charts |
 | `.../web/updates.rs` | Fetches what changes with a package when someone looks at it |
 | `.../logs.rs`, `web/logs.rs` | One line of a log, whatever wrote it; following a log for a page |
 | `.../command.rs` | Runs a program such as `systemctl`, without a shell and with a time limit |
@@ -64,6 +65,7 @@ web files and no web libraries.
 | `web/search.js` | The search box |
 | `web/doing.js` | Buttons that do something: asking first, the password for sudo, no second click |
 | `web/agents.js` | Requests with Allow and Decline, changes with Undo, and the Commands panel |
+| `web/alerts.js`, `happened.js` | The bell, its panel and the list in the tile; the marks on charts |
 | `web/updates.js` | The window with the updates |
 | `web/term.js` | What a terminal shows, as plain data; tested alone |
 | `web/theme.js` | Light and dark, and themes |
@@ -127,6 +129,9 @@ take long, raise its `patience()`, or the page calls it stuck.
 **Add a tile type.** Copy a folder in `web/tiles/`. Add it to `web/tiles/index.js` and to
 `crates/mainlib/src/assets.rs`. Add its name and settings to `TILE_TYPES` in
 `dashboards/layout.rs`: the check, the form on the page and the schema all come from there.
+
+**Add a rule for alerts.** Add a line to `RULES` in `web/alerts.rs` and say there what breaks it. The panel,
+the commands and the switch come from that list.
 
 **Add a click action.** What `on_click` accepts is checked in `dashboards/layout.rs`. `follow` and
 `clickWords` in `web/dashboards.js` do it and name it.

@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::{ApiError, App};
-use crate::{defaults, hub::Line, now, sources::METRICS};
+use crate::{defaults, hub::Line, now, sessions::Session, sources::METRICS};
 
 #[derive(Deserialize)]
 pub struct Wanted {
@@ -36,7 +36,7 @@ pub async fn connect(
         .max_message_size(1024)
         .on_upgrade(move |socket| async move {
             // An error means that the page went away.
-            let _ = serve(&app, &token, session.uid, wanted.since, socket).await;
+            let _ = serve(&app, &token, &session, wanted.since, socket).await;
         }))
 }
 
@@ -101,7 +101,7 @@ fn changes(sent: &mut Map<String, Value>, mut new: Value) -> Option<Value> {
 async fn serve(
     app: &App,
     token: &str,
-    uid: u32,
+    session: &Session,
     since: u64,
     mut socket: WebSocket,
 ) -> Result<(), ()> {
@@ -110,6 +110,8 @@ async fn serve(
     let mut news = app.hub.news();
     let mut desk_news = app.desk.news();
     let mut desk = Value::Null;
+    let mut alert_news = app.alerts.news();
+    let mut alerts = Value::Null;
     let (missed, again) = app.hub.catch_up(since);
     let mut last = missed.last().map_or(since, |line| line.at);
     let mut state = Map::new();
@@ -128,10 +130,15 @@ async fn serve(
         if let Some(news) = changes(&mut state, new) {
             send(&mut socket, event("metrics", "state", time, news)).await?;
         }
-        let new = app.desk.view(uid);
+        let new = app.desk.view(session.uid);
         if new != desk {
             send(&mut socket, event("desk", "all", time, new.clone())).await?;
             desk = new;
+        }
+        let new = app.alerts.view(&session.user);
+        if new != alerts {
+            send(&mut socket, event("alerts", "all", time, new.clone())).await?;
+            alerts = new;
         }
         tokio::select! {
             update = updates.recv() => match update {
@@ -152,6 +159,7 @@ async fn serve(
             // The next round sends it. The hub lives as long as this program.
             _ = news.changed() => {}
             _ = desk_news.changed() => {}
+            _ = alert_news.changed() => {}
             // The page only sends closing and keep-alive messages.
             message = socket.recv() => match message {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return Err(()),

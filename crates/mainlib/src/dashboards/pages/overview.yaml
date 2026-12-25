@@ -48,6 +48,7 @@ layout:
             - size: 48
               tabs:
                 - type: system
+                - type: alerts
             - size: 52
               tabs:
                 - type: logs

@@ -161,6 +161,18 @@ impl Op {
         })
     }
 
+    /// What to say about it in a chart later. Nothing for what changes nothing there.
+    pub fn happened(&self, target: &str) -> Option<String> {
+        let done = self.doing;
+        match (self.kind, self.verb()) {
+            (Container | Service, "enable" | "disable") => None,
+            (Container | Service | Timer, _) => Some(format!("{target} {done}")),
+            (Pool, _) => Some(self.done(target)?.trim_end_matches('.').into()),
+            (Server, _) => Some(format!("The server was {done}")),
+            _ => None,
+        }
+    }
+
     /// Whether `target` could be the name of such a thing. The server alone has none.
     pub fn takes(&self, target: &str) -> bool {
         match self.kind {
@@ -311,6 +323,24 @@ mod tests {
 
     fn words(name: &str, target: &str) -> Option<String> {
         find(name)?.command(target).map(|words| words.join(" "))
+    }
+
+    #[test]
+    fn charts_say_what_happened() {
+        for (op, target, words) in [
+            ("container.restart", "films", Some("films restarted")),
+            ("service.stop", "web", Some("web stopped")),
+            ("service.enable", "web", None),
+            ("service.disable", "web", None),
+            ("server.reboot", "", Some("The server was restarted")),
+            ("setting.timeout", "60", None),
+        ] {
+            let said = find(op).and_then(|op| op.happened(target));
+            assert_eq!(said.as_deref(), words, "{op}");
+        }
+        let scrub = find("pool.scrub").unwrap();
+        let said = scrub.happened("tank").unwrap();
+        assert_eq!(scrub.done("tank"), Some(format!("{said}.")));
     }
 
     #[test]

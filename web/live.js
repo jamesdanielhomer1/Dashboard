@@ -12,12 +12,15 @@ export class Feed {
   notices = [];
   /** What agents asked for and did. Null until the server said it. */
   desk = null;
+  /** What needs attention, and the rules for it. Null until the server said it. */
+  alerts = null;
   /** When the last reading arrived, on this device's own clock. */
   arrived = -Infinity;
 
   /** Takes one event from the server. */
   take(event, now) {
     if (event.topic === "desk") this.desk = event.data;
+    if (event.topic === "alerts") this.alerts = event.data;
     if (event.topic !== "metrics") return;
     if (event.type === "state") {
       // Only what changed is sent.

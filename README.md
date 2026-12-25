@@ -5,8 +5,8 @@ VPN. It is one program that runs on any Linux with systemd.
 
 Sign in with your Linux account, watch the server live, arrange the page your way, and start,
 stop and restart what runs on it. It shows processor, memory, storage, temperature, network and
-drives, with 24 hours of history, and your containers, services, timers, pools, logs and waiting updates. Only
-real readings are shown. It is new: [docs/STATUS.md](docs/STATUS.md) says what was checked and what was not.
+drives, with 30 days of history, and your containers, services, timers, pools, logs and waiting updates. It tells
+you when something needs attention. Only real readings are shown. It is new: [docs/STATUS.md](docs/STATUS.md) says what was checked and what was not.
 
 ## Install
 

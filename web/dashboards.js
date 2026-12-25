@@ -3,6 +3,7 @@
 
 import { accountButton } from "./account.js";
 import { createDesk, forgetCommands, openCommands } from "./agents.js";
+import { createAlerts } from "./alerts.js";
 import { api } from "./api.js";
 import { act } from "./doing.js";
 import { ask, askText, h, icon, openDialog, setText, toast } from "./dom.js";
@@ -34,6 +35,7 @@ const KEYS = [
   ["L", "Follow the selection on or off"],
   ["/", "Filter the tile in use"],
   ["T", "Terminal. Shift Esc leaves it"],
+  ["A", "Alerts"],
   ["P", "Plugins"],
   ["C", "Commands"],
   ["E", "Edit layout"],
@@ -82,6 +84,8 @@ export function showDashboards(root, server, ended) {
   const pen = tool("pen", "Edit layout", "E", () => toggleEdit());
   const find = tool("search", "Search or run", "Ctrl K", search);
   const commands = tool("bolt", "Commands", "C", () => openCommands(feed.desk));
+  /** How many requests of agents wait for an answer. */
+  const asked = h("b", { hidden: true });
   const screen = tool("screen", "View", "", () => leaveEditing().then((fine) => fine && view.menu(screen)));
   const look = tool("brush", "Style", "", themes);
   const frames = createFrames(server.user, byNumber);
@@ -101,7 +105,7 @@ export function showDashboards(root, server, ended) {
     h(
       "div",
       { class: "shell" },
-      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, commands, screen, look, pen, account)),
+      h("header", { class: "top" }, nav, h("div", { class: "right" }, find, h("span", { class: "counted" }, commands, asked), screen, look, pen, account)),
       bar,
       notices,
       requests,
@@ -123,6 +127,13 @@ export function showDashboards(root, server, ended) {
     /** Says that someone is there, for what keeps its keys to itself. */
     active: () => active(),
     openTerminal,
+    /** Selects a thing where the dashboards show it, or opens it in a window. */
+    async show(of) {
+      const place = { container: "containers", service: "services", pool: "storage", drive: "storage" }[split(of)[0]];
+      if (!list.dashboards.some(({ id }) => id === place)) return openThing(of);
+      await leaveFor(place);
+      page.pick(of);
+    },
     openPlugin: (id, what) => goPlugin(id, what),
     openUpdates: (name) => openUpdates(page, name),
     follow: (click, place) => follow(click, place),
@@ -140,6 +151,8 @@ export function showDashboards(root, server, ended) {
     },
   };
   const grid = createGrid(main, page);
+  const alerts = createAlerts(page);
+  commands.parentElement.after(alerts.button);
   const fail = (error) => toast(`${error.message} ${error.hint ?? ""}`);
   const view = createView(root.firstChild, () => grid.place(), () => {
     const at = list.dashboards.findIndex((d) => d.id === here?.id);
@@ -582,6 +595,7 @@ export function showDashboards(root, server, ended) {
       ...(server.terminal ? [{ name: "Terminal", key: "T", icon: "terminal", run: () => openTerminal() }] : []),
       { name: "Updates: what changes", about: "system", icon: "up", run: () => openUpdates(page) },
       { name: "Security and sessions", about: "account", icon: "shield", run: () => openSecurity(page, signOut) },
+      { name: "Alerts", key: "A", icon: "bell", run: alerts.open },
       { name: "My action log", about: "account", icon: "list", run: openMyLog },
       { name: "Log of everything", about: "log", icon: "log", run: () => openThing("all") },
       { name: "Log of the kernel", about: "log", icon: "log", run: () => openThing("kernel") },
@@ -741,7 +755,14 @@ export function showDashboards(root, server, ended) {
 
   function update() {
     drawNotices();
-    if (feed.desk) desk.take(feed.desk);
+    if (feed.desk) {
+      desk.take(feed.desk);
+      const waiting = feed.desk.requests.filter((one) => one.state === "waiting").length;
+      asked.hidden = waiting === 0;
+      asked.textContent = waiting;
+      commands.setAttribute("aria-label", waiting ? `Commands, ${waiting} waiting for you` : "Commands");
+    }
+    alerts.update();
     setText(link, feed.last === 0 ? "Connecting" : stale() ? "Connection lost, trying again" : "");
     link.className = stale() && feed.last ? "lost" : "";
     const { started } = server.system;
@@ -823,6 +844,7 @@ export function showDashboards(root, server, ended) {
     } else if (key === "l" && !editor && !plugin) {
       if (grid.inUse?.type === "logs") followSelection(grid.inUse.id);
     } else if (key === "?") showKeys();
+    else if (key === "a" && !editor) alerts.open();
     else if (key === "w" && !editor) view.choose(viewOf() === "wall" ? "auto" : "wall");
     else if (key === "z" && !editor) grid.zoom();
     else if (key === "c" && !editor) {

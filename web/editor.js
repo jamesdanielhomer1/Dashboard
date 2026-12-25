@@ -583,18 +583,21 @@ function tileForm({ tiles, common, metrics, history: lengths, units, actions, sc
     },
     condition(name, value) {
       const metric = metricList(value?.metric, "Always");
+      const words = Object.entries({ ups: "UPS is on battery", alerts: "There are unread alerts" });
+      metric.options[0].after(...words.map(([one, name]) => h("option", { value: one, selected: one === value }, name)));
+      const isWord = () => words.some(([one]) => one === metric.value);
       const is = h("select", { "aria-label": "Above or below" }, ["above", "below"].map((n) => h("option", { selected: n === value?.is }, n)));
       const limit = number(value?.value);
       limit.setAttribute("aria-label", "Value");
-      const save = () => put(name, metric.value ? { metric: metric.value, is: is.value, value: Number(limit.value) || 0 } : undefined);
+      const save = () => put(name, isWord() ? metric.value : metric.value ? { metric: metric.value, is: is.value, value: Number(limit.value) || 0 } : undefined);
       metric.addEventListener("change", () => {
-        if (metric.value && limit.value === "") limit.value = METRICS[metric.value]?.warning ?? 0;
+        if (metric.value && !isWord() && limit.value === "") limit.value = METRICS[metric.value]?.warning ?? 0;
         save();
         draw();
       });
       is.addEventListener("change", save);
       limit.addEventListener("input", save);
-      const both = h("div", { class: "pair", hidden: !value }, is, limit);
+      const both = h("div", { class: "pair", hidden: !value || isWord() }, is, limit);
       for (const input of [is, limit]) input.classList.add("input");
       return h("div", {}, field(name, metric, "Only show when"), both);
     },

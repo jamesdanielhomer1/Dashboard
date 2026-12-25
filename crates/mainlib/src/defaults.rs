@@ -85,12 +85,18 @@ pub const TESTED_DRIVES_ASKED_EVERY: Duration = Duration::from_secs(20);
 pub const DRIVES_CHANGED: &str = "/run/mainlib-drives";
 /// How old the details of a service or container may get while nothing seems to change.
 pub const DETAILS_EVERY: Duration = Duration::from_secs(20);
+/// Asking a graphics card or a UPS starts a program each time.
+pub const GPU_EVERY: Duration = Duration::from_secs(4);
+pub const UPS_EVERY: Duration = Duration::from_secs(5);
 pub const PROCESSES_EVERY: Duration = Duration::from_secs(3);
 /// Processes that are shown, and letters of a command.
 pub const MOST_PROCESSES: usize = 300;
 pub const LONGEST_COMMAND: usize = 60;
 /// How long a process may take to end by itself before it is ended.
 pub const END_TIME: Duration = Duration::from_secs(3);
+/// Counting what is in a shared folder can keep a drive busy for long.
+pub const SHARE_SIZE_EVERY: Duration = Duration::from_secs(24 * 3600);
+pub const SHARE_SIZE_TIME: Duration = Duration::from_secs(1800);
 /// How often to see whether there are images to ask about, how long an answer is good, and how
 /// long to wait after a failure. Docker Hub does not count these as downloads.
 pub const IMAGES_EVERY: Duration = Duration::from_secs(60);
@@ -107,6 +113,8 @@ pub const SCRIPTS_KEPT_MS: u64 = 3_600_000;
 pub const SCRIPT_EVERY: std::ops::RangeInclusive<i64> = 5..=86_400;
 /// Of the tests that a drive did.
 pub const MOST_TESTS: usize = 20;
+/// Open files and connected computers that are shown for each share.
+pub const MOST_OPEN_FILES: usize = 100;
 /// Time for one answer about all services, which a small or busy server needs longer for.
 pub const SERVICES_TIME: Duration = Duration::from_secs(40);
 /// Time for one program such as `systemctl`, and for one answer of Docker.
@@ -170,6 +178,17 @@ pub const QUARTERS_KEPT_MS: u64 = 400 * 24 * 3_600_000;
 /// When containers and services ran, stopped or failed, and how often that is looked at.
 pub const STATES_KEPT_MS: u64 = 31 * 24 * 3_600_000;
 pub const STATES_EVERY: Duration = Duration::from_secs(2);
+
+/// How often to look for what needs attention, and over which time a number has to be too high.
+pub const ALERTS_EVERY: Duration = Duration::from_secs(5);
+pub const ALERTS_OVER_MS: u64 = 30_000;
+/// An alert about a number ends when it is this much below the limit, or a tenth of the limit
+/// if that is less.
+pub const ALERT_ENDS_BELOW: f64 = 3.0;
+/// What starts over and over runs for a moment in between. It has to do so for this long.
+pub const ALERT_SETTLES_MS: u64 = 60_000;
+/// So many marks in a chart are enough.
+pub const MOST_EVENTS: usize = 300;
 pub const LOG_KEPT_MS: u64 = 365 * 24 * 3_600_000;
 pub const STORE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const STORE_RETRY_MS: u64 = 30_000;
