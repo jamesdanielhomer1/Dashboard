@@ -129,7 +129,7 @@ export function showDashboards(root, server, ended) {
     openTerminal,
     /** Selects a thing where the dashboards show it, or opens it in a window. */
     async show(of) {
-      const place = { container: "containers", service: "services", pool: "storage", drive: "storage" }[split(of)[0]];
+      const place = { container: "containers", service: "services", vm: "admin", pool: "storage", drive: "storage" }[split(of)[0]];
       if (!list.dashboards.some(({ id }) => id === place)) return openThing(of);
       await leaveFor(place);
       page.pick(of);
@@ -621,7 +621,7 @@ export function showDashboards(root, server, ended) {
     if (name) page.pick(of);
     const tiles = [
       ...(name && !log ? [startTile({ type: "detail", of }, page)] : []),
-      ...(kind === "pool" || kind === "drive" ? [] : [startTile({ type: "logs", source: of }, page)]),
+      ...(["vm", "pool", "drive"].includes(kind) ? [] : [startTile({ type: "logs", source: of }, page)]),
     ];
     showTiles(name && !log ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), tiles);
   }
@@ -671,10 +671,15 @@ export function showDashboards(root, server, ended) {
     }
   }
 
-  /** A terminal in a window. Closing the window keeps the shell for the next time. */
-  function openTerminal(container = "") {
-    const tile = startTile({ type: "terminal", start: true, ...(container ? { container } : {}) }, page);
-    const { dialog } = openDialog(container ? `Terminal in ${container}` : "Terminal", () => h("div", { class: "thing terminal-window" }, tile.el), { wide: true });
+  /**
+   * A terminal in a window: on the server, or in a "container:films" or "vm:win11". Closing the
+   * window keeps the shell for the next time.
+   */
+  function openTerminal(of = "") {
+    const [kind, name] = split(of);
+    const settings = { type: "terminal", start: true, ...(name ? { [kind]: name } : {}) };
+    const tile = startTile(settings, page);
+    const { dialog } = openDialog(titleOf(settings), () => h("div", { class: "thing terminal-window" }, tile.el), { wide: true });
     // Escape belongs to the shell while someone types there.
     dialog.addEventListener("cancel", (event) => document.activeElement?.matches(".keys-in") && event.preventDefault());
     dialog.addEventListener("close", () => tile.stop());

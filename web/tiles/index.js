@@ -8,7 +8,7 @@
 //   leastOf(settings)         the same where it depends on the settings, optional
 //   metrics(settings)          the metrics or sources it needs; without any of them it is not offered
 //   create(body, settings, page)  fills `body` and returns { update(), stop?() }
-// `page` holds { feed, server, stale(), picked, pick(of), openTerminal(container), openPlugin(id, what), openUpdates(name) }.
+// `page` holds { feed, server, stale(), picked, pick(of), openTerminal(of), openPlugin(id, what), openUpdates(name) }.
 // `picked` is what the person selected, such as "container:films", or null. update() runs after
 // every reading, and may return { problem } when the tile has a source of its own that fails.
 // Tiles that belong to a plugin all use plugin/tile.js.
@@ -40,5 +40,6 @@ import timeline from "./timeline/tile.js";
 import timers from "./timers/tile.js";
 import ups from "./ups/tile.js";
 import updates from "./updates/tile.js";
+import vms from "./vms/tile.js";
 
-export const TILES = { actions, alerts, audit, chart, containers, detail, drives, filesystems, gauge, gpu, heatmap, launcher, live, logs, pools, processes, script, services, shares, stat, status, system, terminal, timeline, timers, updates, ups };
+export const TILES = { actions, alerts, audit, chart, containers, detail, drives, filesystems, gauge, gpu, heatmap, launcher, live, logs, pools, processes, script, services, shares, stat, status, system, terminal, timeline, timers, updates, ups, vms };

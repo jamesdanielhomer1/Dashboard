@@ -83,7 +83,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 27] = [
+pub const TILE_TYPES: [TileType; 28] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -130,7 +130,7 @@ pub const TILE_TYPES: [TileType; 27] = [
     TileType {
         name: "timeline",
         label: "State timeline",
-        about: "When containers or services ran, stopped or failed",
+        about: "When containers, services or virtual machines ran, stopped or failed",
         settings: &[
             setting("show", Accepts::Show),
             setting("history", Accepts::History),
@@ -181,7 +181,7 @@ pub const TILE_TYPES: [TileType; 27] = [
     TileType {
         name: "status",
         label: "Status",
-        about: "One small box for each container or service",
+        about: "One small box for each container, service or virtual machine",
         settings: &[setting("show", Accepts::Show)],
     },
     TileType {
@@ -200,6 +200,12 @@ pub const TILE_TYPES: [TileType; 27] = [
         name: "shares",
         label: "Shares",
         about: "Folders shared over SMB and NFS, and who uses them",
+        settings: &[],
+    },
+    TileType {
+        name: "vms",
+        label: "Virtual machines",
+        about: "Stats, IP, power and console",
         settings: &[],
     },
     TileType {
@@ -307,7 +313,7 @@ const MOST_BUTTONS: usize = 24;
 pub const UPDATED_BY: [&str; 3] = ["push", "url", "script"];
 
 /// What a status tile can show.
-pub const SHOW: [&str; 2] = ["containers", "services"];
+pub const SHOW: [&str; 3] = ["containers", "services", "vms"];
 
 pub const LISTS: [&str; 3] = ["columns", "rows", "tabs"];
 const MOST_METRICS: usize = 3;
@@ -505,7 +511,7 @@ fn click(key: &Key, item: &Item) -> Result<Value, Mistake> {
         return Ok(wanted.into());
     }
     let words = format!(
-        "{}: use {}, dashboard:ID, container:NAME, service:NAME, pool:NAME, drive:NAME, an action such as container.restart films, or a web address",
+        "{}: use {}, dashboard:ID, container:NAME, service:NAME, vm:NAME, pool:NAME, drive:NAME, an action such as container.restart films, or a web address",
         key.name,
         CLICKS.join(", ")
     );
@@ -513,7 +519,14 @@ fn click(key: &Key, item: &Item) -> Result<Value, Mistake> {
 }
 
 const CLICKS: [&str; 3] = ["zoom", "terminal", "updates"];
-const CLICK_THINGS: [&str; 5] = ["dashboard:", "container:", "service:", "pool:", "drive:"];
+const CLICK_THINGS: [&str; 6] = [
+    "dashboard:",
+    "container:",
+    "service:",
+    "vm:",
+    "pool:",
+    "drive:",
+];
 
 /// A unit that the metric does not have would show nothing useful.
 fn fitting_unit(node: &Node) -> Result<(), String> {
@@ -823,13 +836,13 @@ pub fn schema() -> Value {
         }
         Accepts::Click => json!({
             "type": "string",
-            "pattern": "^(zoom|terminal|updates|(dashboard|container|service|pool|drive):.+|https?://.+|server\\.(reboot|shutdown)|(container|service|timer|pool|drive)\\.[a-z]+ .+)$",
+            "pattern": "^(zoom|terminal|updates|(dashboard|container|service|vm|pool|drive):.+|https?://.+|server\\.(reboot|shutdown)|(container|service|vm|timer|pool|drive)\\.[a-z]+ .+)$",
         }),
         Accepts::Buttons => json!({
             "type": "array", "minItems": 1, "maxItems": MOST_BUTTONS,
             "items": {
                 "type": "string",
-                "pattern": "^(server\\.(reboot|shutdown)|(container|service|timer|pool|drive)\\.[a-z]+ .+)$",
+                "pattern": "^(server\\.(reboot|shutdown)|(container|service|vm|timer|pool|drive)\\.[a-z]+ .+)$",
             },
         }),
         Accepts::Metrics => json!({
@@ -993,6 +1006,8 @@ mod tests {
             "service:a@b",
             "pool:tank",
             "drive:sda",
+            "vm:win11",
+            "vm.start Windows 11",
             "container.restart films",
             "server.reboot",
             "https://example.org/a?b=c",

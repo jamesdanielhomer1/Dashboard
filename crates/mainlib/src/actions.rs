@@ -11,6 +11,8 @@ use crate::{defaults::SESSION_MINUTES_CHOICES, logs::is_name};
 pub enum Kind {
     Container,
     Service,
+    /// A virtual machine of libvirt.
+    Vm,
     Timer,
     Pool,
     Drive,
@@ -58,6 +60,10 @@ const ON: &[&str] = &[
 ];
 const AWAKE: &[&str] = &["running", "unhealthy", "starting"];
 
+/// What a virtual machine can be, beside running and paused.
+const VM_OFF: &[&str] = &["shut off", "crashed"];
+const VM_ON: &[&str] = &["running", "paused", "shutting down", "asleep"];
+
 const fn op(
     name: &'static str,
     kind: Kind,
@@ -77,13 +83,15 @@ const fn op(
     }
 }
 
-use Kind::{Container, Drive, Person, Plugin, Pool, Process, Server, Service, Setting, Timer};
+use Kind::{Container, Drive, Person, Plugin, Pool, Process, Server, Service, Setting, Timer, Vm};
 
 /// With its path, because sudo looks for programs in its own places.
 const MAINLIB: &str = "/usr/local/bin/mainlib";
+/// The machines of the whole server, and not those of one person.
+pub const LIBVIRT: &str = "qemu:///system";
 
 #[rustfmt::skip]
-pub const OPS: [Op; 29] = [
+pub const OPS: [Op; 33] = [
     op("container.start", Container, ["Start", "started"], &["docker", "start"], OFF, false),
     op("container.stop", Container, ["Stop", "stopped"], &["docker", "stop"], ON, true),
     op("container.restart", Container, ["Restart", "restarted"], &["docker", "restart"], ON, true),
@@ -94,6 +102,10 @@ pub const OPS: [Op; 29] = [
     op("service.restart", Service, ["Restart", "restarted"], &["systemctl", "restart"], SERVICE_ON, true),
     op("service.enable", Service, ["Start with the server", "switched on"], &["systemctl", "enable"], &["disabled"], false),
     op("service.disable", Service, ["Do not start with the server", "switched off"], &["systemctl", "disable"], &["enabled"], true),
+    op("vm.start", Vm, ["Start", "started"], &["virsh", "-c", LIBVIRT, "start"], VM_OFF, false),
+    op("vm.shutdown", Vm, ["Shut down", "asked to shut down"], &["virsh", "-c", LIBVIRT, "shutdown"], &["running"], true),
+    op("vm.reboot", Vm, ["Reboot", "asked to restart"], &["virsh", "-c", LIBVIRT, "reboot"], &["running"], true),
+    op("vm.kill", Vm, ["Force stop", "stopped by force"], &["virsh", "-c", LIBVIRT, "destroy"], VM_ON, true),
     // The work can take hours, so nothing waits for its end.
     op("timer.run", Timer, ["Run now", "started"], &["systemctl", "start", "--no-block"], &[], false),
     op("pool.scrub", Pool, ["Scrub", "checked"], &[MAINLIB, "pool", "scrub"], &[], true),
@@ -127,11 +139,16 @@ pub fn find(name: &str) -> Option<&'static Op> {
     OPS.iter().find(|op| op.name == name)
 }
 
+/// A name that people chose freely, with spaces and the letters of any language.
+fn is_free_name(name: &str) -> bool {
+    (1..=255).contains(&name.len()) && !name.starts_with('-') && !name.chars().any(char::is_control)
+}
+
 impl Op {
     /// Turns the server off, if only for a moment, or changes the dashboard for everyone.
     /// A person always decides this.
     pub fn is_grave(&self) -> bool {
-        !matches!(self.kind, Container | Service | Timer | Pool | Drive)
+        !matches!(self.kind, Container | Service | Vm | Timer | Pool | Drive)
     }
 
     /// Whether a dashboard may have it behind a button or a click. Who may sign in is not for
@@ -157,6 +174,9 @@ impl Op {
             "drive.short" | "drive.long" => format!("The test of {target} has started."),
             "drive.sleep" => format!("{target} spins down."),
             "drive.wake" => format!("{target} is awake."),
+            // The machine does it by itself, and takes its time.
+            "vm.shutdown" => format!("{target} was asked to shut down."),
+            "vm.reboot" => format!("{target} was asked to restart."),
             _ => return None,
         })
     }
@@ -166,7 +186,7 @@ impl Op {
         let done = self.doing;
         match (self.kind, self.verb()) {
             (Container | Service, "enable" | "disable") => None,
-            (Container | Service | Timer, _) => Some(format!("{target} {done}")),
+            (Container | Service | Vm | Timer, _) => Some(format!("{target} {done}")),
             (Pool, _) => Some(self.done(target)?.trim_end_matches('.').into()),
             (Server, _) => Some(format!("The server was {done}")),
             _ => None,
@@ -179,10 +199,9 @@ impl Op {
             Server => target.is_empty(),
             Person => rules::is_user_name(target),
             // Btrfs pools are called what people like, or where they are mounted.
-            Pool => {
-                let fine = !target.is_empty() && target.len() <= 255 && !target.starts_with('-');
-                fine && !target.chars().any(char::is_control)
-            }
+            Pool => is_free_name(target),
+            // A number would mean another machine to virsh: the one it started as that number.
+            Vm => is_free_name(target) && !target.bytes().all(|c| c.is_ascii_digit()),
             Process => {
                 let short = target.len() <= 255 && !target.chars().any(char::is_control);
                 let number = target.rsplit_once(':').map(|(_, number)| number);
@@ -211,7 +230,7 @@ impl Op {
                 number.parse::<u32>().ok()?;
                 words.extend([number.into(), started.into()]);
             }
-            Container | Pool | Drive | Plugin | Person | Setting => words.push(target.into()),
+            Container | Vm | Pool | Drive | Plugin | Person | Setting => words.push(target.into()),
             // A timer can start other things than services, and those come with their full name.
             Timer if UNITS.iter().any(|kind| target.ends_with(kind)) => words.push(target.into()),
             Service | Timer => words.push(format!("{target}.service")),
@@ -248,7 +267,9 @@ impl Op {
             };
         }
         // An unknown state is no reason to refuse.
-        let known = OFF.contains(&state) || ON.contains(&state);
+        let known = [OFF, ON, VM_OFF, VM_ON]
+            .iter()
+            .any(|some| some.contains(&state));
         (known && !self.fits.contains(&state)).then(|| format!("It is {state}."))
     }
 
@@ -283,6 +304,11 @@ impl Op {
             "process.kill" => {
                 let (command, number) = target.rsplit_once(':').unwrap_or((target, "?"));
                 format!("{command} (PID {number}) ends at once. What it had not saved is lost.")
+            }
+            "vm.shutdown" => format!("{target} will be asked to shut down cleanly."),
+            "vm.reboot" => format!("{target} will restart."),
+            "vm.kill" => {
+                format!("This is like pulling the plug on {target}. Unsaved data will be lost.")
             }
             "plugin.off" => format!("{target} stops for everyone on this server. Its data stays."),
             "plugin.remove" => format!(
@@ -358,6 +384,11 @@ mod tests {
                 "backup.target",
                 "systemctl start --no-block backup.target",
             ),
+            (
+                "vm.kill",
+                "Windows 11",
+                "virsh -c qemu:///system destroy Windows 11",
+            ),
             ("server.reboot", "", "systemctl reboot"),
             ("server.shutdown", "", "systemctl poweroff"),
             (
@@ -394,6 +425,10 @@ mod tests {
             ("container.restart", "a b"),
             ("service.stop", "../x"),
             ("service.stop", "a;id"),
+            ("vm.start", "7"),
+            ("vm.start", "--all"),
+            ("vm.start", "a\nb"),
+            ("vm.start", ""),
             ("server.reboot", "now"),
             ("server.explode", ""),
             ("process.kill", "4821"),
@@ -458,6 +493,18 @@ mod tests {
                 .contains("Something else")
         );
         assert_eq!(why("timer.run", "", ""), None);
+        for (op, state, sense) in [
+            ("vm.start", "shut off", true),
+            ("vm.start", "crashed", true),
+            ("vm.start", "running", false),
+            ("vm.shutdown", "running", true),
+            ("vm.shutdown", "shut off", false),
+            ("vm.reboot", "paused", false),
+            ("vm.kill", "shutting down", true),
+            ("vm.kill", "shut off", false),
+        ] {
+            assert_eq!(why(op, state, "").is_none(), sense, "{op} {state}");
+        }
         assert_eq!(why("server.reboot", "", ""), None);
     }
 
@@ -524,6 +571,12 @@ mod tests {
             ("container.pause", "freezes"),
             ("service.disable", "keeps running now"),
             ("server.reboot", "comes back"),
+            ("pool.scrub", "reads every block"),
+            ("pool.cancel", "so far is lost"),
+            ("drive.sleep", "stops spinning"),
+            ("vm.shutdown", "asked to shut down cleanly"),
+            ("vm.reboot", "will restart"),
+            ("vm.kill", "pulling the plug"),
             ("plugin.off", "stops for everyone"),
             ("plugin.remove", "goes away for everyone"),
             ("person.refuse", "is signed out"),

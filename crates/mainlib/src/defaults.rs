@@ -88,6 +88,10 @@ pub const DETAILS_EVERY: Duration = Duration::from_secs(20);
 /// Asking a graphics card or a UPS starts a program each time.
 pub const GPU_EVERY: Duration = Duration::from_secs(4);
 pub const UPS_EVERY: Duration = Duration::from_secs(5);
+/// So does asking about virtual machines, and about the address of each one.
+pub const VMS_EVERY: Duration = Duration::from_secs(4);
+pub const VM_ADDRESS_KEPT: Duration = Duration::from_secs(60);
+pub const VM_ADDRESS_RETRY: Duration = Duration::from_secs(10);
 pub const PROCESSES_EVERY: Duration = Duration::from_secs(3);
 /// Processes that are shown, and letters of a command.
 pub const MOST_PROCESSES: usize = 300;

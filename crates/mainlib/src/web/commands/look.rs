@@ -4,9 +4,10 @@ use super::*;
 use crate::{hub::Health, logs::Log, sources};
 
 /// Sources whose details are a list of things, by the word that asks for them.
-const LISTS: [(&str, &str, &str); 11] = [
+const LISTS: [(&str, &str, &str); 12] = [
     ("container", "containers", ""),
     ("service", "services", "services"),
+    ("vm", "vms", ""),
     ("timer", "services", "timers"),
     ("pool", "pools", ""),
     ("drive", "drives", ""),

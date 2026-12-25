@@ -20,6 +20,10 @@
 #     service: syncthing@alex       # a systemd service instead of a container
 #     web: 8384
 #
+#   - name: Smart home
+#     vm: home-assistant            # a virtual machine; a port alone is asked at its address
+#     web: 8123
+#
 #   - name: Router
 #     web: https://router.example   # only a web address
 #

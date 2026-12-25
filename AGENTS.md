@@ -23,7 +23,7 @@ web files and no web libraries.
 | `.../web/commands.rs`, `commands/` | The commands that people type and agents send |
 | `.../web/desk.rs` | Requests of agents that wait for a person, their changes, and notes |
 | `.../tool.rs` | `mainlib run` and `mainlib mcp`, for agents on this server |
-| `.../watch.rs`, `watch/` | The watcher: looks at Docker, pools and drives as root, and changes nothing |
+| `.../watch.rs`, `watch/` | The watcher: looks at Docker, libvirt, pools and drives as root, and changes nothing |
 | `.../runs.rs`, `runs/` | What runs here: services and timers, web pages, and the list for Your services |
 | `.../runs/images.rs` | Asks the registries whether an image of a container has a newer version |
 | `.../runs/updates.rs`, `updates/` | The updates that wait, one file for each package manager |

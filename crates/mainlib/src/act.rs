@@ -22,7 +22,7 @@ use nix::{
         socket::{setsockopt, sockopt::ReceiveTimeout},
         time::{TimeVal, TimeValLike},
     },
-    unistd::{AccessFlags, access, geteuid},
+    unistd::{AccessFlags, Group, access, getegid, geteuid, getgroups},
 };
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -58,11 +58,36 @@ pub struct Rights {
     pub root: bool,
     /// May use Docker directly.
     pub docker: bool,
+    /// May use libvirt directly, for virtual machines.
+    #[serde(default)]
+    pub vms: bool,
     /// Why sudo is no help, or nothing if it may be.
     pub no_sudo: Option<String>,
     /// Whether sudo said that there is something it would do. Often it wants a password first.
     #[serde(default)]
     pub sudo_is_sure: bool,
+}
+
+impl Rights {
+    /// Whether they do for every thing of a kind, without sudo.
+    pub fn are_enough(&self, kind: actions::Kind) -> bool {
+        self.root
+            || match kind {
+                actions::Kind::Container => self.docker,
+                actions::Kind::Vm => self.vms,
+                _ => false,
+            }
+    }
+}
+
+/// Libvirt lets its members do everything, on every system that has it.
+const LIBVIRT_GROUP: &str = "libvirt";
+
+fn is_in(group: &str) -> bool {
+    let Ok(Some(group)) = Group::from_name(group) else {
+        return false;
+    };
+    getegid() == group.gid || getgroups().is_ok_and(|mine| mine.contains(&group.gid))
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -190,6 +215,7 @@ impl Known {
         };
         let rights = Rights {
             root,
+            vms: is_in(LIBVIRT_GROUP),
             docker: access(&self.docker_socket, AccessFlags::W_OK).is_ok(),
             no_sudo: if root {
                 None
@@ -206,18 +232,13 @@ impl Known {
 
 /// Whether this person may do it without sudo.
 fn enough(op: &actions::Op, target: &str, rights: &Rights) -> bool {
-    use actions::Kind::{Container, Process};
-    rights.root
-        || match op.kind {
-            Container => rights.docker,
-            // Everyone may end what is their own.
-            Process => {
-                let number = target.split(':').next().unwrap_or_default();
-                let about = std::fs::metadata(Path::new("/proc").join(number));
-                about.is_ok_and(|about| about.uid() == geteuid().as_raw())
-            }
-            _ => false,
-        }
+    // Everyone may end what is their own.
+    let own = || {
+        let number = target.split(':').next().unwrap_or_default();
+        let about = std::fs::metadata(Path::new("/proc").join(number));
+        about.is_ok_and(|about| about.uid() == geteuid().as_raw())
+    };
+    rights.are_enough(op.kind) || op.kind == actions::Kind::Process && own()
 }
 
 fn answer(request: Request, known: &Known) -> Answer {
@@ -488,6 +509,21 @@ mod tests {
         assert!(!may("container.stop", false, false));
         assert!(!may("service.stop", false, true));
         assert!(may("service.stop", true, false));
+    }
+
+    #[test]
+    fn libvirt_rights_are_for_virtual_machines_only() {
+        let rights = Rights {
+            vms: true,
+            ..Rights::default()
+        };
+        let may = |op| enough(actions::find(op).unwrap(), "x", &rights);
+        assert!(may("vm.kill"));
+        assert!(!may("container.stop") && !may("service.stop"));
+        assert!(!Rights::default().are_enough(actions::Kind::Vm));
+        let mine = Group::from_gid(getegid()).unwrap().unwrap();
+        assert!(is_in(&mine.name));
+        assert!(!is_in("there-is-no-such-group"));
     }
 
     #[test]

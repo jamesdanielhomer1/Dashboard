@@ -9,11 +9,11 @@ import { summary, updatesOf } from "../../updates.js";
 const BUTTONS = [["server.reboot", "Restart", "restart"], ["server.shutdown", "Shut down", "power"]];
 const MOST = 3;
 
-/** Containers and services that failed, need help or are off without having finished. */
+/** Services, virtual machines and containers that failed, need help or are off without having finished. */
 export function needsLook(feed) {
   const some = (kind, wanted) => listOf(feed, kind).filter(wanted).map(({ name, state }) => ({ of: `${kind}:${name}`, name, state }));
   const bad = ({ state }) => ["critical", "warning"].includes(levelOf(state));
-  return [...some("service", bad), ...some("container", (one) => bad(one) || one.state === "stopped")];
+  return [...some("service", bad), ...some("vm", bad), ...some("container", (one) => bad(one) || one.state === "stopped")];
 }
 
 export default {

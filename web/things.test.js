@@ -69,6 +69,19 @@ test("typing a service's name finds its web page before anything else", () => {
   assert.deepEqual(results("two", entries).map((e) => e.about), ["Open port 1", "Open port 2"]);
 });
 
+test("a virtual machine offers what fits it", () => {
+  const feed = feedOf({ vms: [{ name: "ha", state: "running" }, { name: "win11", state: "shut off" }, { name: "sleepy", state: "asleep" }] });
+  const did = [];
+  const entries = entriesOf(feed, () => {}, [], "box", (...what) => did.push(what.join(" ")));
+  const names = (typed) => results(typed, entries).map((entry) => entry.name);
+  assert.deepEqual(names("ha"), ["ha", "Shut down ha", "Reboot ha", "Force stop ha"]);
+  assert.deepEqual(names("win11"), ["win11", "Start win11"]);
+  assert.deepEqual(names("sleepy"), ["sleepy"]);
+  results("start win11", entries)[0].run();
+  assert.deepEqual(did, ["vm:win11 vm.start"]);
+  assert.deepEqual(["shut off", "shutting down", "crashed"].map(levelOf), ["off", "busy", "critical"]);
+});
+
 test("a log keeps its newest lines and starts over after a break", () => {
   const lines = new Lines();
   const many = Array.from({ length: 1100 }, (_, i) => ({ text: String(i) }));

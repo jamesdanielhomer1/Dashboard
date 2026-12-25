@@ -168,6 +168,24 @@ mod tests {
     }
 
     #[test]
+    fn the_words_say_what_is_looked_after() {
+        let said = |role, words: &[&str]| {
+            let words: Vec<_> = words.iter().map(|word| word.to_string()).collect();
+            run(role, &words).unwrap_err()
+        };
+        assert_eq!(
+            said("pool", &["scrub", "not here"]),
+            "there is no such pool"
+        );
+        assert_eq!(
+            said("drive", &["short", "not here"]),
+            "there is no such drive"
+        );
+        assert_eq!(said("pool", &["scrub"]), POOL);
+        assert_eq!(said("drive", &[]), DRIVE);
+    }
+
+    #[test]
     fn each_kind_of_pool_has_its_own_way() {
         let all = ["scrub", "pause", "resume", "cancel"];
         let pools = [

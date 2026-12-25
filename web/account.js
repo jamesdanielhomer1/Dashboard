@@ -65,9 +65,9 @@ export function showSignIn(root, message, done) {
 /** What someone is on this server, in two or three words. */
 const roleOf = ({ root, sudo }) => (root ? "Full control" : sudo ? "Administrator" : "Standard user");
 
-function mayDo({ root, sudo, docker }) {
+function mayDo({ root, sudo, docker, vms }) {
   if (root) return ["Everything on this server"];
-  const list = [sudo && "Change the system, with your password", docker && "Start and stop containers"].filter(Boolean);
+  const list = [sudo && "Change the system, with your password", docker && "Start and stop containers", vms && "Start and stop virtual machines"].filter(Boolean);
   return list.length ? list : ["Look at everything, change nothing"];
 }
 

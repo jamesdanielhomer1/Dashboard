@@ -45,6 +45,9 @@ Alerts are only shown on the page, nothing sends them on.
 progress, lists, tables, charts, logs, custom HTML, and an agent at work with its questions. Each has its own
 token. A tile can also ask a web address or run a script of its person, while someone looks at it.
 
+**The look of the mock-up, sixth part.** Virtual machines of libvirt: state, processor, memory, address, and
+their text console. They start, shut down, reboot and stop by force. A service in `services.yaml` can be in one.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -62,7 +65,7 @@ it and adds the others with "Put back what came with the program" in the menu be
 
 ## Next
 
-The rest of the mock-up: virtual machines and adding plugins on the page.
+The rest of the mock-up: adding plugins on the page.
 
 ## How it was checked
 
@@ -110,6 +113,9 @@ The rest of the mock-up: virtual machines and adding plugins on the page.
 
 ## Not checked
 
+- Virtual machines with a whole system in them. The three that were tried only had their firmware running.
+- The address of a virtual machine that is on the network of the house, and not behind the server. It is only
+  known after the server spoke with it.
 - An agent with one of Claude's models. That needs a key.
 - Temperature of the processor against `sensors`. Virtual servers have none.
 - Pools and drives on real hardware. The disks above were virtual.

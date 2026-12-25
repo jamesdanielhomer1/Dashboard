@@ -1,4 +1,5 @@
-// A shell on the server, or inside a container. Setting: container.
+// A shell on the server, or inside a container. Setting: container. The page also opens the console
+// of a virtual machine with it, as `vm`.
 
 import { h, icon } from "../../dom.js";
 import { bytesOf, piecesOf, Screen } from "../../term.js";
@@ -39,8 +40,9 @@ function draw(row, line, at) {
 
 /** One shell and its screen. It goes on while its tile is not on the page. */
 class Terminal {
-  constructor(container, page) {
-    this.container = container;
+  /** `inside` is empty, or holds the container or vm. */
+  constructor(inside, page) {
+    this.inside = inside;
     this.page = page;
     this.keys = h("textarea", { class: "keys-in", "aria-label": "Terminal. Shift and Escape leaves it", autocapitalize: "off", autocomplete: "off", spellcheck: "false" });
     this.past = h("div", {});
@@ -86,7 +88,7 @@ class Terminal {
     this.now.replaceChildren();
     this.note.textContent = "Connecting";
     this.again.hidden = true;
-    const query = new URLSearchParams({ columns, rows, ...(this.container ? { container: this.container } : {}) });
+    const query = new URLSearchParams({ columns, rows, ...this.inside });
     const mine = new WebSocket(`wss://${location.host}/api/terminal?${query}`);
     this.socket = mine;
     mine.binaryType = "arraybuffer";
@@ -233,11 +235,13 @@ export function closeTerminals() {
 }
 
 export default {
-  title: ({ container }) => (container ? `Terminal in ${container}` : "Terminal"),
+  title: ({ container, vm }) => (vm ? `Console of ${vm}` : container ? `Terminal in ${container}` : "Terminal"),
   least: [320, 220],
   metrics: () => [],
 
-  create(body, { container = "", start = false }, page) {
+  create(body, { container, vm, start = false }, page) {
+    const inside = vm ? { vm } : container ? { container } : {};
+    const same = (one) => one.inside.vm === inside.vm && one.inside.container === inside.container;
     let terminal = null;
     const show = (one) => {
       terminal = one;
@@ -246,12 +250,12 @@ export default {
       one.paper.scrollTop = one.paper.scrollHeight;
     };
     const begin = () => {
-      show(new Terminal(container, page));
+      show(new Terminal(inside, page));
       terminal.keys.focus({ preventScroll: true });
     };
     /** Takes up a shell that lost its tile. */
     const take = () => {
-      const at = idle.findIndex((one) => one.container === container && one.alive);
+      const at = idle.findIndex((one) => same(one) && one.alive);
       if (at >= 0) show(idle.splice(at, 1)[0]);
       return at >= 0;
     };

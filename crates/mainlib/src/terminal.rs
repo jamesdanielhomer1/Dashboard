@@ -1,4 +1,4 @@
-//! One terminal: a shell of the person, or one inside a container. `setsid` and `stty` do the
+//! One terminal: a shell of the person, one inside a container, or the console of a virtual machine. `setsid` and `stty` do the
 //! two things that Rust can only do with unsafe code.
 //!
 //! What the shell writes goes to the page as it is. The page sends pieces: one letter for the
@@ -32,7 +32,7 @@ use nix::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{act::Rights, command, defaults, logs::is_name};
+use crate::{act::Rights, actions, command, defaults, logs::is_name};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +40,9 @@ pub struct Wanted {
     /// A shell inside this container in place of one on the server.
     #[serde(default)]
     pub container: Option<String>,
+    /// The text console of this virtual machine.
+    #[serde(default)]
+    pub vm: Option<String>,
     pub columns: u16,
     pub rows: u16,
 }
@@ -49,7 +52,10 @@ const MOST_ROWS: u16 = 300;
 
 impl Wanted {
     pub fn is_good(&self) -> bool {
+        let console = actions::find("vm.start").expect("it is in the list");
         self.container.as_deref().is_none_or(is_name)
+            && self.vm.as_deref().is_none_or(|name| console.takes(name))
+            && (self.container.is_none() || self.vm.is_none())
     }
 }
 
@@ -79,10 +85,16 @@ const INSIDE: &str = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 /// What runs in the terminal. In a container, sudo asks for its password in the terminal itself.
 fn shell(wanted: &Wanted, rights: &Rights, shell: &str) -> Vec<String> {
     let mut words = vec!["setsid", "--ctty"];
-    match &wanted.container {
-        None => words.extend([shell, "-l"]),
-        Some(name) => {
-            if !rights.root && !rights.docker {
+    match (&wanted.container, &wanted.vm) {
+        (None, None) => words.extend([shell, "-l"]),
+        (None, Some(name)) => {
+            if !rights.are_enough(actions::Kind::Vm) {
+                words.push("sudo");
+            }
+            words.extend(["virsh", "-c", actions::LIBVIRT, "console", name]);
+        }
+        (Some(name), _) => {
+            if !rights.are_enough(actions::Kind::Container) {
                 words.push("sudo");
             }
             words.extend(["docker", "exec", "-it", name, "sh", "-c", INSIDE]);
@@ -274,6 +286,7 @@ mod tests {
 
     const SIZE: Wanted = Wanted {
         container: None,
+        vm: None,
         columns: 80,
         rows: 24,
     };
@@ -398,6 +411,32 @@ mod tests {
             assert!(!wanted.is_good());
         }
         assert!(wanted.is_good() && SIZE.is_good());
+    }
+
+    #[test]
+    fn the_console_of_a_machine_needs_libvirt_or_sudo() {
+        let named = |vm: &str| Wanted {
+            vm: Some(vm.into()),
+            ..SIZE
+        };
+        let member = Rights {
+            vms: true,
+            ..Rights::default()
+        };
+        let line = |rights: &Rights| shell(&named("win 11"), rights, "/bin/bash").join(" ");
+        let console = "virsh -c qemu:///system console win 11";
+        assert_eq!(line(&member), format!("setsid --ctty {console}"));
+        assert_eq!(
+            line(&Rights::default()),
+            format!("setsid --ctty sudo {console}")
+        );
+        assert!(named("win 11").is_good());
+        assert!(!named("-c").is_good() && !named("7").is_good());
+        let both = Wanted {
+            container: Some("films".into()),
+            ..named("win11")
+        };
+        assert!(!both.is_good());
     }
 
     #[test]

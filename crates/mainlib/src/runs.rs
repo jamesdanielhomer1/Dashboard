@@ -28,8 +28,12 @@ pub struct Seen {
     pub services: Mutex<Option<Vec<services::Service>>>,
     /// The list from `watch/docker.rs`. Null if Docker is not here.
     pub containers: Mutex<Option<Value>>,
+    /// The list from `watch/vms.rs`. Null if libvirt is not here.
+    pub vms: Mutex<Option<Value>>,
     /// Why the last look at the containers failed. The list is then an old one, or missing.
     pub trouble: Mutex<Option<String>>,
+    /// The same for the virtual machines.
+    pub vms_trouble: Mutex<Option<String>>,
 }
 
 /// All of them. `watcher` is the socket of the watcher, and `file` is `services.yaml`.
@@ -50,6 +54,12 @@ pub fn all(
                     *seen.containers.lock().unwrap() = Some(found.clone());
                 }
             }
+            if look == Look::Vms {
+                *seen.vms_trouble.lock().unwrap() = found.err().map(str::to_string);
+                if let Ok(found) = found {
+                    *seen.vms.lock().unwrap() = Some(found.clone());
+                }
+            }
         };
         Watched::new(name, look, every, watcher.into(), tell)
     };
@@ -67,6 +77,7 @@ pub fn all(
         Box::new(updates::Updates::new(root)),
         Box::new(processes::Processes::new(root)),
         Box::new(watched("shares", Look::Shares, defaults::POOLS_EVERY)),
+        Box::new(watched("vms", Look::Vms, defaults::VMS_EVERY)),
         Box::new(gpus.with(&["gpu", "gput"], gpu::values)),
         Box::new(images::Images::new(seen, Box::new(check_images))),
     ]
@@ -98,6 +109,7 @@ mod tests {
                 "updates",
                 "processes",
                 "shares",
+                "vms",
                 "gpus",
                 "images"
             ]

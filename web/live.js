@@ -7,7 +7,7 @@ export class Feed {
   at = [];
   values = Object.fromEntries(Object.keys(METRICS).map((name) => [name, []]));
   sources = {};
-  /** The last readings of each container, by name: { cpu: [], memory: [] }. */
+  /** The last readings of each container by name, and of virtual machines as "vm:NAME": { cpu: [], memory: [] }. */
   trails = new Map();
   notices = [];
   /** What agents asked for and did. Null until the server said it. */
@@ -33,7 +33,9 @@ export class Feed {
       // Only what changed is sent.
       this.sources = { ...this.sources, ...event.data.sources };
       this.notices = event.data.notices;
-      this.#follow(event.data.sources?.containers?.details);
+      const { containers, vms } = event.data.sources ?? {};
+      this.#follow(containers?.details, "");
+      this.#follow(vms?.details?.map((vm) => ({ ...vm, memory: vm.used })), "vm:");
       return;
     }
     const many = event.type === "readings";
@@ -59,17 +61,20 @@ export class Feed {
     this.arrived = now;
   }
 
-  #follow(containers) {
-    if (!containers) return;
+  /** `start` comes before the names of this kind. */
+  #follow(things, start) {
+    if (!things) return;
     const before = this.trails;
-    this.trails = new Map(
-      containers.map(({ name, cpu, memory }) => {
-        const old = before.get(name) ?? { cpu: [], memory: [] };
+    const others = [...before].filter(([key]) => key.startsWith("vm:") !== (start === "vm:"));
+    this.trails = new Map([
+      ...others,
+      ...things.map(({ name, cpu, memory }) => {
+        const old = before.get(start + name) ?? { cpu: [], memory: [] };
         // One that is off starts again, so that its line never joins two runs.
         const add = (list, value) => (value === null || value === undefined ? [] : [...list, value].slice(-TRAIL));
-        return [name, { cpu: add(old.cpu, cpu), memory: add(old.memory, memory) }];
+        return [start + name, { cpu: add(old.cpu, cpu), memory: add(old.memory, memory) }];
       }),
-    );
+    ]);
   }
 
   /** Server time of the newest reading. */

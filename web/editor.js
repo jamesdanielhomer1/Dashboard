@@ -8,7 +8,7 @@ import * as L from "./layout.js";
 import { pluginTiles } from "./plugins.js";
 import { closePanel } from "./panel.js";
 import { METRICS } from "./settings.js";
-import { listOf, timersOf } from "./things.js";
+import { listOf, SHOWN, timersOf } from "./things.js";
 import { titleOf } from "./tiles/frame.js";
 import { openComposer } from "./composer.js";
 import { logChoice } from "./tiles/logs/tile.js";
@@ -571,7 +571,7 @@ function tileForm({ tiles, common, metrics, history: lengths, units, styles, act
       return field(name, input);
     },
     show(name, value) {
-      const input = h("select", {}, Object.entries({ containers: "Containers", services: "Services" }).map(([n, words]) => h("option", { value: n, selected: n === value }, words)));
+      const input = h("select", {}, Object.entries(SHOWN).map(([n, { label }]) => h("option", { value: n, selected: n === value }, label)));
       input.addEventListener("change", () => put(name, input.value));
       return field(name, input);
     },
@@ -588,7 +588,7 @@ function tileForm({ tiles, common, metrics, history: lengths, units, styles, act
       return field(name, input);
     },
     buttons(name, value = []) {
-      const targets = { container: () => listOf(feed, "container"), service: () => listOf(feed, "service"), timer: () => timersOf(feed), pool: () => listOf(feed, "pool"), drive: () => listOf(feed, "drive") };
+      const targets = { container: () => listOf(feed, "container"), service: () => listOf(feed, "service"), vm: () => listOf(feed, "vm"), timer: () => timersOf(feed), pool: () => listOf(feed, "pool"), drive: () => listOf(feed, "drive") };
       const op = h("select", { "aria-label": "Action" }, actions.map(({ name: n, label }) => h("option", { value: n }, n.startsWith("server.") ? label : `${n.split(".")[0]}: ${label.toLowerCase()}`)));
       const target = h("select", { "aria-label": "Of what" });
       const fill = () => {

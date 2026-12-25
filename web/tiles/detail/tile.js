@@ -13,6 +13,10 @@ const size = (bytes) => bytes && join(storage(bytes));
 const count = (n) => (n ? String(n) : "");
 /** Something that should be none. */
 const none = (n) => (n === null ? "" : n ? h("span", { class: "bad" }, n.toLocaleString()) : "0");
+/** Kinds whose use of the server changes all the time. */
+const MOVING = ["container", "vm"];
+/** How much memory something takes now. For a virtual machine, `memory` is what it was given. */
+const using = (thing) => ("used" in thing ? thing.used : thing.memory);
 /** What stays much the same, in parts of a year. */
 const HOURS_A_YEAR = 8766;
 const TESTS_SHOWN = 4;
@@ -33,6 +37,11 @@ const FACTS = {
     ["Process", count(s.pid)],
     ["At boot", s.boot],
     ["Restarts", count(s.restarts)],
+  ],
+  vm: (v) => [
+    ["CPUs", count(v.cpus)],
+    ["Memory", v.memory && join(memory(v.memory))],
+    ["IP", v.address ?? "none"],
   ],
   pool: (p) => [
     ["Kind", [p.kind, p.level].filter(Boolean).join(" ")],
@@ -86,13 +95,13 @@ export default {
     figures.hidden = true;
     body.append(head, figures, doing, facts, tests);
 
-    /** How busy a container is, with a line of the last readings. It changes often, so it is not drawn anew. */
+    /** How busy a container or virtual machine is, with a line of the last readings. It changes often, so it is not drawn anew. */
     function drawFigures(kind, thing) {
-      figures.hidden = kind !== "container" || !thing || (thing.cpu === null && thing.memory === null);
+      figures.hidden = !MOVING.includes(kind) || !thing || (thing.cpu === null && using(thing) === null);
       if (figures.hidden) return;
-      const trail = page.feed.trails.get(thing.name) ?? { cpu: [], memory: [] };
+      const trail = page.feed.trails.get(kind === "vm" ? `vm:${thing.name}` : thing.name) ?? { cpu: [], memory: [] };
       setText(cpu.value, thing.cpu === null ? "–" : `${thing.cpu.toFixed(1)}%`);
-      setText(used.value, thing.memory === null ? "–" : join(memory(thing.memory)));
+      setText(used.value, using(thing) === null ? "–" : join(memory(using(thing))));
       spark(cpu.line, trail.cpu, { colour: cpu.colour, least: 1 });
       spark(used.line, trail.memory, { colour: used.colour });
     }
@@ -122,15 +131,15 @@ export default {
         const pages = launcherOf(page.feed).list.filter((item) => `${item.kind}:${item.of}` === of).flatMap((item) => item.pages);
         drawDoing(kind, thing, trouble);
         drawFigures(kind, trouble ? null : thing);
-        const { cpu: _cpu, memory: _memory, ...steady } = thing ?? {};
-        const text = JSON.stringify([of, kind === "container" ? steady : thing, since, pages, trouble]);
+        const steady = kind === "vm" ? { ...thing, cpu: 0, used: 0 } : { ...thing, cpu: 0, memory: 0 };
+        const text = JSON.stringify([of, MOVING.includes(kind) ? steady : thing, since, pages, trouble]);
         if (text === shown) return;
         shown = text;
         if (!thing) {
           const gone = of && listOf(page.feed, kind).length > 0;
           facts.replaceChildren();
           tests.replaceChildren();
-          head.replaceChildren(h("p", { class: "muted" }, gone ? `${name} is no longer on this server.` : "Select a container, service, pool or drive in another tile to see it here."));
+          head.replaceChildren(h("p", { class: "muted" }, gone ? `${name} is no longer on this server.` : "Select a container, service, virtual machine, pool or drive in another tile to see it here."));
           return;
         }
         const links = pages.map((one) => addressOf(one)).filter(Boolean).map((address) => h("div", {}, pageLink(address, {}, address)));

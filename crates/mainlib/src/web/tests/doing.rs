@@ -32,6 +32,10 @@ impl Source for Things {
                 { "name": "my tank", "state": "healthy", "can": ["scrub"] },
                 { "name": "busy", "state": "healthy", "can": ["pause", "cancel"] },
             ]),
+            "vms" => json!([
+                { "name": "Windows 11", "state": "running" },
+                { "name": "old", "state": "shut off" },
+            ]),
             "drives" => json!([{ "name": "sda", "state": "healthy", "can": ["short", "sleep"] }]),
             _ => {
                 json!({ "services": [one("web")], "timers": [{ "name": "tidy", "starts": "clean" }] })
@@ -64,11 +68,13 @@ impl Doing {
             Box::new(Things("processes")),
             Box::new(Things("pools")),
             Box::new(Things("drives")),
+            Box::new(Things("vms")),
         ]);
         while app.hub.states(now())["services"].details.is_null()
             || app.hub.states(now())["processes"].details.is_null()
             || app.hub.states(now())["pools"].details.is_null()
             || app.hub.states(now())["drives"].details.is_null()
+            || app.hub.states(now())["vms"].details.is_null()
             || app.hub.states(now())["containers"].details.is_null()
         {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -1014,7 +1020,7 @@ async fn the_settings_are_shown_and_changed_with_sudo_only() {
     let mine = account(&alex).await;
     assert_eq!(
         mine["rights"],
-        json!({ "root": false, "sudo": true, "docker": true })
+        json!({ "root": false, "sudo": true, "docker": true, "vms": false })
     );
     assert_eq!(mine["settings"]["terminal"], true);
     let people = mine["settings"]["people"].as_array().unwrap();
@@ -1080,6 +1086,41 @@ async fn pools_and_drives_do_what_fits_them_now() {
         assert_eq!(status, expected, "{op} {target}");
     }
     assert_eq!(doing.ran(), 2);
+}
+
+#[tokio::test]
+async fn virtual_machines_do_what_fits_them_now() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let alex = doing.site.cookie("alex").await;
+    let wanted = |id: &str, op: &str, target: &str| json!({ "id": id, "op": op, "target": target, "confirm": true });
+    let down = wanted("shut-down-one", "vm.shutdown", "Windows 11");
+    let (status, answer) = doing.post(&alex, "/api/actions", down).await;
+    let words = "Windows 11 was asked to shut down.";
+    assert_eq!((status, &answer["text"]), (200, &words.into()));
+    let start = wanted("start-the-old", "vm.start", "old");
+    let (_, answer) = doing.post(&alex, "/api/actions", start).await;
+    // The stand-in never changes, and what counts is how it is now.
+    assert_eq!(answer["text"], "old is shut off.");
+    for (id, op, target, expected) in [
+        ("start-running", "vm.start", "Windows 11", 409),
+        ("kill-what-is-off", "vm.kill", "old", 409),
+        ("start-no-machine", "vm.start", "gone", 404),
+        ("start-an-option", "vm.start", "--all", 400),
+    ] {
+        let (status, _) = doing
+            .post(&alex, "/api/actions", wanted(id, op, target))
+            .await;
+        assert_eq!(status, expected, "{op} {target}");
+    }
+    assert_eq!(doing.ran(), 2);
+    // People hear what stops with the server.
+    let path = "/api/actions?of=server";
+    let (_, offers) = doing.site.send(request("GET", path, &alex, "")).await;
+    let warning = offers["actions"][0]["warning"].as_str().unwrap();
+    assert!(
+        warning.ends_with(" Running now: 3 containers and 1 virtual machine."),
+        "{warning}"
+    );
 }
 
 #[tokio::test]
