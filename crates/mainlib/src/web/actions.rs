@@ -95,13 +95,14 @@ fn source_of(kind: Kind) -> Option<&'static str> {
         Kind::Container => Some("containers"),
         Kind::Service | Kind::Timer => Some("services"),
         Kind::Process => Some("processes"),
+        Kind::Vm => Some("vms"),
         Kind::Pool => Some("pools"),
         Kind::Drive => Some("drives"),
         Kind::Server | Kind::Plugin | Kind::Person | Kind::Setting => None,
     }
 }
 
-/// A container, service, timer, pool, drive or process as its source last saw it.
+/// A container, service, virtual machine, timer, pool, drive or process as its source last saw it.
 pub fn thing(app: &App, kind: Kind, name: &str) -> Option<Value> {
     let source = source_of(kind)?;
     let details = app.hub.states(now()).remove(source)?.details;
@@ -118,7 +119,7 @@ pub fn thing(app: &App, kind: Kind, name: &str) -> Option<Value> {
 fn hindrance(app: &App, op: &Op, target: &str) -> Option<ApiError> {
     match op.kind {
         Kind::Server | Kind::Person | Kind::Setting => return None,
-        Kind::Plugin if app.plugins.has(target) => return None,
+        Kind::Plugin if op.name == "plugin.add" || app.plugins.has(target) => return None,
         _ => {}
     }
     let Some(thing) = thing(app, op.kind, target) else {
@@ -145,6 +146,7 @@ fn word(kind: Kind) -> &'static str {
         Kind::Container => "container",
         Kind::Service => "service",
         Kind::Timer => "timer",
+        Kind::Vm => "virtual machine",
         Kind::Pool => "pool",
         Kind::Drive => "drive",
         Kind::Server => "server",
@@ -171,16 +173,43 @@ fn unreachable(error: &str) -> ApiError {
     .hint(&format!("{error}. Signing in again may help."))
 }
 
+/// What a person is told before it runs. Before the server stops, also what runs on it.
+pub fn warning(app: &App, op: &Op, target: &str) -> Option<String> {
+    let mut words = op.warning(target)?;
+    if op.kind == Kind::Server {
+        let states = app.hub.states(now());
+        let running = |source: &str| {
+            let list = states.get(source)?.details.as_array()?;
+            let on = |one: &&Value| {
+                ["running", "unhealthy"]
+                    .iter()
+                    .any(|state| one["state"] == *state)
+            };
+            Some(list.iter().filter(on).count()).filter(|count| *count > 0)
+        };
+        let counted =
+            [("containers", "container"), ("vms", "virtual machine")].map(|(source, name)| {
+                running(source)
+                    .map(|count| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
+            });
+        let counted: Vec<_> = counted.into_iter().flatten().collect();
+        if !counted.is_empty() {
+            words.push_str(&format!(" Running now: {}.", counted.join(" and ")));
+        }
+    }
+    Some(words)
+}
+
 /// Everything that can be done to one thing, and whether this person may. `ready` is yes, sudo
 /// (which may ask for a password), no (they may not), or later (it makes no sense now).
 pub async fn offers(app: &App, uid: u32, kind: Kind, target: &str) -> Result<Value, ApiError> {
     let rights = rights(app, uid).await;
     let own = kind == Kind::Process
         && thing(app, kind, target).is_some_and(|process| process["uid"] == uid);
-    let offers = OPS.iter().filter(|op| op.kind == kind).map(|op| {
-        let direct = rights
-            .as_ref()
-            .is_ok_and(|r| r.root || own || r.docker && kind == Kind::Container);
+    // Adding a plugin is about a folder, and the others are about a plugin that is here.
+    let fits = |op: &&Op| op.kind == kind && (op.name != "plugin.add" || op.takes(target));
+    let offers = OPS.iter().filter(fits).map(|op| {
+        let direct = rights.as_ref().is_ok_and(|r| own || r.are_enough(kind));
         let no_rights = match &rights {
             Err(error) => error.body["hint"].as_str().map(str::to_string),
             Ok(rights) if direct || rights.no_sudo.is_none() => None,
@@ -196,7 +225,7 @@ pub async fn offers(app: &App, uid: u32, kind: Kind, target: &str) -> Result<Val
         };
         let why = not_now.or(no_rights);
         json!({ "op": op.name, "label": op.label, "ready": ready, "why": why,
-            "warning": op.warning(target) })
+            "warning": warning(app, op, target) })
     });
     Ok(offers.collect())
 }
@@ -244,7 +273,7 @@ pub async fn perform(app: &Arc<App>, asker: &Asker, wanted: Wanted) -> Result<Va
         }
     }
     let op = check(app, &wanted)?;
-    if let Some(warning) = op.warning(&wanted.target).filter(|_| !wanted.confirm) {
+    if let Some(warning) = warning(app, op, &wanted.target).filter(|_| !wanted.confirm) {
         let mut error = ApiError::new(StatusCode::CONFLICT, &warning)
             .hint("Send it again with confirm if you are sure.");
         error.body["needs"] = "confirm".into();
@@ -403,6 +432,13 @@ async fn run(
             // It ended while the person was reading the question.
             None => return (Outcome::Done { state: None }, Password::NotChecked),
         },
+        Kind::Plugin if op.name == "plugin.add" => match app.agreed.take(asker.uid, target) {
+            Some(agreed) => format!("{} {agreed} {target}", asker.user),
+            None => {
+                let words = "nobody read what it asks for; use Add a plugin in the panel Plugins";
+                return (Outcome::Failed(words.into()), Password::NotChecked);
+            }
+        },
         _ => target.clone(),
     };
     let request = act::Request::Do {
@@ -420,7 +456,7 @@ async fn run(
         Ok(act::Answer::WrongPassword {}) => return doubtful(Outcome::WrongPassword),
         // Perhaps sudo did not take the password and says so in its own way.
         Ok(act::Answer::Failed { error }) => return doubtful(Outcome::Failed(error)),
-        Ok(act::Answer::Rights(_) | act::Answer::Ran(_)) => {
+        Ok(act::Answer::Rights(_) | act::Answer::Ran(_) | act::Answer::Plugin { .. }) => {
             return doubtful(Outcome::Failed("it answered something else".into()));
         }
         Err(error) => return doubtful(Outcome::Failed(error)),
@@ -496,6 +532,7 @@ pub fn parse_thing(of: &str) -> Option<(Kind, &str)> {
     let kind = match kind {
         "container" => Kind::Container,
         "service" => Kind::Service,
+        "vm" => Kind::Vm,
         "timer" => Kind::Timer,
         "pool" => Kind::Pool,
         "drive" => Kind::Drive,

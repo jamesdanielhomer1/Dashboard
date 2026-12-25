@@ -23,6 +23,7 @@ export const SOURCES = {
   launcher: "Your services",
   containers: "Containers",
   services: "Services",
+  vms: "Virtual machines",
   pools: "Pools",
   drives: "Drives",
   updates: "Updates",

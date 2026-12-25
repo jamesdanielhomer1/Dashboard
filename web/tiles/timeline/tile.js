@@ -1,4 +1,4 @@
-// When containers or services ran, stopped or failed. Settings: show, history.
+// When containers, services or virtual machines ran, stopped or failed. Settings: show, history.
 
 import { api } from "../../api.js";
 import { cursor } from "../../cursor.js";
@@ -6,10 +6,9 @@ import { h, setText } from "../../dom.js";
 import { clock, moment } from "../../format.js";
 import { HISTORY } from "../../settings.js";
 import { emptyWords } from "../../table.js";
-import { levelOf, listOf } from "../../things.js";
+import { levelOf, listOf, SHOWN } from "../../things.js";
 import { worthShowing } from "./states.js";
 
-const KIND = { containers: "container", services: "service" };
 /** The page adds what changes by itself. This fills in what it missed. */
 const ASK_EVERY = 300_000;
 const DRAW_EVERY = 10_000;
@@ -17,7 +16,7 @@ const DRAW_EVERY = 10_000;
 const MOST = 60;
 
 export default {
-  title: ({ show = "containers" }) => (show === "services" ? "When services ran" : "When containers ran"),
+  title: ({ show = "containers" }) => `When ${SHOWN[show].words} ran`,
   least: [270, 170],
   metrics: ({ show = "containers" }) => [show],
 
@@ -77,7 +76,7 @@ export default {
     function follow() {
       const source = feed.source(show);
       if (!known || source.state !== "ok") return false;
-      const now = new Map(listOf(feed, KIND[show]).map(({ name, state }) => [name, state]));
+      const now = new Map(listOf(feed, SHOWN[show].kind).map(({ name, state }) => [name, state]));
       let changed = false;
       for (const name of new Set([...known.keys(), ...now.keys()])) {
         const changes = known.get(name) ?? [];
@@ -118,7 +117,7 @@ export default {
           return el;
         });
         const last = pieces.at(-1);
-        const of = `${KIND[show]}:${name}`;
+        const of = `${SHOWN[show].kind}:${name}`;
         return [
           h("button", { class: "pick", "data-of": of, "aria-pressed": String(page.picked === of), onclick: () => page.pick(of) }, name),
           h("div", { class: "lane", role: "img", "aria-label": `${name}: ${last.state} since ${moment(last.from)}` }, parts, h("u", { hidden: true })),

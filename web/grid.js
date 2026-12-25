@@ -37,7 +37,9 @@ export function createGrid(main, page) {
   const empty = h("div", { class: "empty" });
 
   const isVisible = (tile) => Boolean(edit) || (offered(tile, page.feed) && wanted(tile, page.feed));
-  const visibleKey = () => L.places(root).flatMap(L.tilesOf).filter(isVisible).map((t) => t.id).join();
+  const nameOf = (tile) => titleOf(tile, page.feed);
+  // A live tile can get another name.
+  const visibleKey = () => L.places(root).flatMap(L.tilesOf).filter(isVisible).map((t) => `${t.id} ${nameOf(t)}`).join();
   const look = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
 
   function least(tile) {
@@ -159,7 +161,7 @@ export function createGrid(main, page) {
         it.tile = { id: tile.id, settings, run: startTile(L.settingsOf(tile), page) };
       }
       it.holder.replaceChildren(it.tile.run.el);
-      it.el.setAttribute("aria-label", titleOf(tile));
+      it.el.setAttribute("aria-label", nameOf(tile));
     }
     heading(it, p, tile);
     it.el.classList.toggle("clicks", !edit && Boolean(tile.on_click));
@@ -177,7 +179,7 @@ export function createGrid(main, page) {
     const tiles = L.tilesOf(p).filter(isVisible);
     const click = !edit && active.on_click;
     const follows = (active.source ?? "selected") === "selected";
-    const signature = JSON.stringify([follows, tiles.map((t) => [t.id, titleOf(t)]), active.id, click, Boolean(edit), zoomed, isStack()]);
+    const signature = JSON.stringify([follows, tiles.map((t) => [t.id, nameOf(t)]), active.id, click, Boolean(edit), zoomed, isStack()]);
     if (signature === it.signature) return;
     it.signature = signature;
     const focused = it.head.contains(document.activeElement) ? document.activeElement.dataset : null;
@@ -190,15 +192,15 @@ export function createGrid(main, page) {
           "div",
           { class: "tabs", role: "tablist", "aria-label": "Tiles in this place" },
           tiles.map((t) =>
-            h("button", { role: "tab", id: `tab-${t.id}`, "data-key": t.id, "data-tile": t.id, "aria-controls": panel, "aria-selected": String(t === active), tabindex: t === active ? "0" : "-1", onclick: () => choose(p.id, t.id) }, titleOf(t)),
+            h("button", { role: "tab", id: `tab-${t.id}`, "data-key": t.id, "data-tile": t.id, "aria-controls": panel, "aria-selected": String(t === active), tabindex: t === active ? "0" : "-1", onclick: () => choose(p.id, t.id) }, nameOf(t)),
           ),
         )
-      : h("h2", {}, titleOf(active));
+      : h("h2", {}, nameOf(active));
     for (const [name, value] of [["id", panel], ["role", "tabpanel"], ["aria-labelledby", `tab-${active.id}`]]) {
       if (several) it.holder.setAttribute(name, value);
       else it.holder.removeAttribute(name);
     }
-    const name = titleOf(active);
+    const name = nameOf(active);
     const tool = (picture, words, action, always) => h("button", { class: `tool ${always ? "always" : ""}`, "data-key": words, "aria-label": `${words}: ${name}`, title: words, onclick: action }, icon(picture));
     const tools = [
       edit && tool("plus", "Add a tab here", () => edit.add(p.id, "tab")),
@@ -328,7 +330,7 @@ export function createGrid(main, page) {
     // One tab moves alone. The empty part of the title bar moves the whole place.
     const id = event.target.closest("[data-tile]")?.dataset.tile ?? p.id;
     const [startX, startY] = [event.clientX, event.clientY];
-    const name = h("div", { class: "dragged" }, titleOf(L.find(root, id).tabs?.[0] ?? L.find(root, id)));
+    const name = h("div", { class: "dragged" }, nameOf(L.find(root, id).tabs?.[0] ?? L.find(root, id)));
     const target = h("div", { class: "target" });
     let to = null;
     let moving = false;

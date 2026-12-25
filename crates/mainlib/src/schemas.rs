@@ -61,6 +61,7 @@ pub fn services() -> Value {
             "icon": { "type": "string", "description": "One or two letters" },
             "container": { "type": "string", "description": "The container it runs in" },
             "service": { "type": "string", "description": "The systemd service it is" },
+            "vm": { "type": "string", "description": "The virtual machine it runs in" },
             "web": { "type": ["integer", "string"],
                 "description": "A port, a port with a path, or a whole address" },
             "hidden": { "type": "boolean", "description": "Leave this container out" },
@@ -126,6 +127,7 @@ mod tests {
             "web": 80, "hidden": false });
         let mut all = one.clone();
         all["service"] = json!("e");
+        all["vm"] = json!("f");
         let schema = services();
         every_name(&schema["properties"]["services"]["items"], all);
         let text = every_name(&schema, json!({ "version": 1, "services": [one] }));

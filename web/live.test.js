@@ -85,6 +85,17 @@ test("the last readings of each container are kept, and begin anew after it was 
   assert.deepEqual([...feed.trails], [["a", { cpu: [], memory: [] }]]);
 });
 
+test("virtual machines and containers keep their readings apart", () => {
+  const feed = new Feed();
+  const take = (sources) => feed.take({ topic: "metrics", type: "state", seq: 0, data: { notices: [], sources } }, 0);
+  take({ containers: { state: "ok", details: [{ name: "a", cpu: 1, memory: 2 }] }, vms: { state: "ok", details: [{ name: "a", cpu: 3, memory: 9, used: 4 }] } });
+  take({ vms: { state: "ok", details: [{ name: "a", cpu: 5, memory: 9, used: 6 }] } });
+  assert.deepEqual(feed.trails.get("a"), { cpu: [1], memory: [2] });
+  assert.deepEqual(feed.trails.get("vm:a"), { cpu: [3, 5], memory: [4, 6] });
+  take({ containers: { state: "ok", details: [] }, vms: { state: "absent", details: null } });
+  assert.deepEqual([...feed.trails.keys()], ["vm:a"]);
+});
+
 test("a reading is found by its time, unless there is none close to it", () => {
   const feed = new Feed();
   feed.take({ topic: "metrics", type: "readings", data: { at: [1000, 3000, 60_000], values: Object.fromEntries(Object.keys(feed.values).map((name) => [name, [1, 2, 3]])) } }, 0);

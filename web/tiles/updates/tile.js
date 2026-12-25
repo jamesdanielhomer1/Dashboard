@@ -18,7 +18,7 @@ export default {
         { name: "Package", class: "name", of: (one) => h("button", { class: "link", onclick: () => page.openUpdates(one.name) }, one.name) },
         { name: "What it is", class: "third muted about-cell", of: (one) => one.title },
         { name: "New version", of: (one) => one.new },
-        { name: "", class: "number", of: tagOf },
+        { name: "", class: "does", of: tagOf },
       ],
     });
     return {

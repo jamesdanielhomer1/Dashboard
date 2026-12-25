@@ -4,7 +4,8 @@ import { h, icon, openDialog, toast } from "./dom.js";
 import { addressOf, launcherOf, levelOf, listOf, troubleOf } from "./things.js";
 
 const MOST = 40;
-const PICTURES = { container: "box", service: "gear", pool: "disk", drive: "disk" };
+const PICTURES = { container: "box", service: "gear", vm: "vm", pool: "disk", drive: "disk" };
+const WORDS = { vm: "virtual machine" };
 
 /** How well a name fits: 0 is the name itself, and Infinity is not at all. */
 export function rank(typed, name, about = "") {
@@ -43,10 +44,11 @@ export function results(typed, entries) {
  */
 export function entriesOf(feed, show, commands, here = location.hostname, act = null) {
   const off = (state) => ["stopped", "failed", "missing", "finished", "paused"].includes(state);
-  const canStart = (kind, state) => ["stopped", "failed"].includes(state) || (state === "finished" && kind === "container");
+  const canStart = (kind, state) => ["stopped", "failed", "shut off", "crashed"].includes(state) || (state === "finished" && kind === "container");
   const doings = (kind, { name, state }) => {
-    if (!act || !["container", "service"].includes(kind)) return [];
-    const one = (verb, op, picture) => ({ name: `${verb} ${name}`, about: kind, icon: picture, run: () => act(`${kind}:${name}`, `${kind}.${op}`) });
+    if (!act || !["container", "service", "vm"].includes(kind)) return [];
+    const one = (verb, op, picture) => ({ name: `${verb} ${name}`, about: WORDS[kind] ?? kind, icon: picture, run: () => act(`${kind}:${name}`, `${kind}.${op}`) });
+    if (kind === "vm" && state === "running") return [one("Shut down", "shutdown", "power"), one("Reboot", "reboot", "restart"), one("Force stop", "kill", "close")];
     if (canStart(kind, state)) return [one("Start", "start", "play")];
     return state === "running" ? [one("Restart", "restart", "restart"), one("Stop", "stop", "stop")] : [];
   };
@@ -64,10 +66,10 @@ export function entriesOf(feed, show, commands, here = location.hostname, act = 
       address,
     }));
   });
-  const things = ["container", "service", "pool", "drive"].flatMap((kind) =>
+  const things = ["container", "service", "vm", "pool", "drive"].flatMap((kind) =>
     listOf(feed, kind).flatMap((thing) => {
       const old = troubleOf(feed, kind);
-      const shown = { icon: PICTURES[kind], name: thing.name, about: `${kind}, ${old ? "was " : ""}${thing.state}`, level: old ? "off" : levelOf(thing.state), run: () => show(`${kind}:${thing.name}`) };
+      const shown = { icon: PICTURES[kind], name: thing.name, about: `${WORDS[kind] ?? kind}, ${old ? "was " : ""}${thing.state}`, level: old ? "off" : levelOf(thing.state), run: () => show(`${kind}:${thing.name}`) };
       return [shown, ...(old ? [] : doings(kind, thing))];
     }),
   );

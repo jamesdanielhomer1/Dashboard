@@ -26,7 +26,7 @@ pub async fn actions(app: &App, caller: &Caller, line: &Line) -> Answer {
     let of = line.words.join(":");
     let Some((kind, name)) = parse_thing(&of) else {
         return Err(wrong("There is no such thing.").hint(
-            "Use actions server, or actions and container, service, timer, pool or drive with a NAME.",
+            "Use actions server, or actions and container, service, vm, timer, pool or drive with a NAME.",
         ));
     };
     let offers = offers(app, caller.asker.uid, kind, name).await?;
@@ -87,7 +87,7 @@ pub async fn act(app: &Arc<App>, caller: &Caller, line: &Line) -> Answer {
         op: op.name,
         target: wanted.target.clone(),
         why: why.into(),
-        warning: op.warning(&wanted.target),
+        warning: actions::warning(app, op, &wanted.target),
         at: now(),
         state: Stage::Waiting,
         result: None,

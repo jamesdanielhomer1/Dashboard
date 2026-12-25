@@ -38,6 +38,9 @@ export function join([number, unit]) {
   return ["%", "°C", "°F", ""].includes(unit) ? number + unit : `${number} ${unit}`;
 }
 
+/** "2.69 of 15.7 GiB", or "900 MiB of 15.7 GiB". */
+export const outOf = (part, all) => `${part[1] === all[1] ? part[0] : join(part)} of ${join(all)}`;
+
 /** "ok", "warning" or "critical". A tile can have limits of its own. */
 export function level(name, value, { warning, critical } = METRICS[name]) {
   if (value === null || value === undefined) return "ok";

@@ -8,10 +8,10 @@ use crate::{
 };
 
 #[derive(Clone)]
-struct Last {
-    began: u64,
-    at: u64,
-    ended: Result<Ran, String>,
+pub struct Last {
+    pub began: u64,
+    pub at: u64,
+    pub ended: Result<Ran, String>,
 }
 
 /// Held while the script runs.
@@ -22,14 +22,47 @@ type Place = Arc<tokio::sync::Mutex<Option<Last>>>;
 pub struct Scripts(Mutex<HashMap<(u32, String), Place>>);
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Wanted {
     /// Nothing for the usual one.
     #[serde(default)]
     script: Option<String>,
+    /// A web address to ask in place of a script. It needs the same approval, because the
+    /// request comes from this server.
+    #[serde(default)]
+    url: Option<String>,
     /// An answer that is younger than this many seconds will do.
     #[serde(default)]
     every: u64,
+}
+
+impl Wanted {
+    fn text(&self) -> Result<String, ApiError> {
+        match (&self.url, &self.script) {
+            (Some(url), _) if is_url(url) => Ok(asking(url)),
+            (Some(_), _) => {
+                let words = "This is not a web address that can be asked.";
+                Err(ApiError::new(StatusCode::BAD_REQUEST, words).field("url"))
+            }
+            (None, Some(script)) => Ok(script.clone()),
+            (None, None) => Ok(USUAL.to_string()),
+        }
+    }
+}
+
+/// Nothing in it may end the quotes in the script below.
+pub fn is_url(url: &str) -> bool {
+    let rest = ["http://", "https://"]
+        .iter()
+        .find_map(|start| url.strip_prefix(start));
+    let good = |c: char| c.is_ascii_graphic() && !matches!(c, '\'' | '"' | '\\' | '`');
+    rest.is_some_and(|rest| !rest.is_empty()) && url.len() <= 300 && url.chars().all(good)
+}
+
+fn asking(url: &str) -> String {
+    let most = defaults::MAX_LIVE_UPDATE;
+    format!(
+        "#!/bin/sh\n# Asks a web address\nexec curl -q --silent --show-error --fail --globoff --proto =http,https --max-time 20 --max-filesize {most} -- '{url}'\n"
+    )
 }
 
 fn allowed(app: &App) -> Result<(), ApiError> {
@@ -61,18 +94,33 @@ pub async fn run(
     Json(wanted): Json<Wanted>,
 ) -> Result<Json<Value>, ApiError> {
     let (_, session) = app.session(&headers, false)?;
-    allowed(&app)?;
-    let script = match wanted.script {
-        None => USUAL.to_string(),
-        Some(script) => {
-            check(&script)?;
-            let approved = app.store.approved(&session.user, &script).await;
-            if script != USUAL && !approved.map_err(no_store)? {
-                return Ok(Json(json!({ "ok": true, "held": true })));
-            }
-            script
-        }
+    let Some(one) = answer(&app, &session, &wanted).await? else {
+        return Ok(Json(json!({ "ok": true, "held": true })));
     };
+    let mut answer = json!({ "ok": true, "at": one.at });
+    match one.ended {
+        Ok(ran) => answer["ran"] = json!(ran),
+        Err(error) => answer["problem"] = error.into(),
+    }
+    Ok(Json(answer))
+}
+
+/// The last run of a script, which is a new one if the last is too old. Nothing if the person
+/// did not approve it.
+pub async fn answer(
+    app: &App,
+    session: &Session,
+    wanted: &Wanted,
+) -> Result<Option<Last>, ApiError> {
+    allowed(app)?;
+    let script = wanted.text()?;
+    check(&script)?;
+    if script != USUAL {
+        let approved = app.store.approved(&session.user, &script).await;
+        if !approved.map_err(no_store)? {
+            return Ok(None);
+        }
+    }
     let place = {
         let mut all = app.scripts.0.lock().unwrap();
         // One that nobody looks at any more is forgotten.
@@ -113,12 +161,7 @@ pub async fn run(
             last.insert(one).clone()
         }
     };
-    let mut answer = json!({ "ok": true, "at": one.at });
-    match one.ended {
-        Ok(ran) => answer["ran"] = json!(ran),
-        Err(error) => answer["problem"] = error.into(),
-    }
-    Ok(Json(answer))
+    Ok(Some(one))
 }
 
 /// The person read a script and lets it run from now on.
@@ -130,13 +173,14 @@ pub async fn approve(
 ) -> Result<Json<Value>, ApiError> {
     let (_, session) = app.session(&headers, true)?;
     allowed(&app)?;
-    let script = wanted.script.unwrap_or_default();
+    let script = wanted.text()?;
     check(&script)?;
     let from = address_of(connection).to_string();
     let first = script
         .lines()
         .find(|line| !line.starts_with('#'))
         .unwrap_or_default();
+    let first = wanted.url.as_deref().unwrap_or(first);
     let about: String = first.chars().take(80).collect();
     let line = app
         .store

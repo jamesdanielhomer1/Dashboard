@@ -97,7 +97,7 @@ export function showDashboards(root, server, ended) {
       server.terminal && { name: "Terminal", icon: "terminal", key: "T", run: () => openTerminal() },
       { name: "Style", icon: "brush", disabled: Boolean(unreachable), run: themes },
       { name: "Dashboard as YAML", icon: "code", disabled: Boolean(unreachable) || !here, run: showYaml },
-      { name: "Plugins", icon: "plug", key: "P", run: showPlugins },
+      { name: "Plugins", icon: "plug", key: "P", run: () => showPlugins() },
       { name: "Commands", icon: "bolt", key: "C", run: () => openCommands(feed.desk) },
     ].filter(Boolean),
   });
@@ -129,7 +129,7 @@ export function showDashboards(root, server, ended) {
     openTerminal,
     /** Selects a thing where the dashboards show it, or opens it in a window. */
     async show(of) {
-      const place = { container: "containers", service: "services", pool: "storage", drive: "storage" }[split(of)[0]];
+      const place = { container: "containers", service: "services", vm: "admin", pool: "storage", drive: "storage" }[split(of)[0]];
       if (!list.dashboards.some(({ id }) => id === place)) return openThing(of);
       await leaveFor(place);
       page.pick(of);
@@ -283,8 +283,9 @@ export function showDashboards(root, server, ended) {
       { name: "New dashboard", icon: "grid", run: create },
       { name: "Add one from a file", icon: "file", run: upload },
       { name: "Put back what came with the program", icon: "undo", about: "Only the dashboards that are missing", run: putBack },
+      { name: "Add a plugin", icon: "plug", run: () => showPlugins(true) },
       null,
-      { name: "Plugins", icon: "plug", key: "P", run: showPlugins },
+      { name: "Manage plugins", icon: "gear", key: "P", run: () => showPlugins() },
     ], { name: "Add" });
   }
 
@@ -535,11 +536,11 @@ export function showDashboards(root, server, ended) {
     openThemes(list, server.user, (answer) => (answer ? take(answer) : refresh()));
   }
 
-  const showPlugins = () =>
+  const showPlugins = (adding = false) =>
     openPlugins(page, refresh, async (type) => {
       await goEdit();
       editor?.add(type).catch(fail);
-    });
+    }, adding);
 
   async function showYaml() {
     await goEdit();
@@ -599,7 +600,8 @@ export function showDashboards(root, server, ended) {
       { name: "My action log", about: "account", icon: "list", run: openMyLog },
       { name: "Log of everything", about: "log", icon: "log", run: () => openThing("all") },
       { name: "Log of the kernel", about: "log", icon: "log", run: () => openThing("kernel") },
-      { name: "Plugins", key: "P", icon: "plug", run: showPlugins },
+      { name: "Plugins", key: "P", icon: "plug", run: () => showPlugins() },
+      { name: "Add a plugin", about: "system", icon: "plug", run: () => showPlugins(true) },
       { name: "Commands", key: "C", icon: "bolt", run: () => openCommands(feed.desk) },
       { name: "Hotkeys", key: "?", icon: "keys", run: showKeys },
       ...view.names.map(([one, name]) => ({ name: `View: ${name}`, about: "view", key: one === "wall" && "W", icon: "screen", run: () => leaveEditing().then((fine) => fine && view.choose(one)) })),
@@ -621,7 +623,7 @@ export function showDashboards(root, server, ended) {
     if (name) page.pick(of);
     const tiles = [
       ...(name && !log ? [startTile({ type: "detail", of }, page)] : []),
-      ...(kind === "pool" || kind === "drive" ? [] : [startTile({ type: "logs", source: of }, page)]),
+      ...(["vm", "pool", "drive"].includes(kind) ? [] : [startTile({ type: "logs", source: of }, page)]),
     ];
     showTiles(name && !log ? KIND_NAMES[kind] : titleOf({ type: "logs", source: of }), tiles);
   }
@@ -671,10 +673,15 @@ export function showDashboards(root, server, ended) {
     }
   }
 
-  /** A terminal in a window. Closing the window keeps the shell for the next time. */
-  function openTerminal(container = "") {
-    const tile = startTile({ type: "terminal", start: true, ...(container ? { container } : {}) }, page);
-    const { dialog } = openDialog(container ? `Terminal in ${container}` : "Terminal", () => h("div", { class: "thing terminal-window" }, tile.el), { wide: true });
+  /**
+   * A terminal in a window: on the server, or in a "container:films" or "vm:win11". Closing the
+   * window keeps the shell for the next time.
+   */
+  function openTerminal(of = "") {
+    const [kind, name] = split(of);
+    const settings = { type: "terminal", start: true, ...(name ? { [kind]: name } : {}) };
+    const tile = startTile(settings, page);
+    const { dialog } = openDialog(titleOf(settings), () => h("div", { class: "thing terminal-window" }, tile.el), { wide: true });
     // Escape belongs to the shell while someone types there.
     dialog.addEventListener("cancel", (event) => document.activeElement?.matches(".keys-in") && event.preventDefault());
     dialog.addEventListener("close", () => tile.stop());

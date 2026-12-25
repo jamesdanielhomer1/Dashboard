@@ -25,10 +25,11 @@ pub async fn connect(
         );
     }
     if !wanted.is_good() {
-        return Err(
-            ApiError::new(StatusCode::BAD_REQUEST, "There is no such container.")
-                .field("container"),
-        );
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "There is no such container or virtual machine.",
+        )
+        .field("container"));
     }
     let upgrade = upgrade.map_err(|_| {
         ApiError::new(
@@ -45,7 +46,8 @@ pub async fn connect(
         .hint("Close one, then try again.")
     })?;
     let from = address_of(connection).to_string();
-    let target = wanted.container.clone().unwrap_or_default();
+    let target = wanted.container.as_ref().or(wanted.vm.as_ref());
+    let target = target.cloned().unwrap_or_default();
     let line = app
         .store
         .log_start(&session.user, "person", &from, "open a terminal", &target)

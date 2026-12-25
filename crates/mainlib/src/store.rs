@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS alert_events (
   user TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, level TEXT NOT NULL,
   PRIMARY KEY (user, at, text)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS live (
+  user TEXT NOT NULL, address TEXT NOT NULL, version INTEGER NOT NULL, tile TEXT NOT NULL,
+  PRIMARY KEY (user, address)
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS log_at ON log (at);
 UPDATE log SET result = 'stopped before it finished' WHERE result = 'started';
 ";
@@ -433,6 +437,46 @@ impl Store {
         self.run(|db| {
             db.prepare("SELECT user, now FROM alerts")?
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .await
+    }
+
+    /// Keeps what a live tile has. An older version never takes the place of a newer one.
+    pub async fn save_live(
+        &self,
+        user: &str,
+        address: &str,
+        tile: String,
+        version: u64,
+    ) -> Result<(), String> {
+        let (user, address) = (user.to_string(), address.to_string());
+        self.run(move |db| {
+            db.prepare_cached(
+                "INSERT INTO live (user, address, version, tile) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (user, address) DO UPDATE SET version = ?3, tile = ?4
+                 WHERE version < ?3",
+            )?
+            .execute(params![user, address, version as i64, tile])
+            .map(|_| ())
+        })
+        .await
+    }
+
+    pub async fn forget_live(&self, user: &str, address: &str) -> Result<(), String> {
+        let (user, address) = (user.to_string(), address.to_string());
+        self.run(move |db| {
+            let gone = "DELETE FROM live WHERE user = ?1 AND address = ?2";
+            db.execute(gone, params![user, address]).map(|_| ())
+        })
+        .await
+    }
+
+    /// The live tiles of everyone: person, address and tile.
+    pub async fn lives(&self) -> Result<Vec<(String, String, String)>, String> {
+        self.run(|db| {
+            db.prepare("SELECT user, address, tile FROM live")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                 .collect()
         })
         .await

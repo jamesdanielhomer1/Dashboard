@@ -44,6 +44,9 @@ pub(crate) struct Entry {
     container: Option<String>,
     #[serde(default)]
     service: Option<String>,
+    /// A virtual machine. A port alone then means one of the machine.
+    #[serde(default)]
+    vm: Option<String>,
     #[serde(default)]
     web: Option<Web>,
     /// Leaves a container out that would be found by itself.
@@ -139,12 +142,14 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Entry>, String> {
         if !names.insert(name) {
             return Err(format!("{name}: there are two with this name"));
         }
-        if entry.container.is_some() && entry.service.is_some() {
-            return Err(format!("{name}: give container or service, not both"));
+        let runs_in = [&entry.container, &entry.service, &entry.vm];
+        let runs_in = runs_in.iter().filter(|one| one.is_some()).count();
+        if runs_in > 1 {
+            return Err(format!("{name}: give container, service or vm, not both"));
         }
-        if entry.container.is_none() && entry.service.is_none() && entry.web.is_none() {
+        if runs_in == 0 && entry.web.is_none() {
             return Err(format!(
-                "{name}: say which container, service or web address it is"
+                "{name}: say which container, service, vm or web address it is"
             ));
         }
         if entry
@@ -203,7 +208,7 @@ struct Item {
     name: String,
     about: Option<String>,
     icon: Option<String>,
-    /// `container` or `service` and its name, which is how logs and details find it.
+    /// `container`, `service` or `vm` and its name, which is how logs and details find it.
     kind: Option<&'static str>,
     of: Option<String>,
     state: String,
@@ -276,11 +281,13 @@ impl Launcher {
         let containers = self.seen.containers.lock().unwrap().clone();
         let services = self.seen.services.lock().unwrap().clone();
         let containers = containers.as_ref().and_then(Value::as_array);
+        let vms = self.seen.vms.lock().unwrap().clone();
         let trouble = self.seen.trouble.lock().unwrap().clone();
         let find = |name: &str| containers?.iter().find(|one| one["name"] == name);
         let mut items = Vec::new();
         for entry in self.entries.iter().filter(|entry| !entry.hidden) {
             let mut item = Item::default();
+            let mut machine = None;
             if let Some(name) = &entry.container {
                 item = find(name).map(from_container).unwrap_or(Item {
                     state: "missing".into(),
@@ -305,11 +312,32 @@ impl Launcher {
                     .map(|s| s.about.clone())
                     .filter(|about| !about.is_empty());
                 (item.kind, item.of) = (Some("service"), Some(name.into()));
+            } else if let Some(name) = &entry.vm {
+                let list = vms.as_ref().and_then(Value::as_array);
+                let found = list.and_then(|list| list.iter().find(|one| one["name"] == **name));
+                item = match found {
+                    Some(one) => from_vm(one),
+                    None if vms.is_none() => Item::default(),
+                    None => Item {
+                        state: "missing".into(),
+                        why: Some(format!("there is no virtual machine called {name}")),
+                        ..Item::default()
+                    },
+                };
+                (item.kind, item.of) = (Some("vm"), Some(name.clone()));
+                machine = found.and_then(|one| one["address"].as_str()).map(as_host);
             }
             item.name = entry.name.clone();
             item.about = entry.about.clone().or(item.about);
             item.icon = entry.icon.clone();
             item.given = entry.web.as_ref().and_then(Web::address).or(item.given);
+            // A port alone is one of the machine. Without its address nobody can open that.
+            if entry.vm.is_some() && item.given.as_ref().is_some_and(|web| web.host.is_none()) {
+                item.given = item.given.filter(|_| machine.is_some());
+                item.given
+                    .iter_mut()
+                    .for_each(|web| web.host = machine.clone());
+            }
             items.push(item);
         }
         let listed: Vec<_> = self
@@ -323,9 +351,11 @@ impl Launcher {
                 items.push(item);
             }
         }
-        // The list of containers is an old one then, so nobody knows how they are.
-        if let Some(trouble) = trouble {
-            for item in items.iter_mut().filter(|i| i.kind == Some("container")) {
+        // The list is an old one then, so nobody knows how they are.
+        let vms_trouble = self.seen.vms_trouble.lock().unwrap().clone();
+        for (kind, trouble) in [("container", trouble), ("vm", vms_trouble)] {
+            let Some(trouble) = trouble else { continue };
+            for item in items.iter_mut().filter(|i| i.kind == Some(kind)) {
                 (item.state, item.why, item.since) =
                     ("unknown".into(), Some(trouble.clone()), None);
             }
@@ -511,6 +541,31 @@ fn look(address: &Address, secure: Option<bool>) -> Result<Page, String> {
     })
 }
 
+/// An address as it stands in the address of a page.
+fn as_host(address: &str) -> String {
+    if address.contains(':') {
+        format!("[{address}]")
+    } else {
+        address.into()
+    }
+}
+
+/// A virtual machine from `watch/vms.rs`, with the words that everything else here has.
+fn from_vm(one: &Value) -> Item {
+    let state = match one["state"].as_str().unwrap_or_default() {
+        "shut off" => "stopped",
+        "crashed" => "failed",
+        "shutting down" => "stopping",
+        "asleep" => "paused",
+        other => other,
+    };
+    Item {
+        state: state.into(),
+        since: one["since"].as_u64(),
+        ..Item::default()
+    }
+}
+
 /// A container from `watch/docker.rs`.
 fn from_container(one: &Value) -> Item {
     let text = |name: &str| one[name].as_str().map(str::to_string);
@@ -522,13 +577,7 @@ fn from_container(one: &Value) -> Item {
             let address = port["address"].as_str().unwrap_or_default();
             let local = matches!(address, "127.0.0.1" | "::1" | "localhost");
             let host = Some(address).filter(|a| !local && !a.is_empty());
-            let host = host.map(|a| {
-                if a.contains(':') {
-                    format!("[{a}]")
-                } else {
-                    a.into()
-                }
-            });
+            let host = host.map(as_host);
             let place = Address {
                 host,
                 port: port["outside"].as_u64()?.try_into().ok()?,
@@ -653,6 +702,7 @@ mod tests {
                 "two with this name",
             ),
             ("- {name: A, container: a, service: b}", "not both"),
+            ("- {name: A, vm: a, service: b}", "not both"),
             ("- {name: A, web: everywhere}", "web must be"),
             ("- {name: '', web: 1}", "1 to 60"),
             ("- {name: A, webb: 1}", "ine 3"),
@@ -883,6 +933,66 @@ mod tests {
         let item = setup.read()["list"][0].clone();
         assert_eq!(item["state"], "missing");
         assert_eq!(item["why"], "there is no service called web");
+    }
+
+    #[test]
+    fn a_service_can_be_in_a_virtual_machine() {
+        let page = answering(HTML);
+        let file = format!(
+            "version: 1\nservices:\n  - {{name: Home, vm: ha, web: {page}/x}}\n  \
+             - {{name: Site, vm: ha, web: 'http://127.0.0.1:{page}'}}\n"
+        );
+        let mut setup = Setup::new(Value::Null, &file);
+        assert_eq!(setup.read()["list"][0]["state"], "starting");
+        let mut with = |state: &str, address: Value| {
+            let vm = json!([{ "name": "ha", "state": state, "since": 5, "address": address }]);
+            *setup.1.vms.lock().unwrap() = Some(vm);
+            setup.read()["list"].clone()
+        };
+        let list = with("running", "127.0.0.1".into());
+        assert_eq!(
+            (
+                &list[0]["kind"],
+                &list[0]["of"],
+                &list[0]["state"],
+                &list[0]["since"]
+            ),
+            (&"vm".into(), &"ha".into(), &"running".into(), &5.into())
+        );
+        let place = &list[0]["pages"][0];
+        assert_eq!(
+            (&place["host"], &place["port"], &place["path"]),
+            (&"127.0.0.1".into(), &page.into(), &"/x".into())
+        );
+        // Without the address of the machine, only a whole address still opens.
+        let list = with("running", Value::Null);
+        assert_eq!(list[0]["pages"], json!([]));
+        assert_eq!(list[1]["pages"][0]["host"], "127.0.0.1");
+        for (state, words) in [
+            ("shut off", "stopped"),
+            ("crashed", "failed"),
+            ("asleep", "paused"),
+            ("shutting down", "stopping"),
+        ] {
+            assert_eq!(with(state, Value::Null)[0]["state"], words);
+        }
+        *setup.1.vms_trouble.lock().unwrap() = Some("libvirt is stopped".into());
+        let lost = setup.read()["list"][0].clone();
+        assert_eq!(
+            (&lost["state"], &lost["why"]),
+            (&"unknown".into(), &"libvirt is stopped".into())
+        );
+        *setup.1.vms_trouble.lock().unwrap() = None;
+        *setup.1.vms.lock().unwrap() = Some(json!([]));
+        let gone = setup.read()["list"][0].clone();
+        assert_eq!(
+            (&gone["state"], &gone["why"]),
+            (
+                &"missing".into(),
+                &"there is no virtual machine called ha".into()
+            )
+        );
+        assert_eq!(as_host("fd00::2"), "[fd00::2]");
     }
 
     #[test]

@@ -41,6 +41,13 @@ up, containers and services that end with an error, trouble with pools and drive
 has their own switches and limits, and says for themselves what they have seen. Charts mark what happened.
 Alerts are only shown on the page, nothing sends them on.
 
+**The look of the mock-up, fifth part.** Live tiles, which anything with a web request can fill: text, numbers,
+progress, lists, tables, charts, logs, custom HTML, and an agent at work with its questions. Each has its own
+token. A tile can also ask a web address or run a script of its person, while someone looks at it.
+
+**The look of the mock-up, sixth part.** Virtual machines of libvirt: state, processor, memory, address, and
+their text console. They start, shut down, reboot and stop by force. A service in `services.yaml` can be in one.
+
 **Plugins.** A plugin adds a tab and tiles from its own page and program, and nothing in the
 dashboard depends on one. `sudo mainlib plugin add` puts one on the server. `PLUGINS.md` explains it.
 
@@ -62,7 +69,7 @@ it and adds the others with "Put back what came with the program" in the menu be
 
 ## Next
 
-The rest of the mock-up: Live Tiles, virtual machines and adding plugins on the page.
+A comparison with the mock-up, page by page, and a list of what stays different.
 
 ## How it was checked
 
@@ -121,6 +128,9 @@ The rest of the mock-up: Live Tiles, virtual machines and adding plugins on the 
 - An agent with one of Claude's models. That needs a key.
 - Temperature of the processor against `sensors`. Virtual servers have none.
 - Pools and drives on real hardware. The disks above were virtual.
+- Virtual machines with a whole system in them. The three that were tried only had their firmware running.
+- The address of a virtual machine that is on the network of the house, and not behind the server. It is only
+  known after the server spoke with it.
 - A program inside a container that ignores Ctrl+C and Ctrl+D, such as an editor, keeps running there when
   its terminal is closed. Docker offers no way to end it without asking for the rights again.
 - A real server. Everything ran in containers and one virtual server.
@@ -146,7 +156,8 @@ The rest of the mock-up: Live Tiles, virtual machines and adding plugins on the 
 - **A terminal tile starts its shell when you click it.** There is room for 20, and each one is logged.
 - **A dashboard cannot have a button for people, settings or plugins**, because someone else can have written
   the file and given the button another name.
-- **A plugin is added in a terminal with sudo**, not on the page, because it installs a program.
+- **A plugin is added from a folder on this server, by a person with sudo**, in a terminal or on the page. The
+  page shows what it asks for first, and what was read is what is added. It is never fetched from a web address.
 - **One agents program for each person**, running as them. It starts Claude's own program once
   for each message, which is how Anthropic documents using it from other languages.
 - **The API key goes to Claude's program through a file**, not its environment, where every

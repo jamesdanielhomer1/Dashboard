@@ -4,9 +4,10 @@ use super::*;
 use crate::{hub::Health, logs::Log, sources};
 
 /// Sources whose details are a list of things, by the word that asks for them.
-const LISTS: [(&str, &str, &str); 11] = [
+const LISTS: [(&str, &str, &str); 12] = [
     ("container", "containers", ""),
     ("service", "services", "services"),
+    ("vm", "vms", ""),
     ("timer", "services", "timers"),
     ("pool", "pools", ""),
     ("drive", "drives", ""),
@@ -269,6 +270,18 @@ pub async fn alert_rule(app: &App, caller: &Caller, line: &Line) -> Answer {
     let rule = alerts::set_rule(app, &caller.asker.user, line.word(0), on, above).await?;
     tell(app, caller, &format!("changed a rule for alerts. {rule}"));
     Ok(json!({ "rule": rule }))
+}
+
+pub async fn push(app: &App, caller: &Caller, line: &Line) -> Answer {
+    let replace = match line.setting("replace") {
+        None | Some("no") => false,
+        Some("yes") => true,
+        Some(_) => return Err(wrong("replace is yes or no.").field("replace")),
+    };
+    let (address, style) = (line.word(0), line.setting("style"));
+    let body = line.body.as_bytes();
+    live::push(app, &caller.asker.user, address, style, body, replace).await?;
+    Ok(json!({ "tile": address }))
 }
 
 pub fn notify(app: &App, caller: &Caller, line: &Line) -> Answer {

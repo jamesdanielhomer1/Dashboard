@@ -118,6 +118,20 @@ impl Plugins {
         self.all.read().unwrap().contains_key(id)
     }
 
+    /// What to allow a plugin that is added or updated, until a person says otherwise: all it
+    /// asks for, except what was refused before.
+    pub fn suggested(&self, new: &Manifest) -> Vec<Permission> {
+        let all = self.all.read().unwrap();
+        let old = all.get(&new.id).and_then(|plugin| plugin.good.as_deref());
+        let refused = |permission: &Permission| {
+            old.is_some_and(|(manifest, settings)| {
+                manifest.permissions.contains(permission) && !settings.allowed.contains(permission)
+            })
+        };
+        let asked = new.permissions.iter().copied();
+        asked.filter(|one| !refused(one)).collect()
+    }
+
     /// Reads what changed.
     pub fn refresh(&self) {
         let ids = self.places.ids();
@@ -262,6 +276,29 @@ pub mod tests {
         fs::remove_file(places.settings_of("notes")).unwrap();
         plugins.refresh();
         assert_eq!(plugins.list_for("alex"), json!([]));
+    }
+
+    #[test]
+    fn an_update_does_not_suggest_what_was_refused() {
+        let places = places(&temp_dir());
+        put(&places);
+        let more = |list: &str| {
+            let text = GOOD.replace("permissions: [tiles]", &format!("permissions: [{list}]"));
+            Manifest::parse(&text).unwrap()
+        };
+        let both = [Permission::Tiles, Permission::Notify];
+        let plugins = Plugins::load(places.clone());
+        assert_eq!(plugins.suggested(&more("tiles, notify")), both);
+        let less = SETTINGS.replace("[tiles]", "[]");
+        fs::write(places.settings_of("notes"), less).unwrap();
+        plugins.refresh();
+        assert_eq!(
+            plugins.suggested(&more("tiles, notify")),
+            [Permission::Notify]
+        );
+        fs::remove_file(places.settings_of("notes")).unwrap();
+        plugins.refresh();
+        assert_eq!(plugins.suggested(&more("tiles, notify")), both);
     }
 
     #[test]

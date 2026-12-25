@@ -17,6 +17,7 @@ mod doing;
 use super::*;
 use crate::{plugins::live::tests::places, testing::temp_dir};
 
+mod live_tiles;
 mod plugins;
 mod updates;
 

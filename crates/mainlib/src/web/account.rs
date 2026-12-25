@@ -31,7 +31,7 @@ pub async fn account(
     let sudo = manages(&app, &session.user, rights.as_ref()).await;
     let mut answer = json!({
         "ok": true,
-        "rights": rights.map(|r| json!({ "root": r.root, "sudo": sudo, "docker": r.root || r.docker })),
+        "rights": rights.map(|r| json!({ "root": r.root, "sudo": sudo, "docker": r.root || r.docker, "vms": r.root || r.vms })),
         "settings": null,
     });
     // Who else is on this server is nobody's business who cannot change it.

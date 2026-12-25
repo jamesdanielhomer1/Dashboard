@@ -2,18 +2,18 @@
 
 import { actionButton, offersFor } from "../../doing.js";
 import { h, setText } from "../../dom.js";
-import { duration, join, memory, metric, moment } from "../../format.js";
+import { duration, join, memory, metric, moment, outOf } from "../../format.js";
 import { levelOf, listOf } from "../../things.js";
 import { summary, updatesOf } from "../../updates.js";
 
 const BUTTONS = [["server.reboot", "Restart", "restart"], ["server.shutdown", "Shut down", "power"]];
 const MOST = 3;
 
-/** Containers and services that failed, need help or are off without having finished. */
+/** Services, virtual machines and containers that failed, need help or are off without having finished. */
 export function needsLook(feed) {
   const some = (kind, wanted) => listOf(feed, kind).filter(wanted).map(({ name, state }) => ({ of: `${kind}:${name}`, name, state }));
   const bad = ({ state }) => ["critical", "warning"].includes(levelOf(state));
-  return [...some("service", bad), ...some("container", (one) => bad(one) || one.state === "stopped")];
+  return [...some("service", bad), ...some("vm", bad), ...some("container", (one) => bad(one) || one.state === "stopped")];
 }
 
 export default {
@@ -35,7 +35,7 @@ export default {
         const total = feed.source("memp").details?.total;
         const used = feed.value("memp");
         if (!total || used === null) return "";
-        return `${memory((total * used) / 100).join(" ")} of ${memory(total).join(" ")} used`;
+        return `${outOf(memory((total * used) / 100), memory(total))} used`;
       },
       Address: () => location.hostname,
       Network: () => {

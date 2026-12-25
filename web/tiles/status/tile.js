@@ -1,13 +1,11 @@
-// One small box for each container or service. Setting: show.
+// One small box for each container, service or virtual machine. Setting: show.
 
 import { h } from "../../dom.js";
 import { emptyWords } from "../../table.js";
-import { levelOf, listOf } from "../../things.js";
-
-const KIND = { containers: "container", services: "service" };
+import { levelOf, listOf, SHOWN } from "../../things.js";
 
 export default {
-  title: ({ show = "containers" }) => (show === "services" ? "Status of services" : "Status"),
+  title: ({ show = "containers" }) => (show === "containers" ? "Status" : `Status of ${SHOWN[show].words}`),
   least: [200, 120],
   metrics: ({ show = "containers" }) => [show],
 
@@ -18,14 +16,14 @@ export default {
     let shown = "";
     return {
       update() {
-        const things = listOf(page.feed, KIND[show]).map(({ name, state }) => ({ name, state }));
+        const things = listOf(page.feed, SHOWN[show].kind).map(({ name, state }) => ({ name, state }));
         note.textContent = things.length ? "" : emptyWords(page.feed.source(show), "There is nothing to show.");
         const text = JSON.stringify([things, page.picked]);
         if (text === shown) return;
         shown = text;
         const focused = list.contains(document.activeElement) ? document.activeElement.dataset.of : null;
         const box = ({ name, state }) => {
-          const of = `${KIND[show]}:${name}`;
+          const of = `${SHOWN[show].kind}:${name}`;
           return h("li", {}, h("button", { class: "box state", "data-of": of, "data-level": levelOf(state), title: state, "aria-label": `${name}, ${state}`, "aria-pressed": String(page.picked === of), onclick: () => page.pick(of) }, h("span", {}, name)));
         };
         list.replaceChildren(...things.map(box));

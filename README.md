@@ -79,9 +79,12 @@ fetched from the makers of the package when you open it, so the server needs the
 
 ## Doing things
 
-Select a container or service to get its buttons. They can do what you can do in a terminal, and no
+Select a container, service or virtual machine to get its buttons. They can do what you can do in a terminal, and no
 more: with a key on them they use sudo, which may ask for your password. What would interrupt
 something asks first. The tile Actions holds the buttons you use most.
+
+Virtual machines of libvirt start, shut down and reboot here too, and Console opens their text console. It
+stays empty if the system inside has none, as Windows does. Members of the group `libvirt` need no password.
 
 Pools can be scrubbed, and drives tested or sent to sleep. An update of a container's image is shown, but
 installing it is up to you. The dashboard asks the places the images come from twice a day;
@@ -89,6 +92,14 @@ installing it is up to you. The dashboard asks the places the images come from t
 
 The tile Custom script shows what a script of yours says. Lines such as `Load=0.4` become figures. It
 runs as you, and only after you approved it on the page. A file or an agent cannot do that for you.
+
+A Live tile shows what you send it: text, a number, progress, a table, a chart, or an agent at work with
+its questions. Click the address at its bottom for the token and an example. Then anything can fill it:
+
+```bash
+curl -X PATCH https://SERVER:8443/api/tiles/backup -H "Authorization: Bearer $TILE_TOKEN" \
+  -d '{"value": 41, "text": "Copying archive 5 of 12", "status": "running"}'
+```
 
 Press `T` for a terminal, or add one as a tile. It keeps running when you open another dashboard, and
 ends when you close the page or sign out. `terminal: false` in `/etc/mainlib/config.yaml` turns off
@@ -134,7 +145,7 @@ and an Anthropic API key or a model on your own network. Both are set on the pag
 - The part that faces the network has no root rights. It cannot read passwords or use Docker.
 - A small root helper checks passwords with the server's own login rules. Only the web service
   can reach it, and it accepts a short fixed list of requests.
-- A separate watcher looks at Docker, storage pools and drives as root. It can only read, and
+- A separate watcher looks at Docker, libvirt, storage pools and drives as root. It can only read, and
   cannot reach the network.
 - Your own files are read and written by a process that runs as you, not by the web service. It
   ends when you sign out. Buttons and terminals run as you too, in a second process.

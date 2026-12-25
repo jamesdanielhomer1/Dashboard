@@ -32,6 +32,10 @@ impl Source for Things {
                 { "name": "my tank", "state": "healthy", "can": ["scrub"] },
                 { "name": "busy", "state": "healthy", "can": ["pause", "cancel"] },
             ]),
+            "vms" => json!([
+                { "name": "Windows 11", "state": "running" },
+                { "name": "old", "state": "shut off" },
+            ]),
             "drives" => json!([{ "name": "sda", "state": "healthy", "can": ["short", "sleep"] }]),
             _ => {
                 json!({ "services": [one("web")], "timers": [{ "name": "tidy", "starts": "clean" }] })
@@ -64,11 +68,13 @@ impl Doing {
             Box::new(Things("processes")),
             Box::new(Things("pools")),
             Box::new(Things("drives")),
+            Box::new(Things("vms")),
         ]);
         while app.hub.states(now())["services"].details.is_null()
             || app.hub.states(now())["processes"].details.is_null()
             || app.hub.states(now())["pools"].details.is_null()
             || app.hub.states(now())["drives"].details.is_null()
+            || app.hub.states(now())["vms"].details.is_null()
             || app.hub.states(now())["containers"].details.is_null()
         {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -95,9 +101,23 @@ impl Doing {
                     return json!({ "answer": "rights", "root": false, "docker": uid == 7, "no_sudo": no_sudo, "sudo_is_sure": uid == 7 });
                 }
                 asked.lock().unwrap().push(request.clone());
+                if request["request"] == "plugin" {
+                    let mark = if ran.load(SeqCst) == 0 { "aa1" } else { "bb2" };
+                    let manifest = json!({ "id": "notes", "name": "Notes", "about": "Keeps notes",
+                        "version": "1", "api": 1, "permissions": ["tiles", "notify"] });
+                    return if request["folder"] == "/notes" {
+                        json!({ "answer": "plugin", "folder": "/notes", "manifest": manifest, "mark": mark })
+                    } else {
+                        json!({ "answer": "failed", "error": "no such file" })
+                    };
+                }
                 if request["request"] == "script" {
                     ran.fetch_add(1, SeqCst);
-                    return json!({ "answer": "ran", "code": 0, "text": "Up=3\n", "errors": "" });
+                    let text = match request["script"].as_str() {
+                        Some("too much") => "x".repeat(defaults::MAX_LIVE_UPDATE + 1),
+                        _ => "Up=3\n".into(),
+                    };
+                    return json!({ "answer": "ran", "code": 0, "text": text, "errors": "" });
                 }
                 if request["target"] == "locked" && request["password"] != "right" {
                     let answer = if request["password"].is_null() {
@@ -855,6 +875,10 @@ async fn every_command_does_something() {
         ("undo c7", "ok"),
         ("do container.stop films why=x", "request"),
         ("requests", "requests"),
+        ("push ci style=text\n{\"text\": \"Hello\"}", "tile"),
+        ("live", "tiles"),
+        ("live ci", "data"),
+        ("forget ci", "ok"),
     ] {
         let (status, answer) = doing.says(text).await;
         let undo = ["undo", "acknowledge"]
@@ -1006,7 +1030,7 @@ async fn the_settings_are_shown_and_changed_with_sudo_only() {
     let mine = account(&alex).await;
     assert_eq!(
         mine["rights"],
-        json!({ "root": false, "sudo": true, "docker": true })
+        json!({ "root": false, "sudo": true, "docker": true, "vms": false })
     );
     assert_eq!(mine["settings"]["terminal"], true);
     let people = mine["settings"]["people"].as_array().unwrap();
@@ -1075,6 +1099,94 @@ async fn pools_and_drives_do_what_fits_them_now() {
 }
 
 #[tokio::test]
+async fn virtual_machines_do_what_fits_them_now() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let alex = doing.site.cookie("alex").await;
+    let wanted = |id: &str, op: &str, target: &str| json!({ "id": id, "op": op, "target": target, "confirm": true });
+    let down = wanted("shut-down-one", "vm.shutdown", "Windows 11");
+    let (status, answer) = doing.post(&alex, "/api/actions", down).await;
+    let words = "Windows 11 was asked to shut down.";
+    assert_eq!((status, &answer["text"]), (200, &words.into()));
+    let start = wanted("start-the-old", "vm.start", "old");
+    let (_, answer) = doing.post(&alex, "/api/actions", start).await;
+    // The stand-in never changes, and what counts is how it is now.
+    assert_eq!(answer["text"], "old is shut off.");
+    for (id, op, target, expected) in [
+        ("start-running", "vm.start", "Windows 11", 409),
+        ("kill-what-is-off", "vm.kill", "old", 409),
+        ("start-no-machine", "vm.start", "gone", 404),
+        ("start-an-option", "vm.start", "--all", 400),
+    ] {
+        let (status, _) = doing
+            .post(&alex, "/api/actions", wanted(id, op, target))
+            .await;
+        assert_eq!(status, expected, "{op} {target}");
+    }
+    assert_eq!(doing.ran(), 2);
+    // People hear what stops with the server.
+    let path = "/api/actions?of=server";
+    let (_, offers) = doing.site.send(request("GET", path, &alex, "")).await;
+    let warning = offers["actions"][0]["warning"].as_str().unwrap();
+    assert!(
+        warning.ends_with(" Running now: 3 containers and 1 virtual machine."),
+        "{warning}"
+    );
+}
+
+#[tokio::test]
+async fn a_plugin_is_added_after_its_person_read_it() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let (alex, sam) = (
+        doing.site.cookie("alex").await,
+        doing.site.cookie("sam").await,
+    );
+    let add = |id: &str| json!({ "id": id, "op": "plugin.add", "target": "/notes" });
+    let (status, answer) = doing.post(&alex, "/api/actions", add("unread-one")).await;
+    assert_eq!(status, 422);
+    assert!(answer["hint"].as_str().unwrap().contains("nobody read"));
+
+    let folder = json!({ "folder": "/notes" });
+    let (_, seen) = doing.post(&alex, "/api/plugins/review", folder).await;
+    assert_eq!(
+        (&seen["plugin"]["name"], &seen["mark"], &seen["here"]),
+        (&"Notes".into(), &"aa1".into(), &false.into())
+    );
+    assert_eq!(seen["suggested"], json!(["tiles", "notify"]));
+    let other = json!({ "folder": "/other" });
+    let (status, answer) = doing.post(&alex, "/api/plugins/review", other).await;
+    assert_eq!((status, &answer["hint"]), (400, &"no such file".into()));
+
+    let agree = |mark: &str| json!({ "folder": "/notes", "mark": mark, "allowed": ["notify"] });
+    let path = "/api/plugins/agree";
+    for cookie in ["", "__Host-mainlib=guess"] {
+        assert_eq!(doing.post(cookie, path, agree("aa1")).await.0, 401);
+    }
+    assert_eq!(doing.post(&alex, path, agree("old")).await.0, 409);
+    assert_eq!(doing.post(&alex, path, agree("aa1")).await.0, 200);
+    // What one person agreed to is not for another.
+    let (status, _) = doing.post(&sam, "/api/actions", add("by-another")).await;
+    assert_eq!((status, doing.ran()), (422, 0));
+    let (status, answer) = doing.post(&alex, "/api/actions", add("the-real-one")).await;
+    assert_eq!(
+        (status, &answer["text"]),
+        (200, &"The plugin was added.".into())
+    );
+    let asked = doing.asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(asked["target"], "alex notify aa1 /notes");
+    // Only for a folder is there something to add.
+    let ops = async |of: &str| {
+        let path = format!("/api/actions?of={of}");
+        let (_, offers) = doing.site.send(request("GET", &path, &alex, "")).await;
+        let all = offers["actions"].as_array().unwrap().clone();
+        all.iter().filter(|one| one["op"] == "plugin.add").count()
+    };
+    assert_eq!(
+        (ops("plugin:notes").await, ops("plugin:/notes").await),
+        (0, 1)
+    );
+}
+
+#[tokio::test]
 async fn a_script_waits_until_its_person_read_it() {
     let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
     let alex = doing.site.cookie("alex").await;
@@ -1112,6 +1224,82 @@ async fn a_script_waits_until_its_person_read_it() {
     assert_eq!(usual["ran"]["code"], 0);
     let long = json!({ "script": "#".repeat(defaults::LONGEST_SCRIPT + 1) });
     assert_eq!(doing.post(&alex, "/api/scripts/approve", long).await.0, 400);
+}
+
+#[tokio::test]
+async fn a_live_tile_asks_for_itself_once_its_person_approved_it() {
+    let doing = Doing::new(json!({ "name": "scout", "user": "alex", "rights": "change" })).await;
+    let alex = doing.site.cookie("alex").await;
+    let run = |body: Value| doing.post(&alex, "/api/live/up/run", body);
+    let read = || doing.site.app.lives.read("alex", "up");
+    let script = json!({ "style": "text", "script": "echo Up=3", "every": 60 });
+    assert_eq!(run(script.clone()).await.1["held"], true);
+    assert!(read().is_err());
+    doing
+        .post(&alex, "/api/scripts/approve", script.clone())
+        .await;
+    assert_eq!(run(script.clone()).await.0, 200);
+    assert_eq!(read().unwrap()["data"], json!({ "text": "Up=3" }));
+    assert_eq!(doing.ran(), 1);
+    // The same answer is not put in twice, and what is no update is a problem.
+    live::push(
+        &doing.site.app,
+        "alex",
+        "up",
+        None,
+        br#"{"text":"x"}"#,
+        false,
+    )
+    .await
+    .unwrap();
+    run(script.clone()).await;
+    assert_eq!(read().unwrap()["data"]["text"], "x");
+    let mut table = script.clone();
+    table["style"] = "table".into();
+    let other = doing.post(&alex, "/api/live/rows/run", table).await;
+    assert_eq!(other.0, 200);
+    let rows = doing.site.app.lives.read("alex", "rows").unwrap();
+    assert!(rows["problem"].as_str().unwrap().contains("not a JSON"));
+    // With the right style the same answer fits.
+    let mut text = script.clone();
+    text["style"] = "text".into();
+    doing.post(&alex, "/api/live/rows/run", text).await;
+    let rows = doing.site.app.lives.read("alex", "rows").unwrap();
+    assert_eq!(
+        (&rows["kind"], &rows["data"]["text"], &rows["problem"]),
+        (&json!("text"), &json!("Up=3"), &Value::Null)
+    );
+
+    for bad in [
+        "ftp://x",
+        "http://",
+        "http://a b",
+        "http://a'b",
+        "https://a\\",
+        "x",
+    ] {
+        let (status, answer) = run(json!({ "style": "text", "url": bad })).await;
+        assert_eq!((status, &answer["field"]), (400, &json!("url")), "{bad}");
+    }
+    let url = json!({ "style": "text", "url": "https://localhost:9000/status.json?a=1" });
+    assert_eq!(run(url.clone()).await.1["held"], true);
+    doing.post(&alex, "/api/scripts/approve", url.clone()).await;
+    assert!(
+        doing
+            .log()
+            .await
+            .contains("https://localhost:9000/status.json")
+    );
+    assert_eq!(run(url).await.1["held"], Value::Null);
+    assert_eq!(doing.ran(), 2);
+
+    let long = json!({ "style": "text", "script": "too much" });
+    doing
+        .post(&alex, "/api/scripts/approve", long.clone())
+        .await;
+    doing.post(&alex, "/api/live/long/run", long).await;
+    let tile = doing.site.app.lives.read("alex", "long").unwrap();
+    assert_eq!(tile["problem"], "It said more than 64 KB.");
 }
 
 /// The container `films`, which fails for as long as this says so.

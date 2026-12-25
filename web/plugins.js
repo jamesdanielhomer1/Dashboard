@@ -3,7 +3,8 @@
 // What a frame sends is data from a stranger: it is checked, and never says who is asking.
 
 import { api } from "./api.js";
-import { h, icon, toast } from "./dom.js";
+import { act } from "./doing.js";
+import { h, icon, openDialog, toast } from "./dom.js";
 import { waitBefore } from "./live.js";
 import { openPanel } from "./panel.js";
 
@@ -193,15 +194,35 @@ function listen(id, send) {
 const PERMISSIONS = { tiles: "Fill its own tiles", notify: "Show you short notes" };
 const command = (text) => h("code", { class: "command" }, text);
 
+/** Shows what a plugin says about itself. Gives the permissions the person allows, or null. */
+function review({ folder, plugin: p, here, suggested }) {
+  return new Promise((resolve) => {
+    let given = null;
+    const adds = [p.tab && "a tab", p.tiles.length && `${p.tiles.length} tile${p.tiles.length > 1 ? "s" : ""}`].filter(Boolean).join(" and ") || "nothing you can see";
+    const runs = p.program ? `${p.program}, as you and without sudo, ${p.always ? "all the time" : "from its first use"}` : "only its page, in your browser";
+    const facts = [["Folder", folder], ["Version", p.version], ["Runs", runs], ["Network", p.program && (p.network ? "may use it" : "none")], ["Adds", adds], ["For", "you"]].filter(([, value]) => value);
+    const boxes = p.permissions.map((name) => [name, h("input", { type: "checkbox", checked: suggested.includes(name) })]);
+    const { dialog } = openDialog(`${here ? "Update" : "Add"} ${p.name}?`, (close) => [
+      h("p", {}, p.about),
+      h("dl", { class: "about" }, facts.flatMap(([name, value]) => [h("dt", {}, name), h("dd", {}, value)])),
+      boxes.length > 0 && h("h3", {}, "What it may do"),
+      ...boxes.map(([name, box]) => h("label", { class: "check" }, box, PERMISSIONS[name] ?? name)),
+      p.program && h("p", { class: "muted" }, "Its program can do everything that you can do on this server without a password. Only add what you trust."),
+      h("footer", {}, h("button", { class: "button", onclick: close }, "Cancel"), h("button", { class: "button main", onclick: () => ((given = boxes.filter(([, box]) => box.checked).map(([name]) => name)), close()) }, here ? "Update plugin" : "Add plugin")),
+    ].filter(Boolean));
+    dialog.addEventListener("close", () => resolve(given));
+  });
+}
+
 /**
  * The panel with the plugins of this server. `page.act` switches one on or off, which uses sudo.
  * `changed()` runs after that and gives a promise. `edit(type)` adds a tile of a plugin.
+ * `adding` begins with the form for a new one.
  */
-export function openPlugins(page, changed, edit) {
+export function openPlugins(page, changed, edit, adding = false) {
   const inside = h("div", { class: "fields" });
   /** The plugin whose details are open. */
   let one = null;
-  let adding = false;
 
   function draw() {
     const plugin = list.find((p) => p.id === one);
@@ -216,7 +237,7 @@ export function openPlugins(page, changed, edit) {
   }
 
   /** Does something with a plugin. The switch shows what is true, not what was wished. */
-  async function act(plugin, op) {
+  async function change(plugin, op) {
     await page.act(`plugin:${plugin.id}`, op);
     await changed();
     if (op === "plugin.remove" && !list.some((p) => p.id === plugin.id)) go(null);
@@ -229,7 +250,7 @@ export function openPlugins(page, changed, edit) {
     const box = h("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": `${plugin.name} on`, "data-switch": plugin.id, checked: plugin.on });
     box.addEventListener("change", () => {
       box.checked = plugin.on;
-      act(plugin, plugin.on ? "plugin.off" : "plugin.on");
+      change(plugin, plugin.on ? "plugin.off" : "plugin.on");
     });
     return box;
   }
@@ -254,14 +275,35 @@ export function openPlugins(page, changed, edit) {
     p.tiles?.length > 0 && h("h3", {}, "Tiles it adds"),
     p.tiles?.length > 0 && h("ul", { class: "items" }, p.tiles.map((tile) => h("li", {}, h("div", {}, tile.name, h("small", {}, `${p.id}/${tile.type}`)), h("button", { class: "button small", onclick: () => edit(`${p.id}/${tile.type}`) }, "Add tile")))),
     h("p", { class: "muted" }, "Permissions, and who may use it, are chosen in a terminal: ", command(`sudo mainlib plugin people ${p.id} NAME`)),
-    h("footer", {}, back(), h("button", { class: "button danger", onclick: () => act(p, "plugin.remove") }, "Remove plugin")),
+    h("footer", {}, back(), h("button", { class: "button danger", onclick: () => change(p, "plugin.remove") }, "Remove plugin")),
   ];
 
-  const addPart = () => [
-    h("p", { class: "muted" }, "A plugin can bring a program that runs on this server, so it is added in a terminal, by someone who may use sudo. You see what it asks for before anything changes."),
-    command("sudo mainlib plugin add FOLDER"),
-    h("footer", {}, back(), page.server.terminal && h("button", { class: "button", onclick: () => page.openTerminal() }, icon("terminal"), "Open a terminal")),
-  ];
+  function addPart() {
+    const folder = h("input", { class: "input", id: "plugin-folder", autocomplete: "off", spellcheck: "false", required: true, placeholder: "/home/you/plugins/notes" });
+    const problem = h("p", { class: "message", role: "alert", hidden: true });
+    async function look(event) {
+      event.preventDefault();
+      problem.hidden = true;
+      try {
+        const found = await api("POST", "plugins/review", { folder: folder.value });
+        const allowed = await review(found);
+        if (!allowed) return;
+        await api("POST", "plugins/agree", { folder: found.folder, mark: found.mark, allowed });
+        const { id } = found.plugin;
+        await act({ op: "plugin.add", target: found.folder, label: found.here ? "Update plugin" : "Add plugin" });
+        await changed();
+        if (list.some((p) => p.id === id)) go(id);
+      } catch (error) {
+        problem.textContent = `${error.message} ${error.hint ?? ""}`;
+        problem.hidden = false;
+      }
+    }
+    return [
+      h("p", { class: "muted" }, "A plugin is a folder on this server with a page of its own, and often a program. It gets nothing until you have seen what it asks for, and adding it needs sudo."),
+      h("form", { class: "asks", onsubmit: look }, h("label", { for: "plugin-folder" }, "Folder on this server"), folder, problem, h("footer", {}, back(), h("button", { class: "button main" }, "Review and add"))),
+      h("p", { class: "muted" }, "The same in a terminal: ", command("sudo mainlib plugin add FOLDER")),
+    ];
+  }
 
   if (openPanel("Plugins", () => inside)) draw();
 }

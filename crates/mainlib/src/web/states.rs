@@ -1,4 +1,4 @@
-//! When containers and services ran, stopped or failed: writing it down as it changes, and
+//! When containers, services and virtual machines ran, stopped or failed: writing it down as it changes, and
 //! telling the page.
 
 use std::collections::BTreeMap;
@@ -7,7 +7,7 @@ use super::*;
 use crate::hub::Health;
 
 /// The sources whose things have a state worth keeping, and where their list is.
-const KINDS: [(&str, &str); 2] = [("containers", ""), ("services", "/services")];
+const KINDS: [(&str, &str); 3] = [("containers", ""), ("services", "/services"), ("vms", "")];
 
 type States = BTreeMap<String, String>;
 

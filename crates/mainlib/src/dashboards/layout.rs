@@ -6,7 +6,12 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::yaml::{Data, Item, Key, Mistake};
-use crate::{actions, defaults, logs, logs::Log, sources::METRICS};
+use crate::{
+    actions, defaults, logs,
+    logs::Log,
+    sources::METRICS,
+    web::{live, scripts},
+};
 
 /// What a setting accepts.
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -33,6 +38,14 @@ pub enum Accepts {
     Script,
     /// How many seconds from one run to the next.
     Seconds,
+    /// The name of a live tile in its web address.
+    Address,
+    /// What a live tile shows. One of the kinds in `web/live/kinds.rs`.
+    Style,
+    /// One of `UPDATED_BY`.
+    Feed,
+    /// A web address that answers with an update.
+    Url,
     /// Actions with what they are done to, such as `container.restart films`.
     Buttons,
 }
@@ -70,7 +83,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 26] = [
+pub const TILE_TYPES: [TileType; 28] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -117,7 +130,7 @@ pub const TILE_TYPES: [TileType; 26] = [
     TileType {
         name: "timeline",
         label: "State timeline",
-        about: "When containers or services ran, stopped or failed",
+        about: "When containers, services or virtual machines ran, stopped or failed",
         settings: &[
             setting("show", Accepts::Show),
             setting("history", Accepts::History),
@@ -168,7 +181,7 @@ pub const TILE_TYPES: [TileType; 26] = [
     TileType {
         name: "status",
         label: "Status",
-        about: "One small box for each container or service",
+        about: "One small box for each container, service or virtual machine",
         settings: &[setting("show", Accepts::Show)],
     },
     TileType {
@@ -187,6 +200,12 @@ pub const TILE_TYPES: [TileType; 26] = [
         name: "shares",
         label: "Shares",
         about: "Folders shared over SMB and NFS, and who uses them",
+        settings: &[],
+    },
+    TileType {
+        name: "vms",
+        label: "Virtual machines",
+        about: "Stats, IP, power and console",
         settings: &[],
     },
     TileType {
@@ -224,6 +243,19 @@ pub const TILE_TYPES: [TileType; 26] = [
         label: "Custom script",
         about: "What your own script says, run again and again",
         settings: &[
+            setting("script", Accepts::Script),
+            setting("every", Accepts::Seconds),
+        ],
+    },
+    TileType {
+        name: "live",
+        label: "Live tile",
+        about: "Text, number, table and more, updated by webhook",
+        settings: &[
+            setting("style", Accepts::Style),
+            required("address", Accepts::Address),
+            setting("updated_by", Accepts::Feed),
+            setting("url", Accepts::Url),
             setting("script", Accepts::Script),
             setting("every", Accepts::Seconds),
         ],
@@ -277,8 +309,11 @@ pub const UNITS: [(&str, &[&str]); 5] = [
 /// What fits in one tile.
 const MOST_BUTTONS: usize = 24;
 
+/// What fills a live tile: whoever has its token, a web address, or a script.
+pub const UPDATED_BY: [&str; 3] = ["push", "url", "script"];
+
 /// What a status tile can show.
-pub const SHOW: [&str; 2] = ["containers", "services"];
+pub const SHOW: [&str; 3] = ["containers", "services", "vms"];
 
 pub const LISTS: [&str; 3] = ["columns", "rows", "tabs"];
 const MOST_METRICS: usize = 3;
@@ -476,7 +511,7 @@ fn click(key: &Key, item: &Item) -> Result<Value, Mistake> {
         return Ok(wanted.into());
     }
     let words = format!(
-        "{}: use {}, dashboard:ID, container:NAME, service:NAME, pool:NAME, drive:NAME, an action such as container.restart films, or a web address",
+        "{}: use {}, dashboard:ID, container:NAME, service:NAME, vm:NAME, pool:NAME, drive:NAME, an action such as container.restart films, or a web address",
         key.name,
         CLICKS.join(", ")
     );
@@ -484,7 +519,14 @@ fn click(key: &Key, item: &Item) -> Result<Value, Mistake> {
 }
 
 const CLICKS: [&str; 3] = ["zoom", "terminal", "updates"];
-const CLICK_THINGS: [&str; 5] = ["dashboard:", "container:", "service:", "pool:", "drive:"];
+const CLICK_THINGS: [&str; 6] = [
+    "dashboard:",
+    "container:",
+    "service:",
+    "vm:",
+    "pool:",
+    "drive:",
+];
 
 /// A unit that the metric does not have would show nothing useful.
 fn fitting_unit(node: &Node) -> Result<(), String> {
@@ -531,6 +573,27 @@ fn accept(accepts: Accepts, key: &Key, item: &Item) -> Result<Value, Mistake> {
                 return Err(Mistake::new(item.line, words));
             }
             Ok(name.into())
+        }
+        Accepts::Address => {
+            let address = text(key, item, 40)?;
+            if !live::is_address(&address) {
+                let words = format!("{}: use small letters, digits and dashes", key.name);
+                return Err(Mistake::new(item.line, words));
+            }
+            Ok(address.into())
+        }
+        Accepts::Style => one_of(key, item, &live::KINDS.map(|kind| kind.name)),
+        Accepts::Feed => one_of(key, item, &UPDATED_BY),
+        Accepts::Url => {
+            let url = text(key, item, 300)?;
+            if !scripts::is_url(&url) {
+                let words = format!(
+                    "{}: use an address such as https://localhost:9000/status.json",
+                    key.name
+                );
+                return Err(Mistake::new(item.line, words));
+            }
+            Ok(url.into())
         }
         Accepts::Unit => text(key, item, 10).map(Value::String),
         Accepts::Script => {
@@ -760,6 +823,12 @@ pub fn schema() -> Value {
             "type": "integer", "minimum": defaults::SCRIPT_EVERY.start(),
             "maximum": defaults::SCRIPT_EVERY.end(),
         }),
+        Accepts::Address => json!({ "type": "string", "pattern": "^[a-z0-9-]{1,40}$" }),
+        Accepts::Style => json!({ "enum": live::KINDS.map(|kind| kind.name) }),
+        Accepts::Feed => json!({ "enum": UPDATED_BY }),
+        Accepts::Url => json!({
+            "type": "string", "maxLength": 300, "pattern": "^https?://[^\\s'\"`\\\\]+$",
+        }),
         Accepts::Unit => {
             let units: std::collections::BTreeSet<_> =
                 UNITS.iter().flat_map(|(_, units)| units.iter()).collect();
@@ -767,13 +836,13 @@ pub fn schema() -> Value {
         }
         Accepts::Click => json!({
             "type": "string",
-            "pattern": "^(zoom|terminal|updates|(dashboard|container|service|pool|drive):.+|https?://.+|server\\.(reboot|shutdown)|(container|service|timer|pool|drive)\\.[a-z]+ .+)$",
+            "pattern": "^(zoom|terminal|updates|(dashboard|container|service|vm|pool|drive):.+|https?://.+|server\\.(reboot|shutdown)|(container|service|vm|timer|pool|drive)\\.[a-z]+ .+)$",
         }),
         Accepts::Buttons => json!({
             "type": "array", "minItems": 1, "maxItems": MOST_BUTTONS,
             "items": {
                 "type": "string",
-                "pattern": "^(server\\.(reboot|shutdown)|(container|service|timer|pool|drive)\\.[a-z]+ .+)$",
+                "pattern": "^(server\\.(reboot|shutdown)|(container|service|vm|timer|pool|drive)\\.[a-z]+ .+)$",
             },
         }),
         Accepts::Metrics => json!({
@@ -937,6 +1006,8 @@ mod tests {
             "service:a@b",
             "pool:tank",
             "drive:sda",
+            "vm:win11",
+            "vm.start Windows 11",
             "container.restart films",
             "server.reboot",
             "https://example.org/a?b=c",

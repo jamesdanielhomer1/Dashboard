@@ -18,7 +18,8 @@ export function sorted(items, by, down) {
 
 /**
  * columns: [{ name, class, of(item), by(item) }], where `of` gives text or elements. With `by`
- * the heading sorts. `falls` starts with the highest.
+ * the heading sorts. `falls` starts with the highest. `usual` is on the one that the tile sorts
+ * by itself, from the highest.
  * kind: rows can be selected as things of this kind, and have a menu.
  * still: rows keep their places while the pointer is over them.
  * texts: gives what a typed word is looked for in; without it there is no filter.
@@ -28,7 +29,7 @@ export function createTable(body, page, { label, columns, kind, texts, still }) 
   const rows = h("tbody");
   /** { i, down }, or null for the order that the tile gives. */
   let order = null;
-  const heads = columns.map((column, i) => h("th", { class: column.class, "aria-sort": column.by && "none" }, column.by ? h("button", { onclick: () => sort(i) }, column.name) : column.name));
+  const heads = columns.map((column, i) => h("th", { class: column.class }, column.by ? h("button", { onclick: () => sort(i) }, column.name) : column.name));
   const words = `Filter ${label.toLowerCase()}`;
   const filter = texts && h("input", { class: "input filter", type: "search", placeholder: words, "aria-label": words, oninput: () => draw(true) });
   const note = h("p", { class: "note", role: "status" });
@@ -44,14 +45,22 @@ export function createTable(body, page, { label, columns, kind, texts, still }) 
     const first = Boolean(columns[i].falls);
     if (order?.i !== i) order = { i, down: first };
     else order = order.down === first ? { i, down: !first } : null;
-    heads.forEach((head, at) => {
-      if (!columns[at].by) return;
-      const on = order?.i === at;
-      head.setAttribute("aria-sort", !on ? "none" : order.down ? "descending" : "ascending");
-      head.firstChild.textContent = `${columns[at].name}${!on ? "" : order.down ? " ↓" : " ↑"}`;
-    });
+    nameHeads();
     draw(true);
   }
+
+  /** Says at each heading whether the rows are in its order. */
+  function nameHeads() {
+    heads.forEach((head, i) => {
+      const { by, name, usual } = columns[i];
+      if (!by) return;
+      const down = order ? order.down : true;
+      const on = order ? order.i === i : usual;
+      head.setAttribute("aria-sort", !on ? "none" : down ? "descending" : "ascending");
+      head.firstChild.textContent = `${name}${!on ? "" : down ? " ↓" : " ↑"}`;
+    });
+  }
+  nameHeads();
 
   function fill(row, item) {
     const at = [...row.querySelectorAll("a, button, input")].indexOf(document.activeElement);

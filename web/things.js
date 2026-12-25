@@ -1,8 +1,8 @@
-// Containers, services, pools and drives: what the tiles, the search and the details share.
+// Containers, services, virtual machines, pools and drives: what the tiles, the search and the details share.
 // A thing is known by its kind and name, such as "container:films".
 
 import { h, icon } from "./dom.js";
-import { join, level, storage } from "./format.js";
+import { join, level, outOf, storage } from "./format.js";
 
 const LEVELS = {
   running: "ok",
@@ -10,6 +10,7 @@ const LEVELS = {
   starting: "busy",
   restarting: "warning",
   stopping: "busy",
+  "shutting down": "busy",
   paused: "warning",
   unhealthy: "warning",
   warning: "warning",
@@ -17,6 +18,7 @@ const LEVELS = {
   degraded: "warning",
   failed: "critical",
   failing: "critical",
+  crashed: "critical",
   missing: "critical",
 };
 
@@ -36,14 +38,22 @@ export const dotOf = (state) => h("span", { class: "dot", "data-level": levelOf(
 /** The state as a word alone. It has a colour where someone should look. */
 export const wordOf = (state) => h("span", { class: `word ${levelOf(state)}` }, state);
 
-export const KIND_NAMES = { container: "Container", service: "Service", pool: "Pool", drive: "Drive" };
+export const KIND_NAMES = { container: "Container", service: "Service", vm: "Virtual machine", pool: "Pool", drive: "Drive" };
 
 /** Which list of which source holds a kind of thing. */
 const KINDS = {
   container: ["containers", (details) => details],
   service: ["services", (details) => details.services],
+  vm: ["vms", (details) => details],
   pool: ["pools", (details) => details],
   drive: ["drives", (details) => details],
+};
+
+/** What a tile with the setting `show` can show: the kind of thing, and its name in a menu and in a title. */
+export const SHOWN = {
+  containers: { kind: "container", label: "Containers", words: "containers" },
+  services: { kind: "service", label: "Services", words: "services" },
+  vms: { kind: "vm", label: "Virtual machines", words: "virtual machines" },
 };
 
 /** All things of a kind. Empty while they are not known. */
@@ -109,7 +119,7 @@ export function spaceOf(used, free, size = used + free) {
   const share = size ? (used / size) * 100 : 0;
   const fill = h("i");
   fill.style.width = `${Math.min(100, share)}%`;
-  const words = [`${join(storage(used))} of ${join(storage(size))} used`, free !== null && `${join(storage(free))} free`];
+  const words = [`${outOf(storage(used), storage(size))} used`, free !== null && `${join(storage(free))} free`];
   return [h("div", { class: "meter thin", "data-level": level("disk", share) }, fill), h("p", { class: "muted" }, words.filter(Boolean).join(", "))];
 }
 

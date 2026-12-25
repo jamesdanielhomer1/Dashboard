@@ -9,7 +9,7 @@ import { addressOf, find, KIND_NAMES, launcherOf, split } from "./things.js";
 const ICONS = { start: "play", stop: "stop", restart: "restart", pause: "pause", unpause: "play", enable: "check", disable: "close", run: "clock", reboot: "restart", shutdown: "power", kill: "close", scrub: "disk", resume: "play", cancel: "close", short: "check", long: "check", sleep: "moon", wake: "play" };
 export const iconOf = (op) => ICONS[op.split(".")[1]];
 /** What stops something is red, and what starts it green. */
-const toneOf = (op) => ({ stop: "stops", shutdown: "stops", start: "starts", unpause: "starts" })[op.split(".")[1]] ?? "";
+const toneOf = (op) => ({ stop: "stops", shutdown: "stops", kill: "stops", start: "starts", unpause: "starts" })[op.split(".")[1]] ?? "";
 
 /** What runs right now, by action and name, so that a second click does nothing. */
 const running = new Set();
@@ -87,6 +87,8 @@ export async function act({ op, target, label, warning }) {
   if (running.has(name)) return;
   mark(name, true);
   try {
+    // What stops with the server may be something else by now.
+    if (op.startsWith("server.")) warning = (await api("GET", "actions?of=server")).actions.find((one) => one.op === op)?.warning ?? warning;
     const words = target ? `${label}: ${target}` : label;
     if (warning && !(await confirm(label, warning))) return;
     const id = crypto.randomUUID();
@@ -147,14 +149,15 @@ export function quickButton(page, of, op, words) {
 }
 
 const OFF = ["stopped", "failed", "finished"];
+const MACHINE = { running: [["shutdown", "Shut down"], ["reboot", "Reboot"]], "shut off": [["start", "Start"]], crashed: [["start", "Start"]] };
 
-/** The buttons at the end of a row: start or stop, restart, and a menu with the rest. */
+/** The buttons at the end of a row: start or stop, restart, and a menu with the rest. A virtual machine is shut down or rebooted. */
 export function rowButtons(page, of, state) {
   const [kind, name] = split(of);
   const first = state === "paused" ? ["unpause", "Resume"] : OFF.includes(state) && !(kind === "service" && state === "finished") ? ["start", "Start"] : ["stop", "Stop"];
+  const quick = kind === "vm" ? (MACHINE[state] ?? []) : [first, ["restart", "Restart"]];
   return [
-    quickButton(page, of, `${kind}.${first[0]}`, first[1]),
-    quickButton(page, of, `${kind}.restart`, "Restart"),
+    ...quick.map(([verb, words]) => quickButton(page, of, `${kind}.${verb}`, words)),
     h("button", { class: "tool", "aria-label": `More for ${name}`, "aria-haspopup": "menu", title: "More", onclick: (event) => thingMenu(page, of, event.currentTarget) }, icon("more")),
   ];
 }
@@ -165,7 +168,8 @@ export function openers(page, of, state) {
   const address = launcherOf(page.feed).list.filter((item) => `${item.kind}:${item.of}` === of).flatMap((item) => item.pages).map((one) => addressOf(one)).find(Boolean);
   return [
     address && { name: "Open web UI", icon: "out", to: address, run: () => window.open(address, "_blank", "noopener,noreferrer") },
-    kind === "container" && page.server.terminal && page.openTerminal && { name: "Console", icon: "terminal", disabled: !["running", "unhealthy"].includes(state), run: () => page.openTerminal(name) },
+    kind === "container" && page.server.terminal && page.openTerminal && { name: "Console", icon: "terminal", disabled: !["running", "unhealthy"].includes(state), run: () => page.openTerminal(of) },
+    kind === "vm" && page.server.terminal && page.openTerminal && { name: "Console", icon: "terminal", disabled: state !== "running", run: () => page.openTerminal(of) },
     ["container", "service"].includes(kind) && { name: "Logs", icon: "log", run: () => page.openLog(of) },
   ].filter(Boolean);
 }
@@ -184,9 +188,12 @@ export async function thingMenu(page, of, at) {
   const target = split(of)[1];
   const doing = actions
     .filter((offer) => offer.ready !== "later")
-    .map((offer) => ({ name: offer.label, icon: iconOf(offer.op), about: offer.ready === "no" ? offer.why : "", disabled: offer.ready === "no", run: () => act({ ...offer, target }) }));
+    .map((offer) => ({ name: offer.label, icon: iconOf(offer.op), about: offer.ready === "no" ? offer.why : "", disabled: offer.ready === "no", danger: offer.op === "vm.kill", run: () => act({ ...offer, target }) }));
   const more = [...openers(page, of, state), { name: "Details", icon: "info", run: () => page.follow(of) }];
-  openMenu(box && !at.isConnected ? { x: box.left, y: box.bottom } : at, [...doing, ...(doing.length ? [null] : []), ...more], { name: target });
+  // Pulling the plug is not beside what is done every day.
+  const [usual, harsh] = [false, true].map((is) => doing.filter(({ danger }) => danger === is));
+  const groups = [usual, more, harsh].filter((group) => group.length);
+  openMenu(box && !at.isConnected ? { x: box.left, y: box.bottom } : at, groups.flatMap((group, i) => (i ? [null, ...group] : group)), { name: target });
 }
 
 /** The buttons for one thing: those that make sense now. Says why if the person may do none. */

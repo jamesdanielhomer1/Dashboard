@@ -38,10 +38,13 @@ export function sumOf(items) {
 
 const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** What it is doing, in words: the load of a container, or the reason why it is off. */
+/** What it is doing, in words: the load of a container or virtual machine, or the reason why it is off. */
 export function doingOf({ kind, of, state, why }, feed) {
   if (why) return capital(why);
-  const { cpu = null, memory: used = null } = (kind === "container" && levelOf(state) !== "critical" && find(feed, `${kind}:${of}`)) || {};
+  const thing = (["container", "vm"].includes(kind) && levelOf(state) !== "critical" && find(feed, `${kind}:${of}`)) || {};
+  const { cpu = null } = thing;
+  // The memory of a virtual machine is what it was given.
+  const used = (kind === "vm" ? thing.used : thing.memory) ?? null;
   return cpu === null || used === null ? capital(state) : `${cpu.toFixed(1)}% CPU, ${join(memory(used))} memory`;
 }
 

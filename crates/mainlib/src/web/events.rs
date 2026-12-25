@@ -112,6 +112,8 @@ async fn serve(
     let mut desk = Value::Null;
     let mut alert_news = app.alerts.news();
     let mut alerts = Value::Null;
+    let mut live_news = app.lives.news();
+    let mut lives = super::live::Known::new();
     let (missed, again) = app.hub.catch_up(since);
     let mut last = missed.last().map_or(since, |line| line.at);
     let mut state = Map::new();
@@ -140,6 +142,9 @@ async fn serve(
             send(&mut socket, event("alerts", "all", time, new.clone())).await?;
             alerts = new;
         }
+        if let Some(changed) = app.lives.changes(&session.user, &mut lives) {
+            send(&mut socket, event("live", "some", time, changed)).await?;
+        }
         tokio::select! {
             update = updates.recv() => match update {
                 Ok(line) if line.at > last => {
@@ -160,6 +165,7 @@ async fn serve(
             _ = news.changed() => {}
             _ = desk_news.changed() => {}
             _ = alert_news.changed() => {}
+            _ = live_news.changed() => {}
             // The page only sends closing and keep-alive messages.
             message = socket.recv() => match message {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return Err(()),

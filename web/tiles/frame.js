@@ -10,10 +10,13 @@ import pluginTile from "./plugin/tile.js";
 /** A tile named plugin/tile is filled by that plugin, or says why it is not. */
 const typeOf = ({ type }) => TILES[type] ?? (type?.includes("/") ? pluginTile : undefined);
 
-export const titleOf = (settings) => settings.title || typeOf(settings)?.title(settings) || settings.type;
+export const titleOf = (settings, feed) => settings.title || typeOf(settings)?.title(settings, feed) || settings.type;
 
 /** The smallest useful size. */
-export const leastOf = (settings) => typeOf(settings)?.least ?? [200, 120];
+export function leastOf(settings) {
+  const type = typeOf(settings);
+  return type?.leastOf?.(settings) ?? type?.least ?? [200, 120];
+}
 
 const metricsOf = (settings) => typeOf(settings)?.metrics(settings) ?? [];
 

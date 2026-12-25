@@ -1,9 +1,10 @@
 //! `mainlib plugin …`: adding, changing and removing plugins. Run with sudo. The web service
-//! cannot do any of this, so a plugin always starts with a person at the server.
+//! cannot do any of this. A person can start it from the page, and then their own process runs
+//! the same command with their sudo.
 
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::fs::PermissionsExt,
     path::Path,
     process::{Command, Stdio},
@@ -18,7 +19,8 @@ use crate::{config::save, defaults, helper::uid_of};
 const HELP: &str = "Plugins of the dashboard. Run these with sudo.
 
   mainlib plugin list
-  mainlib plugin add FOLDER [--for NAME]... [--yes]   add or update one, after a review
+  mainlib plugin add FOLDER [--for NAME]... [--yes] [--allow PERMISSION,…]
+                                add or update one, after a review
   mainlib plugin on ID          switch it on
   mainlib plugin off ID         switch it off and stop its program; its data stays
   mainlib plugin people ID NAME...   say who may use it
@@ -173,6 +175,40 @@ fn review(manifest: &Manifest, people: &[String], update_of: Option<&Manifest>) 
     lines.join("\n")
 }
 
+const MOST_MANIFEST: u64 = 64 * 1024;
+
+/// Reads what the package in a folder says about itself, and sees that its files are there.
+pub fn package(from: &Path) -> Result<(Manifest, String), String> {
+    let file = from.join("plugin.yaml");
+    let words = |e: io::Error| format!("{}: {e}", file.display());
+    // Opening something else, such as a pipe, could wait for ever.
+    if !fs::metadata(&file).map_err(words)?.is_file() {
+        return Err(format!("{} is not a plain file", file.display()));
+    }
+    let mut text = String::new();
+    let mut start = fs::File::open(&file).map_err(words)?.take(MOST_MANIFEST);
+    start.read_to_string(&mut text).map_err(words)?;
+    let manifest = Manifest::parse(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    if manifest.tab && !from.join("web").join(&manifest.page).is_file() {
+        return Err(format!("web/{} is missing", manifest.page));
+    }
+    if let Some(program) = &manifest.program
+        && !from.join(program).is_file()
+    {
+        return Err(format!("the program {program} is missing"));
+    }
+    Ok((manifest, text))
+}
+
+/// Tells one `plugin.yaml` from another, so that what was read is what is added.
+pub fn mark(text: &str) -> String {
+    let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, text.as_bytes());
+    hash.as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn add(
     from: &Path,
     options: &[&str],
@@ -182,25 +218,25 @@ fn add(
 ) -> Result<String, String> {
     let mut names = Vec::new();
     let mut yes = false;
+    let mut allow = None;
+    let mut reviewed = None;
     let mut options = options.iter();
     while let Some(option) = options.next() {
         match *option {
             "--yes" => yes = true,
             "--for" => names.push(*options.next().ok_or("--for needs a name")?),
+            "--allow" => allow = Some(*options.next().ok_or("--allow needs permissions")?),
+            // The page gives this: what the person saw there.
+            "--reviewed" => reviewed = Some(*options.next().ok_or("--reviewed needs a mark")?),
             other => return Err(format!("unknown option {other}")),
         }
     }
-    let file = from.join("plugin.yaml");
-    let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let manifest = Manifest::parse(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-    let id = manifest.id.as_str();
-    if manifest.tab && !from.join("web").join(&manifest.page).is_file() {
-        return Err(format!("web/{} is missing", manifest.page));
+    let (manifest, text) = package(from)?;
+    if reviewed.is_some_and(|reviewed| reviewed != mark(&text)) {
+        return Err("its plugin.yaml changed after you read it; look at it again".into());
     }
+    let id = manifest.id.as_str();
     if let Some(program) = &manifest.program {
-        if !from.join(program).is_file() {
-            return Err(format!("the program {program} is missing"));
-        }
         for other in places.ids().iter().filter(|other| *other != id) {
             if places
                 .read(other)
@@ -255,6 +291,10 @@ fn add(
         .allowed
         .retain(|p| manifest.permissions.contains(p));
     settings.allowed.extend(new);
+    if let Some(allow) = allow {
+        let named = |p: &Permission| allow.split(',').any(|name| name == p.name());
+        settings.allowed = manifest.permissions.iter().copied().filter(named).collect();
+    }
 
     let words = |what: &str, e: io::Error| format!("{what}: {e}");
     // The files come first and the settings last, so half a plugin is never switched on.
@@ -721,6 +761,29 @@ mod tests {
         fn settings(&self) -> Settings {
             self.places.read("notes").unwrap().1
         }
+    }
+
+    #[test]
+    fn what_was_read_on_the_page_is_what_is_added() {
+        let server = Server::new();
+        let from = server.dir.join("package");
+        let (manifest, text) = package(&from).unwrap();
+        assert_eq!((manifest.id.as_str(), mark(&text).len()), ("notes", 64));
+        let line = |allow: &str, mark: &str| {
+            format!("add PACKAGE --for sam --allow {allow} --reviewed {mark} --yes")
+        };
+        server.run(&line("none", &mark(&text))).unwrap();
+        assert_eq!(server.settings().people, ["sam"]);
+        assert!(server.settings().allowed.is_empty());
+        server.run(&line("tiles,notify", &mark(&text))).unwrap();
+        // Only what it asks for
+        assert_eq!(server.settings().allowed, [Permission::Tiles]);
+        fs::write(from.join("plugin.yaml"), format!("{text}\n")).unwrap();
+        let error = server.run(&line("tiles", &mark(&text))).unwrap_err();
+        assert!(error.contains("changed after you read it"), "{error}");
+        fs::remove_file(from.join("plugin.yaml")).unwrap();
+        fs::create_dir(from.join("plugin.yaml")).unwrap();
+        assert!(package(&from).unwrap_err().contains("not a plain file"));
     }
 
     #[test]
