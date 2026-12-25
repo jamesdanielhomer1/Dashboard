@@ -161,7 +161,8 @@ what an agent needs. Then answer it in `commands/`. Add it to the test that send
 
 **Use the dashboard as an agent.** A person runs `sudo mainlib agent add NAME` and gives you the key.
 Then `MAINLIB_KEY=… mainlib run help` lists everything, and `mainlib mcp` offers the same over MCP.
-From another computer, send `{"text": "help"}` to `/api/commands` with `Authorization: Bearer KEY`.
+From another computer, send `{"text": "help"}` to `/api/commands` with
+`Authorization: Bearer KEY` and `Content-Type: application/json`.
 
 **Add a request to the API.** Add a route in `router()` in `web.rs`. Start its function with
 `app.session(...)`, and answer errors with `ApiError`. Add it to the test that tries everything
