@@ -10,6 +10,7 @@ mod keys;
 mod logs;
 mod plugins;
 mod scripts;
+mod shares;
 mod sign_in;
 mod states;
 mod terminal;
@@ -326,6 +327,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/days", get(days))
         .route("/api/states", get(states::list))
+        .route("/api/shares/files", get(shares::files))
         .route("/api/scripts", post(scripts::run))
         .route("/api/scripts/approve", post(scripts::approve))
         .route("/api/log", get(log))

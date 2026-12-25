@@ -70,7 +70,7 @@ pub struct TileType {
 }
 
 /// To add a tile type, add it here and give it a folder in `web/tiles/`.
-pub const TILE_TYPES: [TileType; 22] = [
+pub const TILE_TYPES: [TileType; 25] = [
     TileType {
         name: "stat",
         label: "Number",
@@ -181,6 +181,24 @@ pub const TILE_TYPES: [TileType; 22] = [
         name: "drives",
         label: "Drives",
         about: "Health, temperature and age of each drive",
+        settings: &[],
+    },
+    TileType {
+        name: "shares",
+        label: "Shares",
+        about: "Folders shared over SMB and NFS, and who uses them",
+        settings: &[],
+    },
+    TileType {
+        name: "gpu",
+        label: "Graphics card",
+        about: "Load, memory and power of the graphics card",
+        settings: &[],
+    },
+    TileType {
+        name: "ups",
+        label: "UPS",
+        about: "Battery, load and how long it lasts",
         settings: &[],
     },
     TileType {

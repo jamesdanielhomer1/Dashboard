@@ -26,3 +26,7 @@ test("the scale follows the limits of the tile", () => {
   assert.deepEqual(stepsOf(100).length, 6);
   assert.deepEqual(stepsOf(5000), [0, 2500, 5000]);
 });
+
+test("for a battery the colours are at the low end", () => {
+  assert.deepEqual(marksOf(limitsOf({ metric: "upsb" })), [[0, 20, "critical"], [20, 50, "warning"]]);
+});

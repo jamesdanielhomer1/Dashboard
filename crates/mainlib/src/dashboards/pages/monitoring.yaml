@@ -29,8 +29,14 @@ layout:
           metric: cpu
     - size: 36
       rows:
-        - tabs:
+        - size: 37
+          type: gauge
+          title: GPU
+          metric: gpu
+        - size: 63
+          tabs:
             - type: timeline
               title: Container states
               show: containers
               history: 24 hours
+            - type: gpu
