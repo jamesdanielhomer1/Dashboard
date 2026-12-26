@@ -132,7 +132,12 @@ class Terminal {
     const typed = (text) => {
       this.send(text);
       this.page.active?.();
-      getSelection().removeAllRanges();
+      // Only if something is selected: this also takes the caret out of the field in Chromium,
+      // and then no letter arrives until the next click.
+      if (!getSelection().isCollapsed) {
+        getSelection().removeAllRanges();
+        keys.setSelectionRange(0, 0);
+      }
       paper.scrollTop = paper.scrollHeight;
     };
     keys.addEventListener("keydown", (event) => {
